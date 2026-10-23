@@ -338,3 +338,65 @@ func (r *rrule) starts(start time.Time, dur time.Duration, from, to time.Time, l
 	}
 	return out
 }
+
+var (
+	freqUnits    = map[string][2]string{"DAILY": {"day", "days"}, "WEEKLY": {"week", "weeks"}, "MONTHLY": {"month", "months"}, "YEARLY": {"year", "years"}}
+	dayShort     = [7]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+	ordinalNames = map[int]string{1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth", -1: "last", -2: "second to last"}
+)
+
+// describeRRule returns a short English description of a rule, or the rule
+// itself when it can't be described.
+func describeRRule(v string) string {
+	r, err := parseRRule(v, time.UTC)
+	if err != nil {
+		return v
+	}
+	unit := freqUnits[r.freq]
+	out := "Every " + unit[0]
+	if r.interval > 1 {
+		out = fmt.Sprintf("Every %d %s", r.interval, unit[1])
+	}
+	if len(r.byMonth) > 0 {
+		var ms []string
+		for _, m := range r.byMonth {
+			ms = append(ms, time.Month(m).String()[:3])
+		}
+		out += " in " + strings.Join(ms, ", ")
+	}
+	if len(r.byDay) > 0 {
+		var ds []string
+		for _, d := range r.byDay {
+			name := dayShort[d.wd]
+			if d.n != 0 {
+				ord, ok := ordinalNames[d.n]
+				if !ok {
+					return v
+				}
+				name = "the " + ord + " " + name
+			}
+			ds = append(ds, name)
+		}
+		out += " on " + strings.Join(ds, ", ")
+	}
+	if len(r.byMonthDay) > 0 {
+		var ds []string
+		for _, d := range r.byMonthDay {
+			if d == -1 {
+				ds = append(ds, "the last day")
+			} else if d > 0 {
+				ds = append(ds, strconv.Itoa(d))
+			} else {
+				return v
+			}
+		}
+		out += " on day " + strings.Join(ds, ", ")
+	}
+	switch {
+	case r.count > 0:
+		out += fmt.Sprintf(", %d times", r.count)
+	case r.hasUntil:
+		out += ", until " + r.until.Format("2 Jan 2006")
+	}
+	return out
+}

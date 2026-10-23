@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -581,6 +582,8 @@ func (s *Server) pimCollection(w http.ResponseWriter, r *http.Request, u *User, 
 	}
 }
 
+var tzidLine = regexp.MustCompile(`(?m)^TZID[^:\r\n]*:([^\r\n]*)`)
+
 // pimExport returns the whole collection as one .ics / .vcf file.
 func (s *Server) pimExport(w http.ResponseWriter, r *http.Request, c *collection) {
 	objs, err := s.listObjects(c)
@@ -615,10 +618,16 @@ func (s *Server) pimExport(w http.ResponseWriter, r *http.Request, c *collection
 						blk := block.String()
 						block.Reset()
 						if strings.HasPrefix(blk, "BEGIN:VTIMEZONE") {
-							if seenTZ[blk] {
+							// One definition per TZID, even when objects
+							// written by different apps define it differently.
+							key := blk
+							if m := tzidLine.FindStringSubmatch(blk); m != nil {
+								key = m[1]
+							}
+							if seenTZ[key] {
 								continue
 							}
-							seenTZ[blk] = true
+							seenTZ[key] = true
 						}
 						b.WriteString(blk)
 					}

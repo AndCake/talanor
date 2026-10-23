@@ -605,7 +605,7 @@ func repeatOf(ev *vnode) (key, label string) {
 	if f := parts["FREQ"]; len(parts) == 1 && slices.Contains([]string{"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}, f) {
 		return strings.ToLower(f), ""
 	}
-	return "keep", "Keep the current rule (" + rr.Value + ")"
+	return "keep", describeRRule(rr.Value)
 }
 
 func formFromEvent(ev *vnode, loc *time.Location) eventForm {

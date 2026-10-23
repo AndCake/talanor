@@ -146,6 +146,17 @@ Open the server address in a browser and log in with your account password.
 - **Files**: browse your files and the folders shared with you, see
   thumbnails, download files (folders as zip), upload, create folders,
   rename, delete, and leave shares.
+- **Calendar**: a month view of all calendars (an agenda list on phones),
+  with recurring events expanded. Add, edit, move and delete events (title,
+  time or all day, location, description, simple repetition) and delete a
+  single occurrence of a repeating event. Create, rename, recolor, hide and
+  delete calendars, import `.ics` files and export calendars. Times are
+  shown in your time zone, which is taken from the browser on the first
+  visit and can be changed on the page.
+- **Contacts**: list with search and address book filter, contact details
+  with photos, an editor (name, organization, emails, phones, addresses,
+  websites, birthday, groups, notes), moving contacts between address
+  books, `.vcf` import and export, and managing address books.
 - **Passwords**: a password manager for the Passwords app's vault. It can
   set up encryption, unlock with the master password, list, search, show,
   copy, add, edit and delete entries, generate passwords, and change or
@@ -156,6 +167,14 @@ Open the server address in a browser and log in with your account password.
   entry is shown but protected against changes.
 - **Account**: change display name, email and login password, and see or
   revoke the devices (app passwords) connected to the account.
+
+The calendar and contact editors change only the fields you edit: alarms,
+attendees, custom labels (e.g. from an iPhone), photos and any other
+properties written by other apps are kept. Importing a file again updates
+the entries with the same UID instead of duplicating them. A calendar or
+address book can be created with a given name in its URL, to match the one
+a phone still expects from another server (see "Moving calendars and
+contacts from Nextcloud").
 
 The login cookie is only accepted for reading (downloads, thumbnails).
 Changes go through forms or requests protected by a CSRF token. The
@@ -299,8 +318,11 @@ minutes (`-rescan`).
   property filters, and treats open-ended recurring events as matching every
   range. This returns a superset, which CalDAV clients handle.
 - No scheduling (iTIP invitations) and no free/busy reports.
-- There's no web UI apart from the login pages. Users are managed from the
-  command line.
+- The calendar web page edits whole series of repeating events (or deletes
+  single occurrences); changing one occurrence needs a calendar app. Rules
+  it can't expand (e.g. `BYSETPOS`) show only their first occurrence there.
+  Tasks are synced but not shown on the web.
+- Users are managed from the command line.
 
 ## Development
 

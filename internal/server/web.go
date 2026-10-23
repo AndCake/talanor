@@ -109,6 +109,7 @@ header b{font-size:17px;margin-right:8px}
 header a{color:#fff;text-decoration:none;opacity:.85;font-size:15px}
 header a.on,header a:hover{opacity:1;font-weight:600}
 header .sp{flex:1}
+header nav{display:flex;gap:18px;align-items:center}
 header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
 main{max-width:1000px;margin:22px auto;padding:0 16px}
@@ -193,14 +194,14 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:12px}.hide-sm{display:none}}
+@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 </style></head><body>
 {{if .User}}<header><b>{{.Server}}</b>
-<a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
+<nav aria-label="Apps"><a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
 <a href="{{.Prefix}}/index.php/apps/calendar/" {{if eq .Nav "calendar"}}class="on"{{end}}>Calendar</a>
 <a href="{{.Prefix}}/index.php/apps/contacts/" {{if eq .Nav "contacts"}}class="on"{{end}}>Contacts</a>
 <a href="{{.Prefix}}/index.php/apps/passwords/" {{if eq .Nav "passwords"}}class="on"{{end}}>Passwords</a>
-<a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a>
+<a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a></nav>
 <span class="sp"></span><span class="muted hide-sm" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
@@ -214,7 +215,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 {{define "login"}}{{template "top" .}}
 <div class="card" style="max-width:380px;margin:40px auto">
 <h1>{{.Server}}</h1>
-<p class="muted">Log in to browse your files and set up the Passwords app.</p>
+<p class="muted">Log in to manage your files, calendars, contacts and passwords.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/login">
 <input type="hidden" name="redirect_url" value="{{.Redirect}}">
 <label>Username<input type="text" name="user" autocomplete="username" autocapitalize="none" required autofocus></label>

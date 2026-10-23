@@ -116,3 +116,18 @@ func TestVObjectRoundTrip(t *testing.T) {
 		t.Fatal("folded UTF-8 text not restored")
 	}
 }
+
+func TestDescribeRRule(t *testing.T) {
+	for rule, want := range map[string]string{
+		"FREQ=WEEKLY;BYDAY=MO,WE,FR":           "Every week on Mon, Wed, Fri",
+		"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO":      "Every 2 weeks on Mon",
+		"FREQ=MONTHLY;BYDAY=-1FR;COUNT=6":      "Every month on the last Fri, 6 times",
+		"FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=14": "Every year in Oct on day 14",
+		"FREQ=DAILY;UNTIL=20261231T000000Z":    "Every day, until 31 Dec 2026",
+		"FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO":     "FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO",
+	} {
+		if got := describeRRule(rule); got != want {
+			t.Errorf("%s: %q, want %q", rule, got, want)
+		}
+	}
+}

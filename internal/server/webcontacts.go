@@ -65,7 +65,7 @@ var ctTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 
 <div class="ct-main">
 {{with .Sel}}<div class="card">
-<div class="ct-head">{{template "avatar" .}}<div><h1>{{.Name}}</h1>{{if or .Title .Org}}<div class="muted">{{.Title}}{{if and .Title .Org}} · {{end}}{{.Org}}</div>{{end}}</div></div>
+<div class="ct-head">{{template "avatar" .}}<div><h1>{{.Name}}</h1>{{if or .Title .Org}}<div class="muted">{{.Title}}{{if and .Title .Org}} · {{end}}{{.Org}}{{if .Dept}}, {{.Dept}}{{end}}</div>{{end}}</div></div>
 <div class="row" style="margin-bottom:16px"><a class="btn small" href="{{.EditHref}}">Edit</a><a class="btn small light" href="{{.ExportHref}}">Download .vcf</a>
 <form method="post" action="{{$.Prefix}}/index.php/apps/contacts/edit" onsubmit="return confirm('Delete {{.Name}}?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.BookURI}}"><input type="hidden" name="uri" value="{{.URI}}"><button class="btn small danger">Delete</button></form></div>
 <dl class="kv">
@@ -141,7 +141,7 @@ type ctAddr struct {
 type contactView struct {
 	BookURI, BookName, URI, Etag, Href, EditHref, ExportHref string
 	Name, Initials, Color, Photo, Sub, Letter                string
-	Org, Title, Note, Bday, BdayLabel                        string
+	Org, Dept, Title, Note, Bday, BdayLabel                  string
 	Emails, Phones, URLs                                     []ctValue
 	Addrs                                                    []ctAddr
 	Categories                                               []string
@@ -365,6 +365,15 @@ func (s *Server) contactView(c *collection, o *pimObject, card *vnode) *contactV
 		v.Name = o.URI
 	} else {
 		v.Org = firstComponent(card.prop("ORG"))
+		if l := card.prop("ORG"); l != nil {
+			var units []string
+			for _, u := range splitCompound(l.Value, ';')[1:] {
+				if u = strings.TrimSpace(u); u != "" {
+					units = append(units, u)
+				}
+			}
+			v.Dept = strings.Join(units, ", ")
+		}
 		v.Title = card.text("TITLE")
 		v.Note = card.text("NOTE")
 		v.Name = strings.TrimSpace(card.text("FN"))
@@ -432,7 +441,7 @@ func (s *Server) contactView(c *collection, o *pimObject, card *vnode) *contactV
 		v.Sub = v.Org
 	}
 	v.sortKey = strings.ToLower(v.Name)
-	parts := []string{v.Name, v.Org, v.Title, v.Note, strings.Join(v.Categories, " ")}
+	parts := []string{v.Name, v.Org, v.Dept, v.Title, v.Note, strings.Join(v.Categories, " ")}
 	for _, e := range v.Emails {
 		parts = append(parts, e.Value)
 	}
