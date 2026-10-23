@@ -166,6 +166,8 @@ code{font-size:12px;word-break:break-all}
 .swatch{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--ec);margin-right:8px;vertical-align:middle}
 button.vis{width:20px;height:20px;border-radius:50%;border:3px solid var(--ec);background:var(--ec);cursor:pointer;padding:0;display:block}
 button.vis.off{background:transparent}
+fieldset.plain{border:0;padding:0;margin:0;min-width:0}
+.share-box{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}.share-row{margin-top:6px}.share-row form{margin:0}.grow{flex:1;min-width:140px}
 @media (max-width:720px){.cal-grid{display:none}.agenda{display:block}}
 /* contacts */
 .ct-layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}

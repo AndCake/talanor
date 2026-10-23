@@ -156,8 +156,11 @@ func (s *Server) collectionAction(u *User, kind pimKind, r *http.Request) (strin
 		if err != nil || c == nil {
 			return "", errors.New(strings.ToLower(what) + " not found")
 		}
-		if _, err := s.db.Exec(`DELETE FROM collections WHERE id=?`, c.ID); err != nil {
+		if err := s.deleteCollection(c); err != nil {
 			return "", err
+		}
+		if c.shared() {
+			return fmt.Sprintf("Removed %q (shared by %s) from your calendars.", c.DisplayName, c.OwnerName), nil
 		}
 		return fmt.Sprintf("%s %q deleted.", what, c.DisplayName), nil
 	}

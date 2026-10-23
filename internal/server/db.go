@@ -105,6 +105,23 @@ CREATE TABLE IF NOT EXISTS objects (
   UNIQUE (collection_id, uri)
 );
 
+-- Calendars shared with other users. uri is the name of the calendar in the
+-- recipient's calendar home; displayname / color / sort_order are the
+-- recipient's own settings (empty = the owner's).
+CREATE TABLE IF NOT EXISTS collection_shares (
+  id            INTEGER PRIMARY KEY,
+  collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  sharee_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  uri           TEXT NOT NULL,
+  access        INTEGER NOT NULL DEFAULT 1,
+  displayname   TEXT NOT NULL DEFAULT '',
+  color         TEXT NOT NULL DEFAULT '',
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  created       INTEGER NOT NULL,
+  UNIQUE (collection_id, sharee_id),
+  UNIQUE (sharee_id, uri)
+);
+
 CREATE TABLE IF NOT EXISTS changes (
   id            INTEGER PRIMARY KEY,
   collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,

@@ -146,11 +146,12 @@ Open the server address in a browser and log in with your account password.
 - **Files**: browse your files and the folders shared with you, see
   thumbnails, download files (folders as zip), upload, create folders,
   rename, delete, and leave shares.
-- **Calendar**: a month view of all calendars (an agenda list on phones),
-  with recurring events expanded. Add, edit, move and delete events (title,
+- **Calendar**: a month view of all calendars, including the ones shared
+  with you (an agenda list on phones), with recurring events expanded. Add, edit, move and delete events (title,
   time or all day, location, description, simple repetition) and delete a
   single occurrence of a repeating event. Create, rename, recolor, hide and
-  delete calendars, import `.ics` files and export calendars. Times are
+  delete calendars, share them with other users, import `.ics` files and
+  export calendars. Times are
   shown in your time zone, which is taken from the browser on the first
   visit and can be changed on the page.
 - **Contacts**: list with search and address book filter, contact details
@@ -279,6 +280,26 @@ Resharing, group shares, sharing by email and federated sharing are not
 supported. The server says so in its capabilities, so the apps hide those
 options.
 
+### Sharing calendars
+
+Calendars can be shared with other users on the web calendar page
+(Calendars → Manage → Sharing), with "Can view" or "Can edit" access:
+
+- The calendar appears in the recipient's calendar list (and on their
+  phones, via DAVx⁵, the Murena Account Manager or iOS) as
+  `<calendar>_shared_by_<owner>`, named "Calendar (Owner)". Both see the
+  same events; changes by either side sync to everyone.
+- "Can view" calendars are read only: phones show them as read-only, and the
+  server refuses changes.
+- Recipients can give the calendar their own name and color (on the web page
+  or in their calendar app) without affecting the owner, and remove it from
+  their calendars, which ends the share.
+- The owner can change the access or unshare at any time. Deleting the
+  calendar removes it for everyone.
+
+Calendars shared with you can't be shared further. Address books can't be
+shared.
+
 ## What's implemented
 
 | Area | Endpoints |
@@ -295,7 +316,7 @@ options.
 | Media streaming | `POST /ocs/v2.php/apps/dav/api/v1/direct` creates a no-auth download link (`/remote.php/direct/<token>`, valid 8 hours, supports ranges). The Android app's video and audio player uses it |
 | Avatars | `/index.php/avatar/{user}/{size}` (generated initials) |
 | Notes | Notes API v1 (and v0.2): list (with `exclude`, `pruneBefore`, `chunkSize`/`chunkCursor`, ETag/304), get, create, update (`If-Match`, rename and move between categories), delete, settings |
-| CalDAV | Principal discovery, calendar home, MKCALENDAR / extended MKCOL, PROPPATCH (name, color, description, order), GET/PUT/DELETE events and tasks with ETags and preconditions, `calendar-query` (component and time range), `calendar-multiget`, `sync-collection`, full-calendar `.ics` export via GET |
+| CalDAV | Principal discovery, calendar home, MKCALENDAR / extended MKCOL, PROPPATCH (name, color, description, order), GET/PUT/DELETE events and tasks with ETags and preconditions, `calendar-query` (component and time range), `calendar-multiget`, `sync-collection`, full-calendar `.ics` export via GET, calendars shared by other users (read-only ones announced via `current-user-privilege-set`) |
 | CardDAV | Address book home, extended MKCOL, GET/PUT/DELETE vCards, `addressbook-multiget`, `addressbook-query`, `sync-collection` |
 
 Every new user gets a "Personal" calendar and a "Contacts" address book.

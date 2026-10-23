@@ -54,19 +54,33 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 
 <div class="card"><h2>Calendars</h2>
 <table>
-{{range .Cals}}<tr><td style="width:1%"><form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
+{{range $cal := .Cals}}<tr><td style="width:1%;vertical-align:top;padding-top:10px"><form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
 <button class="vis{{if .Hidden}} off{{end}}" style="--ec:{{.Color}}" title="{{if .Hidden}}Show{{else}}Hide{{end}} in the month view" aria-label="{{if .Hidden}}Show{{else}}Hide{{end}} {{.Name}}"></button></form></td>
 <td class="n"><b>{{.Name}}</b> <span class="muted">{{.Count}} item{{if ne .Count 1}}s{{end}}{{if not .Events}} · tasks only{{end}}</span>
+{{if .Owner}}<span class="badge">shared by {{.Owner}}{{if .ReadOnly}} · read only{{end}}</span>{{else if .Shares}}<span class="badge">shared with {{len .Shares}}</span>{{end}}
 <details><summary>Manage</summary><div style="margin-top:8px">
-<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="update"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
-<input type="text" name="name" value="{{.Name}}" required><input type="color" name="color" value="{{.Color}}"><button class="btn small light">Save</button></form>
-<form class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/calendar/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
-<input type="file" name="file" accept=".ics,text/calendar" required><button class="btn small light">Import .ics</button></form>
+<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="update">
+<input type="text" name="name" value="{{.Name}}" required aria-label="Name"><input type="color" name="color" value="{{.Color}}" aria-label="Color"><button class="btn small light">Save</button></form>
+{{if .Owner}}<p class="muted">Name and color are only changed for you.</p>{{end}}
+{{if not .ReadOnly}}<form class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/calendar/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
+<input type="file" name="file" accept=".ics,text/calendar" required><button class="btn small light">Import .ics</button></form>{{end}}
 <div class="row" style="margin-top:8px"><a class="btn small light" href="{{.ExportHref}}">Export .ics</a>
-<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Delete the calendar {{.Name}} with all its {{.Count}} items? Synced devices will remove it too.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><button class="btn small danger">Delete</button></form></div>
+{{if .Owner}}<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Remove {{.Name}} from your calendars? {{.Owner}} keeps it; you can be invited again.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Remove from my calendars</button></form>
+{{else}}<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Delete the calendar {{.Name}} with all its {{.Count}} items? Synced devices will remove it too{{if .Shares}}, also for the people it is shared with{{end}}.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Delete</button></form>{{end}}</div>
+{{if not .Owner}}<div class="share-box"><b>Sharing</b>
+{{range .Shares}}<div class="row share-row"><span class="grow">{{.UserName}} <span class="muted">({{.User}})</span></span>
+<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{$cal.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="share-access"><input type="hidden" name="share" value="{{.ID}}">
+<select name="access" onchange="this.form.submit()" aria-label="Access for {{.User}}"><option value="read" {{if not .ReadWrite}}selected{{end}}>Can view</option><option value="write" {{if .ReadWrite}}selected{{end}}>Can edit</option></select><noscript><button class="btn small light">Change</button></noscript></form>
+<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{$cal.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="unshare"><input type="hidden" name="share" value="{{.ID}}"><button class="btn small light">Unshare</button></form></div>
+{{end}}
+<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/" style="margin-top:6px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="share">
+<input type="text" name="user" list="cal-users" placeholder="User name" required autocapitalize="none" aria-label="Share with user" style="flex:1;min-width:140px">
+<select name="access" aria-label="Access"><option value="read">Can view</option><option value="write">Can edit</option></select>
+<button class="btn small">Share</button></form></div>{{end}}
 <p class="muted">URL: <code>{{.DavURL}}</code></p>
 </div></details></td></tr>{{else}}<tr><td class="muted">No calendars yet.</td></tr>{{end}}
 </table>
+<datalist id="cal-users">{{range .Users}}<option value="{{.Username}}">{{.DisplayName}}</option>{{end}}</datalist>
 <details style="margin-top:12px"><summary>New calendar</summary>
 <form class="stack" method="post" action="{{.Prefix}}/index.php/apps/calendar/" style="max-width:420px;margin-top:10px"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><input type="hidden" name="date" value="{{.Date}}">
 <label>Name<input type="text" name="name" required></label>
@@ -87,11 +101,12 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 {{define "event"}}{{template "top" .}}
 <div class="card" style="max-width:640px">
 <div class="crumbs"><a href="{{.Back}}">← Calendar</a></div>
-<h1>{{if .IsNew}}New event{{else}}Edit event{{end}}</h1>
-{{if .Recurring}}<p class="muted">This is a repeating event. Changes apply to all occurrences.</p>{{end}}
+<h1>{{if .IsNew}}New event{{else if .ReadOnly}}Event{{else}}Edit event{{end}}</h1>
+{{if .ReadOnly}}<p class="muted">This calendar is shared with you by {{.Owner}} and can't be changed.</p>{{else if .Recurring}}<p class="muted">This is a repeating event. Changes apply to all occurrences.</p>{{end}}
 <form method="post" class="stack" action="{{.Prefix}}/index.php/apps/calendar/event">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="save">
 <input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><input type="hidden" name="etag" value="{{.F.Etag}}">
+<fieldset class="plain"{{if .ReadOnly}} disabled{{end}}>
 <label>Title<input type="text" name="title" value="{{.F.Title}}" required {{if .IsNew}}autofocus{{end}}></label>
 <label class="row" style="margin:0 0 10px"><input type="checkbox" name="allday" id="allday" value="1" {{if .F.AllDay}}checked{{end}}> All day</label>
 <div class="frow"><label>Starts<input type="date" name="sdate" value="{{.F.StartDate}}" required></label><label class="tm">&nbsp;<input type="time" name="stime" value="{{.F.StartTime}}"></label></div>
@@ -103,11 +118,12 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 {{range .RepeatOptions}}<option value="{{.Value}}" {{if eq .Value $.F.Repeat}}selected{{end}}>{{.Label}}</option>{{end}}
 </select></label>
 <label>Calendar<select name="target">{{range .Cals}}<option value="{{.URI}}" {{if eq .URI $.F.Col}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
-<div class="row"><button class="btn" type="submit">Save</button><a class="btn light" href="{{.Back}}">Cancel</a></div>
+</fieldset>
+<div class="row">{{if not .ReadOnly}}<button class="btn" type="submit">Save</button><a class="btn light" href="{{.Back}}">Cancel</a>{{else}}<a class="btn light" href="{{.Back}}">Back</a>{{end}}</div>
 </form>
 <script>(function(){var a=document.getElementById('allday');function u(){document.querySelectorAll('.tm').forEach(function(e){e.style.display=a.checked?'none':''})}a.addEventListener('change',u);u()})()</script>
 </div>
-{{if not .IsNew}}<div class="card row" style="max-width:640px">
+{{if not (or .IsNew .ReadOnly)}}<div class="card row" style="max-width:640px">
 {{if .OccLabel}}<form method="post" action="{{.Prefix}}/index.php/apps/calendar/event" onsubmit="return confirm('Delete the occurrence on {{.OccLabel}}?')"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete-occ"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><input type="hidden" name="occ" value="{{.Occ}}"><button class="btn danger">Delete only {{.OccLabel}}</button></form>{{end}}
 <form method="post" action="{{.Prefix}}/index.php/apps/calendar/event" onsubmit="return confirm('Delete this event{{if .Recurring}} and all its occurrences{{end}}?')"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><button class="btn danger">{{if .Recurring}}Delete all occurrences{{else}}Delete event{{end}}</button></form>
 </div>{{end}}
@@ -130,8 +146,10 @@ type calEv struct {
 
 type calRow struct {
 	URI, Name, Color, ExportHref, DavURL string
+	Owner                                string // set for calendars shared with the user
 	Count                                int
-	Hidden, Events                       bool
+	Hidden, Events, ReadOnly             bool
+	Shares                               []calShare
 }
 
 type calPage struct {
@@ -141,6 +159,7 @@ type calPage struct {
 	Weekdays                                    []string
 	Days                                        []calDay
 	Cals                                        []calRow
+	Users                                       []*User
 }
 
 type eventForm struct {
@@ -156,6 +175,8 @@ type option struct{ Value, Label string }
 type eventPage struct {
 	webPage
 	F                       eventForm
+	ReadOnly                bool
+	Owner                   string
 	Cals                    []*collection
 	IsNew, Recurring        bool
 	TZ, Back, OccLabel, Occ string
@@ -248,6 +269,8 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 				hidden = append(hidden, col)
 			}
 			err = s.setUserSetting(u.ID, calHiddenSetting, strings.Join(hidden, "/"))
+		case "share", "share-access", "unshare":
+			msg, err = s.calShareAction(u, r)
 		default:
 			msg, err = s.collectionAction(u, kindCal, r)
 		}
@@ -290,11 +313,26 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 			row.Name = c.URI
 		}
 		s.db.QueryRow(`SELECT COUNT(*) FROM objects WHERE collection_id=?`, c.ID).Scan(&row.Count)
+		if c.shared() {
+			row.Owner, row.ReadOnly = c.OwnerName, c.ReadOnly
+		} else {
+			row.Shares, _ = s.collectionShares(c)
+		}
 		page.Cals = append(page.Cals, row)
-		if row.Events {
+		if row.Events && !row.ReadOnly {
 			page.CanAdd = true
+		}
+		if row.Events {
 			if !row.Hidden {
 				shown = append(shown, c)
+			}
+		}
+	}
+
+	if users, err := s.ListUsers(); err == nil {
+		for _, x := range users {
+			if x.ID != u.ID {
+				page.Users = append(page.Users, x)
 			}
 		}
 	}
@@ -654,14 +692,15 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 	page.Prefix, page.Server = s.prefix, s.cfg.Name
 	cols, _ := s.listCollections(u, kindCal)
 	for _, c := range cols {
-		if hasEvents(c) {
+		if hasEvents(c) && !c.ReadOnly {
 			if c.DisplayName == "" {
 				c.DisplayName = c.URI
 			}
 			page.Cals = append(page.Cals, c)
 		}
 	}
-	if len(page.Cals) == 0 {
+	readOnly := errors.New("this calendar is shared with you read-only")
+	if len(page.Cals) == 0 && r.URL.Query().Get("uri") == "" {
 		redirectWith(w, r, s.prefix+calURL, "", errors.New("create a calendar first"))
 		return
 	}
@@ -681,6 +720,10 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 			}
 			if o == nil {
 				redirectWith(w, r, s.prefix+calURL, "", errors.New("the event no longer exists"))
+				return
+			}
+			if c.ReadOnly {
+				redirectWith(w, r, s.prefix+calURL, "", readOnly)
 				return
 			}
 		}
@@ -708,8 +751,12 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		case "save":
 			target, _ := s.getCollection(u, kindCal, r.FormValue("target"))
-			if target == nil {
+			if target == nil && len(page.Cals) > 0 {
 				target = page.Cals[0]
+			}
+			if target == nil || target.ReadOnly {
+				redirectWith(w, r, s.prefix+calURL, "", readOnly)
+				return
 			}
 			if err := s.saveEvent(c, o, target, f, loc); err != nil {
 				page.Err = err.Error()
@@ -756,6 +803,10 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 		}
 		page.F = formFromEvent(master, loc)
 		page.F.Col, page.F.URI, page.F.Etag = c.URI, o.URI, o.Etag
+		if c.ReadOnly {
+			page.ReadOnly, page.Owner = true, c.OwnerName
+			page.Cals = []*collection{c}
+		}
 		page.Recurring = master.prop("RRULE") != nil || master.prop("RDATE") != nil
 		if key, label := repeatOf(master); key == "keep" {
 			page.RepeatOptions = append(slices.Clone(repeatOptions), option{"keep", label})
@@ -974,6 +1025,10 @@ func (s *Server) handlePIMFile(w http.ResponseWriter, r *http.Request, kind pimK
 		redirectWith(w, r, back, "", errors.New("not found"))
 		return
 	}
+	if c.ReadOnly {
+		redirectWith(w, r, back, "", errors.New("this calendar is shared with you read-only"))
+		return
+	}
 	added, updated, skipped, err := s.importObjects(c, data)
 	if err != nil {
 		redirectWith(w, r, back, "", err)
@@ -984,4 +1039,27 @@ func (s *Server) handlePIMFile(w http.ResponseWriter, r *http.Request, kind pimK
 		msg += ", " + strconv.Itoa(skipped) + " skipped (invalid)"
 	}
 	redirectWith(w, r, back, msg+".", nil)
+}
+
+// calShareAction handles the sharing forms of the calendar page.
+func (s *Server) calShareAction(u *User, r *http.Request) (string, error) {
+	c, err := s.ownCollection(u, kindCal, r.FormValue("col"))
+	if err != nil || c == nil {
+		return "", errors.New("calendar not found")
+	}
+	write := r.FormValue("access") == "write"
+	switch r.FormValue("action") {
+	case "share":
+		sharee, err := s.shareCollection(u, c, r.FormValue("user"), write)
+		if err != nil {
+			return "", err
+		}
+		return "Shared " + c.DisplayName + " with " + sharee.DisplayName + ".", nil
+	case "share-access":
+		id, _ := strconv.ParseInt(r.FormValue("share"), 10, 64)
+		return "Access changed.", s.updateCalShare(c, id, &write)
+	default:
+		id, _ := strconv.ParseInt(r.FormValue("share"), 10, 64)
+		return "No longer shared.", s.updateCalShare(c, id, nil)
+	}
 }

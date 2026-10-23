@@ -163,9 +163,14 @@ func (s *Server) importNCCollection(u *User, kind pimKind, nc *ncCollection, opt
 		token = max(token, ch.SyncToken+1)
 	}
 
-	existing, err := s.getCollection(u, kind, nc.URI)
+	existing, err := s.ownCollection(u, kind, nc.URI)
 	if err != nil {
 		return "", err
+	}
+	if existing == nil {
+		if c, _ := s.getCollection(u, kind, nc.URI); c != nil {
+			return "", errors.New("the name is used by a calendar shared with this user")
+		}
 	}
 	action := "created"
 	if existing != nil {

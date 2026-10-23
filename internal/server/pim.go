@@ -37,7 +37,20 @@ type collection struct {
 	Order       int
 	Timezone    string
 	SyncToken   int64
+
+	// Set when the collection belongs to another user and is shared with
+	// the requesting user. URI, DisplayName, Color and Order are then the
+	// recipient's.
+	ShareID   int64
+	ReadOnly  bool
+	OwnerURI  string // the collection's name in the owner's home
+	Owner     string // owner user name
+	OwnerName string // owner display name
+
+	defaultName, defaultColor string // of a shared collection, without the recipient's settings
 }
+
+func (c *collection) shared() bool { return c.ShareID != 0 }
 
 type pimObject struct {
 	ID       int64
@@ -77,7 +90,18 @@ func scanCollection(row interface{ Scan(...any) error }) (*collection, error) {
 	return c, err
 }
 
+// listCollections returns the user's own collections followed by the ones
+// shared with the user.
 func (s *Server) listCollections(u *User, kind pimKind) ([]*collection, error) {
+	own, err := s.ownCollections(u, kind)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := s.sharedCollections(u, kind, "")
+	return append(own, shared...), err
+}
+
+func (s *Server) ownCollections(u *User, kind pimKind) ([]*collection, error) {
 	rows, err := s.db.Query(`SELECT `+collectionCols+` FROM collections WHERE user_id=? AND kind=? ORDER BY sort_order, id`, u.ID, kind)
 	if err != nil {
 		return nil, err
@@ -94,7 +118,20 @@ func (s *Server) listCollections(u *User, kind pimKind) ([]*collection, error) {
 	return out, rows.Err()
 }
 
+// getCollection returns the user's collection named uri, own or shared.
 func (s *Server) getCollection(u *User, kind pimKind, uri string) (*collection, error) {
+	c, err := s.ownCollection(u, kind, uri)
+	if c != nil || err != nil {
+		return c, err
+	}
+	shared, err := s.sharedCollections(u, kind, uri)
+	if len(shared) == 0 {
+		return nil, err
+	}
+	return shared[0], nil
+}
+
+func (s *Server) ownCollection(u *User, kind pimKind, uri string) (*collection, error) {
 	c, err := scanCollection(s.db.QueryRow(`SELECT `+collectionCols+` FROM collections WHERE user_id=? AND kind=? AND uri=?`, u.ID, kind, uri))
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -115,10 +152,15 @@ func (s *Server) createCollection(u *User, kind pimKind, uri, name, components s
 	if err != nil {
 		return nil, err
 	}
-	return s.getCollection(u, kind, uri)
+	return s.ownCollection(u, kind, uri)
 }
 
+// saveCollection stores changed properties. For a shared collection only
+// the recipient's name, color and order are stored.
 func (s *Server) saveCollection(c *collection) error {
+	if c.shared() {
+		return s.saveShareSettings(c)
+	}
 	_, err := s.db.Exec(`UPDATE collections SET displayname=?, description=?, color=?, components=?, sort_order=?, timezone=? WHERE id=?`,
 		c.DisplayName, c.Description, c.Color, c.Components, c.Order, c.Timezone, c.ID)
 	return err
@@ -320,10 +362,15 @@ func (s *Server) collectionProps(u *User, c *collection) propGetter {
 				return xmlEsc(c.DisplayName), true
 			case "sync-token":
 				return xmlEsc(token), true
-			case "owner", "current-user-principal":
+			case "current-user-principal":
+				return hrefElem(s.principalHref(u)), true
+			case "owner":
+				if c.shared() {
+					return hrefElem(s.davRoot() + "/principals/users/" + encodePath(c.Owner) + "/"), true
+				}
 				return hrefElem(s.principalHref(u)), true
 			case "current-user-privilege-set":
-				return privilegeSet, true
+				return c.privileges(), true
 			case "supported-report-set":
 				if c.Kind == kindCal {
 					return `<d:supported-report><d:report><cal:calendar-multiget/></d:report></d:supported-report>` +
@@ -420,7 +467,7 @@ func (s *Server) objectProps(c *collection, o *pimObject) propGetter {
 			case "resourcetype":
 				return "", true
 			case "current-user-privilege-set":
-				return privilegeSet, true
+				return c.privileges(), true
 			}
 		case nsCal:
 			if n.Local == "calendar-data" && c.Kind == kindCal {
@@ -566,7 +613,8 @@ func (s *Server) pimCollection(w http.ResponseWriter, r *http.Request, u *User, 
 		}
 		writePropPatchResult(w, s.collectionHref(u, c), proppatchNames(root), http.StatusOK)
 	case http.MethodDelete:
-		if _, err := s.db.Exec(`DELETE FROM collections WHERE id=?`, c.ID); err != nil {
+		// For a calendar shared with the user this only ends the share.
+		if err := s.deleteCollection(c); err != nil {
 			s.serverError(w, err)
 			return
 		}
@@ -646,6 +694,10 @@ func (s *Server) pimObjectRequest(w http.ResponseWriter, r *http.Request, u *Use
 	o, err := s.getObject(c, uri)
 	if err != nil {
 		s.serverError(w, err)
+		return
+	}
+	if c.ReadOnly && (r.Method == http.MethodPut || r.Method == http.MethodDelete) {
+		davError(w, http.StatusForbidden, "This calendar is shared with you read-only", dav("need-privileges"))
 		return
 	}
 	switch r.Method {
