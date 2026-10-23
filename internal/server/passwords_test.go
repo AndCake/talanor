@@ -38,7 +38,7 @@ func TestPasswordsAPIWithoutEncryption(t *testing.T) {
 		t.Fatalf("request without CSE: %s", b)
 	}
 	b := e.expect("POST", api+"settings/get", `["user.encryption.cse","user.session.lifetime"]`, jsonHdr, 200)
-	mustContain(t, b, `"user.encryption.cse":0`)
+	mustContain(t, b, `"user.encryption.cse":1`)
 	b = e.expect("POST", api+"password/create", `{"password":"secret","label":"Mail","username":"me","url":"https://mail","notes":"","customFields":"[]","hash":"x","cseType":"none","cseKey":"","folder":"00000000-0000-0000-0000-000000000000","edited":0,"hidden":false,"favorite":true}`, jsonHdr, 201)
 	var created struct{ ID, Revision string }
 	json.Unmarshal([]byte(b), &created)

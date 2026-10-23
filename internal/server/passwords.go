@@ -724,10 +724,12 @@ func (s *Server) pwServerSetting(key string, cse bool) (any, bool) {
 	case "user.password.security.hash":
 		return 40, true
 	case "user.encryption.cse":
-		if cse {
-			return 1, true
-		}
-		return 0, true
+		// Always 1 (= use CSEv1r1 when a keychain exists). The Android app
+		// caches this value and only creates the Murena backup key when it is
+		// non-zero, so reporting 0 before encryption is set up in the web UI
+		// would leave the app stuck until it is restarted. Without a keychain
+		// the clients don't encrypt either way.
+		return 1, true
 	case "user.encryption.sse":
 		return 0, true
 	case "user.session.lifetime":
