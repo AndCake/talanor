@@ -171,7 +171,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <div class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}} / {{end}}<a href="{{$c.Href}}">{{$c.Name}}</a>{{end}}</div>
 {{if .CanCreate}}
 <div class="row" style="margin-bottom:12px">
-<form class="row" method="post" enctype="multipart/form-data" action="{{.Prefix}}/index.php/apps/files/upload?dir={{.DirQ}}&amp;csrf={{.CSRF}}">
+<form class="row" method="post" enctype="multipart/form-data" action="{{.Prefix}}/index.php/apps/files/upload?dir={{.Dir}}&amp;csrf={{.CSRF}}">
 <input type="file" name="files" multiple required><button class="btn" type="submit">Upload</button></form>
 <form class="row" method="post" action="{{.Prefix}}/index.php/apps/files/">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{.Dir}}"><input type="hidden" name="action" value="mkdir">
@@ -184,6 +184,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <td class="n"><a href="{{.Href}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
 <details><summary>Actions</summary><div class="acts row" style="margin-top:6px">
 <a class="btn small light" href="{{.Download}}">Download</a>
+{{if .ShareHref}}<a class="btn small light" href="{{.ShareHref}}">Share</a>{{end}}
 {{if .CanRename}}<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/files/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$.Dir}}"><input type="hidden" name="action" value="rename"><input type="hidden" name="name" value="{{.Name}}"><input type="text" name="newname" value="{{.Name}}" required><button class="btn small light">Rename</button></form>{{end}}
 {{if .CanDelete}}<form method="post" action="{{$.Prefix}}/index.php/apps/files/" onsubmit="return confirm('Delete {{.Name}}?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$.Dir}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><button class="btn small danger">{{if .Shared}}Leave share{{else}}Delete{{end}}</button></form>{{end}}
 </div></details></td>
@@ -277,10 +278,10 @@ type webPage struct {
 }
 
 type webEntry struct {
-	Name, Href, Download, Thumb, Owner string
-	IsDir, Shared, SharedOut           bool
-	CanRename, CanDelete               bool
-	Size, Mtime                        int64
+	Name, Href, Download, Thumb, Owner, ShareHref string
+	IsDir, Shared, SharedOut                      bool
+	CanRename, CanDelete                          bool
+	Size, Mtime                                   int64
 }
 
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
@@ -357,6 +358,18 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		return
 	}
 	v := s.userView(ws.user)
+	// Uploads stream the multipart body, so their parameters are in the URL:
+	// r.FormValue would read (and swallow) the whole upload.
+	if sub == "upload" && r.Method == http.MethodPost {
+		dir, _ := cleanRel(r.URL.Query().Get("dir"))
+		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("csrf")), []byte(ws.csrf)) != 1 {
+			http.Error(w, "invalid request", http.StatusForbidden)
+			return
+		}
+		n, err := s.webUpload(r, v, dir)
+		s.redirectFiles(w, r, dir, fmt.Sprintf("%d file(s) uploaded.", n), err)
+		return
+	}
 	dir, _ := cleanRel(r.FormValue("dir"))
 	switch {
 	case sub == "zip":
@@ -371,14 +384,6 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		zw := zip.NewWriter(w)
 		s.zipNode(zw, n)
 		zw.Close()
-		return
-	case sub == "upload" && r.Method == http.MethodPost:
-		if !ws.csrfOK(r) {
-			http.Error(w, "invalid request", http.StatusForbidden)
-			return
-		}
-		n, err := s.webUpload(r, v, dir)
-		s.redirectFiles(w, r, dir, fmt.Sprintf("%d file(s) uploaded.", n), err)
 		return
 	case r.Method == http.MethodPost:
 		if !ws.csrfOK(r) {
@@ -426,6 +431,9 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		e := webEntry{Name: c.name(), IsDir: c.fi.IsDir, Size: c.fi.Size, Mtime: c.fi.Mtime,
 			Shared: c.mountRoot, Owner: c.owner.DisplayName, SharedOut: len(v.outgoingShares(c.fi.ID)) > 0,
 			CanRename: c.mountRoot || c.perms&permUpdate != 0, CanDelete: c.mountRoot || c.perms&permDelete != 0}
+		if c.mount == nil {
+			e.ShareHref = s.prefix + "/index.php/apps/files/share?path=" + url.QueryEscape("/"+c.vpath)
+		}
 		dav := s.prefix + "/remote.php/webdav/" + encodePath(c.vpath)
 		if c.fi.IsDir {
 			e.Size = s.dirSize(c.owner.ID, c.fi.Path)

@@ -184,43 +184,37 @@ func (s *Server) ocsListShares(w http.ResponseWriter, r *http.Request, ver int, 
 	s.ocsOK(w, r, ver, out)
 }
 
-func (s *Server) ocsCreateShare(w http.ResponseWriter, r *http.Request, ver int, u *User) {
-	p := shareParams(r)
+// createShare creates a share from API-style parameters (path, shareType,
+// shareWith, permissions, password, expireDate, publicUpload, note, label, ...).
+func (s *Server) createShare(u *User, p map[string]string) (*share, error) {
 	vp, ok := cleanRel(p["path"])
 	if !ok || p["path"] == "" {
-		s.ocsError(w, r, ver, http.StatusNotFound, 404, "Please specify a file or folder path")
-		return
+		return nil, newShareError(http.StatusNotFound, 404, "Please specify a file or folder path")
 	}
 	v := s.userView(u)
 	n, err := v.stat(vp)
 	if err != nil || n == nil {
-		s.ocsError(w, r, ver, http.StatusNotFound, 404, "Wrong path, file/folder does not exist")
-		return
+		return nil, newShareError(http.StatusNotFound, 404, "Wrong path, file/folder does not exist")
 	}
 	if vp == "" {
-		s.ocsError(w, r, ver, http.StatusForbidden, 403, "You cannot share your root folder")
-		return
+		return nil, newShareError(http.StatusForbidden, 403, "You cannot share your root folder")
 	}
 	if n.mount != nil {
-		s.ocsError(w, r, ver, http.StatusForbidden, 403, "Resharing is not allowed on this server")
-		return
+		return nil, newShareError(http.StatusForbidden, 403, "Resharing is not allowed on this server")
 	}
 	shareType, err := strconv.Atoi(p["shareType"])
 	if err != nil {
-		s.ocsError(w, r, ver, http.StatusBadRequest, 400, "Unknown share type")
-		return
+		return nil, newShareError(http.StatusBadRequest, 400, "Unknown share type")
 	}
 	sh := &share{Type: shareType, OwnerID: u.ID, FileID: n.fi.ID, Note: p["note"], Label: p["label"],
 		Attributes: p["attributes"], HideDownload: parseFlag(p["hideDownload"]), STime: time.Now().Unix()}
 	if sh.Expiration, err = parseExpireDate(p["expireDate"]); err != nil {
-		s.ocsError(w, r, ver, http.StatusBadRequest, 400, err.Error())
-		return
+		return nil, newShareError(http.StatusBadRequest, 400, err.Error())
 	}
 	perms := -1
 	if v := p["permissions"]; v != "" {
 		if perms, err = strconv.Atoi(v); err != nil || perms < 0 {
-			s.ocsError(w, r, ver, http.StatusBadRequest, 400, "Invalid permissions")
-			return
+			return nil, newShareError(http.StatusBadRequest, 400, "Invalid permissions")
 		}
 	}
 
@@ -228,19 +222,16 @@ func (s *Server) ocsCreateShare(w http.ResponseWriter, r *http.Request, ver int,
 	case shareTypeUser:
 		recipient, err := s.UserByName(p["shareWith"])
 		if err != nil {
-			s.ocsError(w, r, ver, http.StatusNotFound, 404, "Please specify a valid user")
-			return
+			return nil, newShareError(http.StatusNotFound, 404, "Please specify a valid user")
 		}
 		if recipient.ID == u.ID {
-			s.ocsError(w, r, ver, http.StatusForbidden, 403, "You cannot share with yourself")
-			return
+			return nil, newShareError(http.StatusForbidden, 403, "You cannot share with yourself")
 		}
 		var dup int
 		s.db.QueryRow(`SELECT COUNT(*) FROM shares WHERE share_type=0 AND file_id=? AND share_with=?`, n.fi.ID, recipient.ID).Scan(&dup)
 		if dup > 0 {
-			s.ocsError(w, r, ver, http.StatusForbidden, 403,
+			return nil, newShareError(http.StatusForbidden, 403,
 				fmt.Sprintf("Sharing %s failed, because this item is already shared with user %s", n.name(), recipient.Username))
-			return
 		}
 		if perms < 0 {
 			perms = permAll
@@ -258,14 +249,12 @@ func (s *Server) ocsCreateShare(w http.ResponseWriter, r *http.Request, ver int,
 		if pw := p["password"]; pw != "" {
 			hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 			if err != nil {
-				s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Could not set password")
-				return
+				return nil, newShareError(http.StatusInternalServerError, 996, "Could not set password")
 			}
 			sh.PasswordHash = string(hash)
 		}
 	default:
-		s.ocsError(w, r, ver, http.StatusBadRequest, 400, "Unknown share type")
-		return
+		return nil, newShareError(http.StatusBadRequest, 400, "Unknown share type")
 	}
 	sh.Perms = normalizePerms(perms, n.fi.IsDir, shareType)
 
@@ -283,12 +272,21 @@ func (s *Server) ocsCreateShare(w http.ResponseWriter, r *http.Request, ver int,
 		sh.Note, sh.Label, sh.HideDownload, sh.Attributes, sh.STime)
 	if err != nil {
 		s.log.Printf("create share: %v", err)
-		s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Could not create share")
-		return
+		return nil, newShareError(http.StatusInternalServerError, 996, "Could not create share")
 	}
 	sh.ID, _ = res.LastInsertId()
 	if sh.Type == shareTypeUser {
 		s.bumpEtags(sh.ShareWith, parentOf(sh.Target))
+	}
+	return sh, nil
+}
+
+func (s *Server) ocsCreateShare(w http.ResponseWriter, r *http.Request, ver int, u *User) {
+	sh, err := s.createShare(u, shareParams(r))
+	if err != nil {
+		e := err.(*shareError)
+		s.ocsError(w, r, ver, e.status, e.code, e.msg)
+		return
 	}
 	m, err := s.formatShare(u, sh, s.baseURL(r))
 	if err != nil {
@@ -329,18 +327,17 @@ func (s *Server) ocsShareByID(w http.ResponseWriter, r *http.Request, ver int, u
 	}
 }
 
-func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int, u *User, sh *share) {
-	p := shareParams(r)
+// updateShare changes a share the user owns (permissions, password, expireDate,
+// note, label, hideDownload, publicUpload, attributes).
+func (s *Server) updateShare(u *User, sh *share, p map[string]string) error {
 	fi, err := s.dbGetFileByID(u.ID, sh.FileID)
 	if err != nil || fi == nil {
-		s.ocsError(w, r, ver, http.StatusNotFound, 404, "Wrong share ID, share does not exist")
-		return
+		return newShareError(http.StatusNotFound, 404, "Wrong share ID, share does not exist")
 	}
 	if v, ok := p["permissions"]; ok && v != "" {
 		perms, err := strconv.Atoi(v)
 		if err != nil || perms < 0 {
-			s.ocsError(w, r, ver, http.StatusBadRequest, 400, "Invalid permissions")
-			return
+			return newShareError(http.StatusBadRequest, 400, "Invalid permissions")
 		}
 		sh.Perms = perms
 	} else if v, ok := p["publicUpload"]; ok && sh.Type == shareTypeLink && fi.IsDir {
@@ -358,8 +355,7 @@ func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int,
 		case v != sh.PasswordHash: // clients may send back the hash they got
 			hash, err := bcrypt.GenerateFromPassword([]byte(v), bcrypt.DefaultCost)
 			if err != nil {
-				s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Could not set password")
-				return
+				return newShareError(http.StatusInternalServerError, 996, "Could not set password")
 			}
 			sh.PasswordHash = string(hash)
 		}
@@ -367,8 +363,7 @@ func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int,
 	if v, ok := p["expireDate"]; ok {
 		exp, err := parseExpireDate(v)
 		if err != nil {
-			s.ocsError(w, r, ver, http.StatusBadRequest, 400, err.Error())
-			return
+			return newShareError(http.StatusBadRequest, 400, err.Error())
 		}
 		sh.Expiration = exp
 	}
@@ -387,11 +382,19 @@ func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int,
 	if _, err := s.db.Exec(`UPDATE shares SET permissions=?, password_hash=?, expiration=?, note=?, label=?,
 		hide_download=?, attributes=? WHERE id=?`,
 		sh.Perms, sh.PasswordHash, sh.Expiration, sh.Note, sh.Label, sh.HideDownload, sh.Attributes, sh.ID); err != nil {
-		s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Could not update share")
-		return
+		return newShareError(http.StatusInternalServerError, 996, "Could not update share")
 	}
 	if sh.Type == shareTypeUser {
 		s.bumpEtags(sh.ShareWith, parentOf(sh.Target))
+	}
+	return nil
+}
+
+func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int, u *User, sh *share) {
+	if err := s.updateShare(u, sh, shareParams(r)); err != nil {
+		e := err.(*shareError)
+		s.ocsError(w, r, ver, e.status, e.code, e.msg)
+		return
 	}
 	m, err := s.formatShare(u, sh, s.baseURL(r))
 	if err != nil {
@@ -399,6 +402,18 @@ func (s *Server) ocsUpdateShare(w http.ResponseWriter, r *http.Request, ver int,
 		return
 	}
 	s.ocsOK(w, r, ver, m)
+}
+
+// shareError carries the HTTP status and OCS code of a failed share operation.
+type shareError struct {
+	status, code int
+	msg          string
+}
+
+func (e *shareError) Error() string { return e.msg }
+
+func newShareError(status, code int, msg string) *shareError {
+	return &shareError{status: status, code: code, msg: msg}
 }
 
 func (s *Server) deleteShare(sh *share) error {

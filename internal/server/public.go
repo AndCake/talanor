@@ -192,7 +192,7 @@ input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--line);b
   {{else}}
     {{if .CanList}}
     <div class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}} / {{end}}<a href="{{$c.Href}}">{{$c.Name}}</a>{{end}}</div>
-    {{if .CanDownload}}<div class="row"><a class="btn" href="{{.Base}}/download?path={{.PathQ}}">Download all</a></div>{{end}}
+    {{if .CanDownload}}<div class="row"><a class="btn" href="{{.Base}}/download?path={{.Path}}">Download all</a></div>{{end}}
     <table>
     {{range .Entries}}
       <tr>
@@ -208,7 +208,7 @@ input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--line);b
     </table>
     {{end}}
     {{if .CanUpload}}
-    <form class="drop" method="post" enctype="multipart/form-data" action="{{.Base}}/upload?path={{.PathQ}}">
+    <form class="drop" method="post" enctype="multipart/form-data" action="{{.Base}}/upload?path={{.Path}}">
       <div style="margin-bottom:10px"><b>Upload files</b></div>
       <input type="file" name="files" multiple required>
       <div class="row"><button class="btn" type="submit">Upload</button></div>
@@ -228,13 +228,13 @@ type publicEntry struct {
 type crumb struct{ Name, Href string }
 
 type publicPage struct {
-	Server, Title, Owner, Note, Error, Base, PreviewBase, PathQ string
-	NeedPassword, Missing, IsFile, HasPreview                   bool
-	CanDownload, CanList, CanUpload                             bool
-	Size, Mtime                                                 int64
-	Uploaded                                                    int
-	Crumbs                                                      []crumb
-	Entries                                                     []publicEntry
+	Server, Title, Owner, Note, Error, Base, PreviewBase, Path string
+	NeedPassword, Missing, IsFile, HasPreview                  bool
+	CanDownload, CanList, CanUpload                            bool
+	Size, Mtime                                                int64
+	Uploaded                                                   int
+	Crumbs                                                     []crumb
+	Entries                                                    []publicEntry
 }
 
 func humanSize(n int64) string {
@@ -322,7 +322,7 @@ func (s *Server) publicPageView(w http.ResponseWriter, r *http.Request, v *view,
 	previewBase := s.prefix + "/index.php/apps/files_sharing/publicpreview/" + url.PathEscape(sh.Token)
 	page := publicPage{
 		Title: n.name(), Owner: v.pubOwner.DisplayName, Note: sh.Note, Base: base,
-		PreviewBase: previewBase, PathQ: url.QueryEscape("/" + vpath),
+		PreviewBase: previewBase, Path: "/" + vpath,
 		IsFile: !n.fi.IsDir, Size: n.fi.Size, Mtime: n.fi.Mtime,
 		HasPreview:  s.canPreview(n.fi),
 		CanDownload: sh.Perms&permRead != 0 && !sh.HideDownload,

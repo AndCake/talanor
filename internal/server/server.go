@@ -257,6 +257,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleWebPasswords(w, r)
 	case p == "/apps/files" || p == "/apps/files/":
 		s.handleWebFiles(w, r, "")
+	case p == "/apps/files/share":
+		s.handleWebShare(w, r)
 	case p == "/apps/files/upload" || p == "/apps/files/zip":
 		s.handleWebFiles(w, r, p[len("/apps/files/"):])
 	case p == "/login":
