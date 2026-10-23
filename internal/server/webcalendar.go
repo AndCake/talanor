@@ -54,7 +54,7 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 
 <div class="card"><h2>Calendars</h2>
 <table>
-{{range $cal := .Cals}}<tr><td style="width:1%;vertical-align:top;padding-top:10px"><form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
+{{range $cal := .Cals}}<tr id="cal-{{.URI}}"><td style="width:1%;vertical-align:top;padding-top:10px"><form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
 <button class="vis{{if .Hidden}} off{{end}}" style="--ec:{{.Color}}" title="{{if .Hidden}}Show{{else}}Hide{{end}} in the month view" aria-label="{{if .Hidden}}Show{{else}}Hide{{end}} {{.Name}}"></button></form></td>
 <td class="n"><b>{{.Name}}</b> <span class="muted">{{.Count}} item{{if ne .Count 1}}s{{end}}{{if not .Events}} · tasks only{{end}}</span>
 {{if .Owner}}<span class="badge">shared by {{.Owner}}{{if .ReadOnly}} · read only{{end}}</span>{{else if .Shares}}<span class="badge">shared with {{len .Shares}}</span>{{end}}

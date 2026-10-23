@@ -158,6 +158,8 @@ Open the server address in a browser and log in with your account password.
   with photos, an editor (name, organization, emails, phones, addresses,
   websites, birthday, groups, notes), moving contacts between address
   books, `.vcf` import and export, and managing address books.
+- **Tasks**: kanban boards on top of your task lists, see
+  [Tasks (kanban boards)](#tasks-kanban-boards).
 - **Passwords**: a password manager for the Passwords app's vault. It can
   set up encryption, unlock with the master password, list, search, show,
   copy, add, edit and delete entries, generate passwords, and change or
@@ -202,6 +204,83 @@ moving users from another server, the administrator creates a link instead:
 `user add -reset-link` creates the account without a usable password, so
 the user picks their own. Reset links work once. Using one logs out all of
 the user's browser sessions, while app logins on devices keep working.
+
+## Tasks (kanban boards)
+
+`/index.php/apps/tasks/` is a kanban board for your task lists. It is an
+installable web app (PWA) that also works offline.
+
+**Boards are CalDAV task lists**, so the cards also show up in the task app
+on your phone: with DAVx⁵ or the Murena Account Manager in OpenTasks, jtx
+Board or Tasks.org, and in Reminders on iOS. Every task list on the server is a
+board. The "+ New board" menu entry creates a task-only list with the columns
+"To do", "In progress" and "Done". A list without columns (such as the
+default "Personal" calendar) can get them with one tap.
+
+How the board is stored (the same layout Nextcloud Deck uses for its boards
+in CalDAV):
+
+| Board | CalDAV |
+|---|---|
+| Board | a calendar collection that supports `VTODO` |
+| Column | a `VTODO` with the summary `List : <column name>` |
+| Card | a `VTODO` whose `RELATED-TO` is the UID of its column, so it is a subtask of the column |
+| Checklist item | a `VTODO` whose `RELATED-TO` is the card's UID |
+| Order of columns and cards | `X-APPLE-SORT-ORDER`, also used by Nextcloud Tasks and Apple Reminders |
+| Done column | `X-GONEXT-DONE-COLUMN:TRUE` on the column (any column can be chosen in its menu) |
+| Labels, due date, priority, description | `CATEGORIES`, `DUE`, `PRIORITY`, `DESCRIPTION` |
+
+Moving a card into the done column completes the task (`STATUS:COMPLETED`,
+`COMPLETED`, `PERCENT-COMPLETE:100`), and moving it out reopens it. It also
+works the other way round: a task ticked off on the phone shows up in the done
+column, and one reopened on the phone goes back to the first column. Tasks
+created on the phone without a column appear in the first column. The server
+edits tasks in place, so properties written by other apps are kept.
+
+**Phones and tablets:** one column per screen, with tabs to jump between
+columns. Swipe sideways to change columns, and long-press a card to drag it.
+Hold a dragged card at the screen edge to move to the next column. Tap a card
+to edit it, including moving it to another column. On larger screens all
+columns are shown side by side and cards are dragged with the mouse.
+
+**Install and offline use:** on Android open the menu → "Install app" (or
+the browser's "Add to home screen"). On iOS use Safari → Share → "Add to Home
+Screen". The app files are cached by a service worker, and the boards are kept
+in the browser's IndexedDB:
+
+- Changes made offline are queued on the device, shown with a dot on the
+  card, and sent when the connection is back. The app syncs when it opens,
+  regains the connection or comes back into view, and every 30 seconds while
+  it is open.
+- Only the changed fields of a task are sent, and the server applies them to
+  its current version. Changes to different fields on the phone and on the
+  board are both kept; for the same field, the later change wins.
+
+iOS has no background sync for web apps, so changes are sent the next time
+the app is opened. iOS may also clear web app data that has not been used for
+weeks, and installing the app to the home screen makes that less likely.
+Changes not sent yet are lost in that case; everything else is reloaded from
+the server. Installing needs HTTPS (or `localhost`).
+
+**Sharing:** boards are shared like calendars, from Calendar → Calendars
+("Share…" in the board menu leads there). Read-only boards can't be edited on
+the board either.
+
+The app talks to a small JSON API under `/index.php/apps/tasks/api/`. It
+accepts the web session (with the CSRF token in the `requesttoken` header) or
+Basic auth with an app password:
+
+| Request | Purpose |
+|---|---|
+| `GET session` | user and CSRF token |
+| `GET boards` | task lists with their sync tokens |
+| `POST boards` `{name, color}` | new board with default columns |
+| `PATCH` / `DELETE boards/<id>` | rename, recolor, delete (or leave a shared board) |
+| `GET boards/<id>/changes?since=<token>` | tasks changed since the token (all with `full: true` when the token is missing or unknown), deleted task names |
+| `POST boards/<id>/ops` `{ops: [{id, type: create/update/delete, uri, uid, kind, fields}]}` | apply changes; `fields` holds only what changed (`title`, `description`, `status`, `priority`, `due`, `tags`, `parent`, `sort`, `done`) |
+
+Due times are read and written in the time zone given as `?tz=`. The app sends
+the browser's time zone.
 
 ## Passwords app and Murena backups
 
@@ -317,6 +396,7 @@ shared.
 | Avatars | `/index.php/avatar/{user}/{size}` (generated initials) |
 | Notes | Notes API v1 (and v0.2): list (with `exclude`, `pruneBefore`, `chunkSize`/`chunkCursor`, ETag/304), get, create, update (`If-Match`, rename and move between categories), delete, settings |
 | CalDAV | Principal discovery, calendar home, MKCALENDAR / extended MKCOL, PROPPATCH (name, color, description, order), GET/PUT/DELETE events and tasks with ETags and preconditions, `calendar-query` (component and time range), `calendar-multiget`, `sync-collection`, full-calendar `.ics` export via GET, calendars shared by other users (read-only ones announced via `current-user-privilege-set`) |
+| Tasks | Kanban web app with offline support on top of CalDAV task lists, JSON API under `/index.php/apps/tasks/api/` (see [Tasks](#tasks-kanban-boards)) |
 | CardDAV | Address book home, extended MKCOL, GET/PUT/DELETE vCards, `addressbook-multiget`, `addressbook-query`, `sync-collection` |
 
 Every new user gets a "Personal" calendar and a "Contacts" address book.
@@ -354,4 +434,6 @@ go test ./...
 The tests in `internal/server/server_test.go` exercise the HTTP API end to
 end: login flows, WebDAV, chunked uploads, search, previews, the Notes API,
 CalDAV and CardDAV. `sharing_test.go` covers user shares, public links and the
-upload headers.
+upload headers. `tasks_test.go` covers the Tasks API together with CalDAV
+clients, and runs the board rules (`scripts/tasks_board_check.mjs`) in Node
+when it is installed.

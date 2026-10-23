@@ -202,6 +202,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 <nav aria-label="Apps"><a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
 <a href="{{.Prefix}}/index.php/apps/calendar/" {{if eq .Nav "calendar"}}class="on"{{end}}>Calendar</a>
 <a href="{{.Prefix}}/index.php/apps/contacts/" {{if eq .Nav "contacts"}}class="on"{{end}}>Contacts</a>
+<a href="{{.Prefix}}/index.php/apps/tasks/">Tasks</a>
 <a href="{{.Prefix}}/index.php/apps/passwords/" {{if eq .Nav "passwords"}}class="on"{{end}}>Passwords</a>
 <a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a></nav>
 <span class="sp"></span><span class="muted hide-sm" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>

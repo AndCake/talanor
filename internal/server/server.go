@@ -261,6 +261,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleWebEvent(w, r)
 	case p == "/apps/calendar/import" || p == "/apps/calendar/export":
 		s.handleCalendarFile(w, r, p[len("/apps/calendar/"):])
+	case strings.HasPrefix(p, "/apps/tasks/api/"):
+		s.handleTasksAPI(w, r, p[len("/apps/tasks/api/"):])
+	case p == "/apps/tasks":
+		http.Redirect(w, r, s.prefix+tasksURL, http.StatusMovedPermanently)
+	case strings.HasPrefix(p, "/apps/tasks/"):
+		s.handleTasksApp(w, r, p[len("/apps/tasks/"):])
 	case p == "/apps/contacts" || p == "/apps/contacts/":
 		s.handleWebContacts(w, r)
 	case p == "/apps/contacts/edit":

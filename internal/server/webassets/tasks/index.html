@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tasks – __SERVER__</title>
+<meta name="theme-color" content="#0082c9">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tasks">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="bar">
+  <button class="icon-btn" id="menu-btn" aria-label="Boards and settings" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </button>
+  <h1 id="board-title">Tasks</h1>
+  <button class="sync" id="sync-btn" aria-live="polite"><span class="dot"></span><span id="sync-text">Loading…</span></button>
+</header>
+<nav class="tabs" id="tabs" aria-label="Columns"></nav>
+<main id="board" class="board" aria-live="polite"></main>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="menu" class="sheet left">
+  <div class="sheet-head"><h2>Boards</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <ul id="board-list" class="board-list"></ul>
+  <button class="btn light wide" id="new-board">+ New board</button>
+  <div id="board-actions" class="menu-group">
+    <h3>This board</h3>
+    <button class="menu-item" id="rename-board">Rename</button>
+    <a class="menu-item" id="share-board" href="../calendar/">Share…</a>
+    <label class="menu-item color-item">Color <input type="color" id="board-color"></label>
+    <button class="menu-item danger" id="delete-board">Delete board</button>
+  </div>
+  <div class="menu-group">
+    <button class="menu-item" id="install-btn" hidden>Install app</button>
+    <p class="muted" id="install-ios" hidden>To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
+    <a class="menu-item" href="../files/">Files</a>
+    <a class="menu-item" href="../calendar/">Calendar</a>
+    <p class="muted small" id="account"></p>
+  </div>
+</dialog>
+
+<dialog id="editor" class="sheet right" aria-labelledby="ed-title">
+  <form method="dialog" id="ed-form">
+    <div class="sheet-head">
+      <textarea id="ed-title" class="title-input" rows="1" placeholder="Card title" required></textarea>
+      <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <fieldset id="ed-fields" class="plain">
+    <div class="grid">
+      <label>Column<select id="ed-column"></select></label>
+      <label>Priority<select id="ed-priority"><option value="0">None</option><option value="1">High</option><option value="5">Medium</option><option value="9">Low</option></select></label>
+      <label>Due date<input type="date" id="ed-due-date"></label>
+      <label>Time<input type="time" id="ed-due-time"></label>
+    </div>
+    <label>Tags<input type="text" id="ed-tags" placeholder="Comma separated" list="tag-list" autocomplete="off"></label>
+    <datalist id="tag-list"></datalist>
+    <label>Description<textarea id="ed-desc" rows="5"></textarea></label>
+    <div class="checklist">
+      <h3>Checklist <span id="ed-check-count" class="muted"></span></h3>
+      <ul id="ed-checklist"></ul>
+      <div class="add-check"><input type="text" id="ed-check-new" placeholder="Add an item" enterkeyhint="done"><button type="button" class="btn light" id="ed-check-add">Add</button></div>
+    </div>
+    </fieldset>
+    <p class="muted small" id="ed-info"></p>
+    <div class="ed-actions">
+      <button type="button" class="btn danger" id="ed-delete">Delete</button>
+      <span class="grow"></span>
+      <button class="btn" value="save" id="ed-save">Done</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
