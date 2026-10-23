@@ -1,0 +1,265 @@
+# gonext
+
+A small Nextcloud-compatible server written in Go. It speaks enough of the
+Nextcloud API for the official apps to work with **files (including sharing),
+notes, contacts and calendars**, and nothing else (no Talk, activity,
+dashboard, etc.).
+
+- Files are stored as normal files on disk: `data/users/<name>/files/…`
+- Notes are Markdown files in the user's `Notes/` folder, like the Nextcloud
+  Notes app stores them, so they also show up in the Files app.
+- Metadata (file ids, ETags, favorites), users, app passwords, calendars and
+  contacts are stored in SQLite (`data/gonext.db`) through the pure-Go
+  `modernc.org/sqlite` driver, so no CGO is needed.
+
+## Quick start
+
+```sh
+go build -o gonext .            # or ./build.sh for release binaries
+./gonext user add -display "Alice" -email alice@example.com alice   # prompts for a password
+./gonext serve -listen :8080 -data ./data
+```
+
+Then enter the server address in the app and log in with your browser.
+
+### HTTPS
+
+The mobile apps expect HTTPS, and iOS needs it. Either pass a certificate:
+
+```sh
+./gonext serve -listen :443 -tls-cert cert.pem -tls-key key.pem
+```
+
+or put it behind a reverse proxy. Example `Caddyfile`:
+
+```
+cloud.example.com {
+    request_body {
+        max_size 10GB
+    }
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+The server derives its public URL from `X-Forwarded-Proto` / `X-Forwarded-Host`.
+To pin it, use `-base-url https://cloud.example.com`. A sub-path such as
+`https://example.com/cloud` also works when the proxy forwards the full path.
+
+### Building for other platforms
+
+`build.sh` cross-compiles static binaries. The SQLite driver is pure Go, so
+no C toolchain is needed.
+
+```sh
+./build.sh                       # default set: x86_64 arm64 armhf armv6 i386 riscv64 darwin windows freebsd
+./build.sh arm64 armhf           # only these targets
+./build.sh --list                # all targets (also ppc64le, s390x, windows-arm64, freebsd-arm64, …)
+ARCHIVE=1 VERSION=1.0.0 ./build.sh   # also create .tar.gz/.zip archives
+```
+
+Binaries land in `dist/` together with a `SHA256SUMS` file. `armhf` means
+ARMv7 (Raspberry Pi 2 and later on a 32-bit OS); `armv6` is for the Pi Zero
+and Pi 1.
+
+### Commands
+
+```
+gonext serve  [-listen :8080] [-data ./data] [-base-url URL] [-name GoNext]
+              [-tls-cert F -tls-key F] [-rescan 15m]
+              [-smtp-host H -smtp-port 587 -smtp-user U -smtp-from "Name <addr>"]
+gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
+gonext user passwd [-password P] <user>
+gonext user reset-link [-base-url URL] <user>
+gonext user quota  <user> <bytes|-1>
+gonext user del    [-purge] <user>
+gonext user list
+gonext version
+```
+
+All commands accept `-data` (default `$GONEXT_DATA` or `./data`).
+
+## Connecting the apps
+
+| What | App | How |
+|---|---|---|
+| Files, photos, auto-upload | Nextcloud (Android / iOS) | Enter the server URL and log in via the browser (login flow v2 or v1) |
+| Notes | Nextcloud Notes (Android / iOS) | On Android via the Files app account (SSO); on iOS log in with the server URL |
+| Contacts & calendars on Android | DAVx⁵ (the Files app links to it) | "Login with URL and user name", URL `https://host/remote.php/dav` |
+| Contacts & calendars on iOS / macOS | System settings → Calendar / Contacts → Add CalDAV / CardDAV account | Server `host`, auto-discovery via `/.well-known/caldav` and `/.well-known/carddav` |
+
+For DAVx⁵ and the iOS accounts you can use either the account password or an
+app password.
+
+## Web interface
+
+Open the server address in a browser and log in with your account password.
+
+- **Files**: browse your files and the folders shared with you, see
+  thumbnails, download files (folders as zip), upload, create folders,
+  rename, delete, and leave shares.
+- **Passwords**: a password manager for the Passwords app's vault. It can
+  set up encryption, unlock with the master password, list, search, show,
+  copy, add, edit and delete entries, generate passwords, and change or
+  reset the master password. Decryption happens in the browser using
+  libsodium.js, which is embedded in the binary (see
+  `internal/server/webassets/LIBSODIUM-LICENSE.txt`). Neither the master
+  password nor any decrypted data reaches the server. The Murena backup key
+  entry is shown but protected against changes.
+- **Account**: change display name, email and login password, and see or
+  revoke the devices (app passwords) connected to the account.
+
+The login cookie is only accepted for reading (downloads, thumbnails).
+Changes go through forms or requests protected by a CSRF token. The
+Passwords page uses a strict Content-Security-Policy.
+
+### Password resets
+
+"Forgot password?" on the login page sends a reset link by email when SMTP
+is configured:
+
+```sh
+GONEXT_SMTP_PASSWORD=… ./gonext serve -smtp-host mail.example.com -smtp-port 587 \
+  -smtp-user cloud@example.com -smtp-from "Cloud <cloud@example.com>"
+```
+
+Port 465 uses TLS directly; other ports use STARTTLS. Without SMTP, or when
+moving users from another server, the administrator creates a link instead:
+
+```sh
+./gonext user reset-link -base-url https://cloud.example.com alice      # valid for 7 days
+./gonext user add -reset-link -email bob@example.com -base-url https://cloud.example.com bob
+```
+
+`user add -reset-link` creates the account without a usable password, so
+the user picks their own. Reset links work once. Using one logs out all of
+the user's browser sessions, while app logins on devices keep working.
+
+## Passwords app and Murena backups
+
+The server implements the parts of the Nextcloud **Passwords** app API
+(`/index.php/apps/passwords/api/1.0/…`) that the Murena / NextcloudPasswords
+Android app uses: sessions with end-to-end encryption, the keychain,
+passwords, folders, settings and the password generator. Everything is
+encrypted on the phone; the server stores only encrypted data and what it
+needs to check the master password.
+
+Murena OS's system backup (Murena Backup, a Seedvault fork) needs both
+WebDAV and the Passwords app: the backup encryption key is kept as an
+encrypted entry ("Murena Device Backups") in Passwords. To set it up:
+
+1. In the browser, log in and open **Passwords**, then choose a master
+   password. If you forget it, the passwords and backups can't be recovered.
+   The page encrypts everything in the browser, and the server only gets
+   what it needs to check the password.
+2. On the phone: Settings → Accounts → Add account → **Murena**. Expand the
+   server option and enter your server URL, user name and password.
+   Contacts, calendars and the account used by Passwords and Backup come
+   from this account.
+3. Open the Passwords app and unlock it with the master password.
+4. Start the backup (Settings → System → Backup). It asks Passwords for the
+   key, then uploads the encrypted backup to `.AndroidBackup` in your
+   files. Restoring on a new phone works the same way: add the Murena
+   account, unlock Passwords, then restore.
+
+Two scripts check the encryption: `scripts/passwords_client_check.py` runs
+the Android client's protocol with the real libsodium library, and
+`scripts/passwords_web_check.mjs` runs the web page's crypto code under
+Node.js. The test suite runs both (when Python/libsodium and Node are
+available) and checks that each side can read data written by the other.
+
+## How login works
+
+The apps never store your real password:
+
+1. The app checks `/status.php`, then opens the login page in a browser or
+   web view (login flow v2: `POST /index.php/login/v2` returns a login URL
+   and a poll token).
+2. You enter your user name and password on that page. The server creates a
+   random 72-character **app password** for this device and stores only its
+   SHA-256 hash.
+3. The app polls `/index.php/login/v2/poll` and receives the server URL,
+   your user name and the app password. Polling only works once, and flows
+   expire after 20 minutes.
+4. From then on every request uses HTTP Basic auth with that app password.
+   Logging out in the app deletes it on the server
+   (`DELETE /ocs/v2.php/core/apppassword`).
+
+Older clients use login flow v1 (`/index.php/login/flow`, which redirects to
+`nc://login/…`). DAVx⁵, iOS accounts and scripts can also send the account
+password directly over Basic auth. Account passwords are stored as bcrypt
+hashes. Successful logins are cached for 5 minutes so bcrypt doesn't run on
+every request, and failed logins are slowed down.
+
+## Sharing
+
+Both share types the apps offer are supported:
+
+- **Share with another user.** The recipient sees the item in their own
+  root folder, with a ` (2)` suffix if the name is taken. They can rename
+  or move it anywhere in their files, or delete it to leave the share. The
+  permissions you set (read, edit, create, delete) are enforced. Changes on
+  either side appear for both users.
+- **Public links.** These support read-only, "allow upload and editing" and
+  file drop (upload only), an optional password, an expiry date, a note, a
+  label and hiding downloads. The link opens a web page at
+  `/index.php/s/<token>` for browsing, previewing, downloading (folders as
+  zip) and uploading. Links also work over WebDAV at
+  `/public.php/webdav` (token as user name, link password as password) and
+  `/public.php/dav/files/<token>`.
+
+Resharing, group shares, sharing by email and federated sharing are not
+supported. The server says so in its capabilities, so the apps hide those
+options.
+
+## What's implemented
+
+| Area | Endpoints |
+|---|---|
+| Status | `/status.php` |
+| Login | Login flow v2 (`/index.php/login/v2`, poll, browser page), login flow v1 (`/index.php/login/flow` → `nc://login/…`), `core/getapppassword`, `core/apppassword` (delete / rotate) |
+| OCS | `cloud/capabilities`, `cloud/user`, `cloud/users/{id}`, unified search (files provider), empty answers for shares, notifications, navigation |
+| WebDAV files | `/remote.php/dav/files/{user}` and `/remote.php/webdav`: PROPFIND (Nextcloud properties such as `oc:fileid`, `oc:id`, `oc:permissions`, `oc:size`, `oc:favorite`, `nc:has-preview`, quota), GET/HEAD with ranges, PUT with `X-OC-Mtime`, MKCOL, DELETE, MOVE, COPY, PROPPATCH (favorites, mtime), REPORT `oc:filter-files` (favorites), SEARCH (media / recent views) |
+| Upload headers | `X-OC-Mtime` (answers `X-OC-MTime: accepted`), `X-OC-CTime`, `X-NC-WebDAV-Auto-Mkcol` (creates missing parent folders, used by auto-upload), `OC-Checksum` (SHA1/MD5/SHA256/Adler32: verified, stored, returned as `oc:checksums` and on download), `OC-Total-Length`, `If-Match` / `If-None-Match`. Responses carry `ETag`, `OC-ETag` and `OC-FileId` |
+| Sharing | OCS Share API (`apps/files_sharing/api/v1/shares`: list, `shared_with_me`, create, get, update, delete; `sharees` search), received shares mounted in the recipient's WebDAV tree, public link pages, downloads, uploads and previews, public WebDAV |
+| Chunked upload | `/remote.php/dav/uploads/{user}/{id}`: MKCOL, PUT chunks, MOVE `.file`, with chunk names from v1 and v2 |
+| Previews | `/index.php/core/preview`, `/core/preview.png`, `/apps/files/api/v1/thumbnail/…`. JPEG (respects EXIF rotation), PNG, GIF, WebP, BMP, TIFF; videos and HEIC when `ffmpeg` is installed. Thumbnails are cached per file version |
+| Photo albums | Nextcloud Photos API at `/remote.php/dav/photos/<user>/albums`: list albums (cover photo, item count, date range, location), create, rename, delete, add photos and videos (`COPY` from files, also whole folders), remove items, favorites, public album links (`/index.php/apps/photos/public/<token>` with gallery, download and zip). Albums only reference files, they never copy them |
+| Media streaming | `POST /ocs/v2.php/apps/dav/api/v1/direct` creates a no-auth download link (`/remote.php/direct/<token>`, valid 8 hours, supports ranges). The Android app's video and audio player uses it |
+| Avatars | `/index.php/avatar/{user}/{size}` (generated initials) |
+| Notes | Notes API v1 (and v0.2): list (with `exclude`, `pruneBefore`, `chunkSize`/`chunkCursor`, ETag/304), get, create, update (`If-Match`, rename and move between categories), delete, settings |
+| CalDAV | Principal discovery, calendar home, MKCALENDAR / extended MKCOL, PROPPATCH (name, color, description, order), GET/PUT/DELETE events and tasks with ETags and preconditions, `calendar-query` (component and time range), `calendar-multiget`, `sync-collection`, full-calendar `.ics` export via GET |
+| CardDAV | Address book home, extended MKCOL, GET/PUT/DELETE vCards, `addressbook-multiget`, `addressbook-query`, `sync-collection` |
+
+Every new user gets a "Personal" calendar and a "Contacts" address book.
+
+Files added, changed or deleted directly on disk are picked up when their
+folder is listed, by a full scan at startup, and by a rescan every 15
+minutes (`-rescan`).
+
+## Limitations
+
+- No trash bin, versions, comments, tags, activities, notifications,
+  end-to-end encryption, or file locking (no WebDAV LOCK, so Windows/macOS
+  Finder mounts are read-mostly).
+- Passwords: no sharing of passwords, tags are stored but not used, no
+  password security checks (every entry is reported as "good").
+- Sharing covers users and public links only: no resharing, groups, email or
+  federation. Search and favorites include received shares, but the
+  unified search in the apps only searches your own files.
+- `calendar-query` evaluates component and time-range filters but ignores
+  property filters, and treats open-ended recurring events as matching every
+  range. This returns a superset, which CalDAV clients handle.
+- No scheduling (iTIP invitations) and no free/busy reports.
+- There's no web UI apart from the login pages. Users are managed from the
+  command line.
+
+## Development
+
+```sh
+go test ./...
+```
+
+The tests in `internal/server/server_test.go` exercise the HTTP API end to
+end: login flows, WebDAV, chunked uploads, search, previews, the Notes API,
+CalDAV and CardDAV. `sharing_test.go` covers user shares, public links and the
+upload headers.

@@ -1,0 +1,325 @@
+// Package server implements a subset of the Nextcloud server HTTP API
+// (status, OCS, login flows, WebDAV files, chunked uploads, previews,
+// Notes API, CalDAV and CardDAV) backed by the local file system and SQLite.
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Version reported to clients. The mobile apps enable features based on it,
+// so it should be a reasonably recent Nextcloud release.
+const (
+	ncVersionMajor  = 30
+	ncVersionMinor  = 0
+	ncVersionMicro  = 5
+	ncVersionString = "30.0.5"
+	ncVersionFull   = "30.0.5.1"
+)
+
+type Config struct {
+	DataDir string
+	// BaseURL is the externally visible URL (e.g. https://cloud.example.com).
+	// When empty it is derived from each request (honouring X-Forwarded-*).
+	BaseURL string
+	// Name shown by the clients (theming).
+	Name string
+	// RescanInterval re-scans all user folders for changes made outside the
+	// API. Zero disables periodic rescans (a scan still runs at startup).
+	RescanInterval time.Duration
+	// SMTP is used for password reset emails (optional).
+	SMTP   SMTPConfig
+	Logger *log.Logger
+}
+
+type Server struct {
+	cfg        Config
+	db         *sql.DB
+	instanceID string
+	secret     string // signs public share cookies
+	pwSessions pwSessionStore
+	prefix     string // path prefix taken from BaseURL, e.g. "/nextcloud"
+
+	fsMu       sync.Mutex // serializes file system + file metadata changes
+	authCache  sync.Map
+	previewSem chan struct{}
+	ffmpeg     string
+	log        *log.Logger
+}
+
+func New(cfg Config) (*Server, error) {
+	if cfg.DataDir == "" {
+		cfg.DataDir = "data"
+	}
+	if cfg.Name == "" {
+		cfg.Name = "GoNext"
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = log.New(os.Stderr, "", log.LstdFlags)
+	}
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "users"), 0o750); err != nil {
+		return nil, err
+	}
+	db, err := openDB(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4)}
+	if cfg.BaseURL != "" {
+		u, err := url.Parse(cfg.BaseURL)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return nil, fmt.Errorf("invalid base URL %q", cfg.BaseURL)
+		}
+		s.prefix = strings.TrimRight(u.Path, "/")
+	}
+	s.instanceID, err = s.configValue("instanceid", func() string {
+		return "oc" + randString(10, "abcdefghijklmnopqrstuvwxyz0123456789")
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.secret, err = s.configValue("secret", func() string { return randHex(32) }); err != nil {
+		return nil, err
+	}
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		s.ffmpeg = p
+	}
+	return s, nil
+}
+
+func (s *Server) Close() error { return s.db.Close() }
+
+// Run starts background maintenance (initial scan, periodic rescans and
+// cleanup of stale uploads / login flows) until ctx is cancelled.
+func (s *Server) Run(ctx context.Context) {
+	s.rescanAll()
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
+	var rescan <-chan time.Time
+	if s.cfg.RescanInterval > 0 {
+		t := time.NewTicker(s.cfg.RescanInterval)
+		defer t.Stop()
+		rescan = t.C
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-cleanup.C:
+			s.cleanup()
+		case <-rescan:
+			s.rescanAll()
+		}
+	}
+}
+
+func (s *Server) rescanAll() {
+	users, err := s.ListUsers()
+	if err != nil {
+		s.log.Printf("rescan: %v", err)
+		return
+	}
+	for _, u := range users {
+		if err := s.ensureUserDirs(u); err != nil {
+			s.log.Printf("rescan %s: %v", u.Username, err)
+			continue
+		}
+		if err := s.scanTree(u, ""); err != nil {
+			s.log.Printf("rescan %s: %v", u.Username, err)
+		}
+	}
+}
+
+func (s *Server) cleanup() {
+	s.db.Exec(`DELETE FROM login_flows WHERE created < ?`, time.Now().Add(-loginFlowTTL).Unix())
+	s.db.Exec(`DELETE FROM direct_links WHERE expires < ?`, time.Now().Unix())
+	s.db.Exec(`DELETE FROM password_resets WHERE expires < ?`, time.Now().Unix())
+	// Expired shares are removed (they already stopped working at expiry).
+	expired, _ := s.loadShares(`expiration > 0 AND expiration + 86400 <= ?`, time.Now().Unix())
+	for _, sh := range expired {
+		s.deleteShare(sh)
+	}
+	users, _ := s.ListUsers()
+	for _, u := range users {
+		s.cleanupUploads(u)
+	}
+}
+
+// --- HTTP entry point ---
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	n      int64
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
+	w.n += int64(n)
+	return n, err
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	sw := &statusWriter{ResponseWriter: w, status: 200}
+	defer func() {
+		if rec := recover(); rec != nil {
+			s.log.Printf("panic serving %s %s: %v", r.Method, r.URL.Path, rec)
+			http.Error(sw, "internal server error", 500)
+		}
+		s.log.Printf("%s %s %d %dB %s", r.Method, r.URL.RequestURI(), sw.status, sw.n, time.Since(start).Round(time.Millisecond))
+	}()
+	s.route(sw, r)
+}
+
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	if s.prefix != "" && (p == s.prefix || strings.HasPrefix(p, s.prefix+"/")) {
+		p = p[len(s.prefix):]
+	}
+	if p == "/index.php" {
+		p = "/"
+	} else if strings.HasPrefix(p, "/index.php/") {
+		p = p[len("/index.php"):]
+	}
+
+	switch {
+	case p == "/204":
+		// Connectivity check of the Android app ("is the internet walled?").
+		w.WriteHeader(http.StatusNoContent)
+	case p == "/status.php":
+		s.handleStatus(w, r)
+	case p == "/.well-known/caldav" || p == "/.well-known/carddav":
+		http.Redirect(w, r, s.prefix+"/remote.php/dav/", http.StatusMovedPermanently)
+	case strings.HasPrefix(p, "/ocs/v1.php/"):
+		s.handleOCS(w, r, 1, p[len("/ocs/v1.php"):])
+	case strings.HasPrefix(p, "/ocs/v2.php/"):
+		s.handleOCS(w, r, 2, p[len("/ocs/v2.php"):])
+	case p == "/remote.php/webdav" || strings.HasPrefix(p, "/remote.php/webdav/"):
+		s.handleLegacyWebDAV(w, r, p[len("/remote.php/webdav"):])
+	case strings.HasPrefix(p, "/remote.php/direct/"):
+		s.handleDirect(w, r, p[len("/remote.php/direct/"):])
+	case p == "/remote.php/dav" || strings.HasPrefix(p, "/remote.php/dav/"):
+		s.handleDAV(w, r, p[len("/remote.php/dav"):])
+	case p == "/login/v2":
+		s.handleLoginV2Start(w, r)
+	case p == "/login/v2/poll":
+		s.handleLoginV2Poll(w, r)
+	case strings.HasPrefix(p, "/login/v2/flow/"):
+		s.handleLoginV2Flow(w, r, p[len("/login/v2/flow/"):])
+	case p == "/login/flow":
+		s.handleLoginV1(w, r)
+	case p == "/core/preview" || p == "/core/preview.png":
+		s.handlePreview(w, r)
+	case strings.HasPrefix(p, "/apps/files/api/v1/thumbnail/"):
+		s.handleLegacyThumbnail(w, r, p[len("/apps/files/api/v1/thumbnail/"):])
+	case strings.HasPrefix(p, "/avatar/"):
+		s.handleAvatar(w, r, p[len("/avatar/"):])
+	case strings.HasPrefix(p, "/s/"):
+		s.handlePublicShare(w, r, p[len("/s/"):])
+	case strings.HasPrefix(p, "/apps/files_sharing/publicpreview/"):
+		s.handlePublicPreview(w, r, p[len("/apps/files_sharing/publicpreview/"):])
+	case p == "/public.php/webdav" || strings.HasPrefix(p, "/public.php/webdav/") || strings.HasPrefix(p, "/public.php/dav/files/"):
+		s.handlePublicDAV(w, r, p)
+	case strings.HasPrefix(p, "/apps/photos/public/"):
+		s.handlePublicAlbum(w, r, p[len("/apps/photos/public/"):])
+	case strings.HasPrefix(p, pwAPIPrefix):
+		s.handlePasswordsAPI(w, r, p[len(pwAPIPrefix):])
+	case strings.HasPrefix(p, "/apps/passwords/js/"):
+		s.handlePasswordsAsset(w, r, p[len("/apps/passwords/js/"):])
+	case p == "/apps/passwords/setup":
+		s.handlePasswordsSetup(w, r)
+	case p == "/apps/passwords" || p == "/apps/passwords/":
+		s.handleWebPasswords(w, r)
+	case p == "/apps/files" || p == "/apps/files/":
+		s.handleWebFiles(w, r, "")
+	case p == "/apps/files/upload" || p == "/apps/files/zip":
+		s.handleWebFiles(w, r, p[len("/apps/files/"):])
+	case p == "/login":
+		s.handleWebLogin(w, r)
+	case p == "/login/forgot":
+		s.handleForgot(w, r)
+	case strings.HasPrefix(p, "/login/reset/"):
+		s.handleReset(w, r, p[len("/login/reset/"):])
+	case p == "/settings/user" || p == "/settings/personal" || p == "/settings":
+		s.handleAccount(w, r)
+	case p == "/favicon.ico":
+		s.handleLogo(w, r)
+	case p == "/logout":
+		s.handleWebLogout(w, r)
+	case strings.HasPrefix(p, "/apps/notes/api/"):
+		s.handleNotes(w, r, p[len("/apps/notes/api/"):])
+	case p == "/core/img/logo/logo.svg" || strings.HasPrefix(p, "/apps/theming/"):
+		s.handleLogo(w, r)
+	case p == "/":
+		s.handleWebRoot(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// baseURL returns the externally visible URL of the server, without trailing slash.
+func (s *Server) baseURL(r *http.Request) string {
+	if s.cfg.BaseURL != "" {
+		return s.cfg.BaseURL
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+		scheme = strings.TrimSpace(strings.Split(p, ",")[0])
+	}
+	host := r.Host
+	if h := r.Header.Get("X-Forwarded-Host"); h != "" {
+		host = strings.TrimSpace(strings.Split(h, ",")[0])
+	}
+	return scheme + "://" + host
+}
+
+func (s *Server) davRoot() string { return s.prefix + "/remote.php/dav" }
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"installed":       true,
+		"maintenance":     false,
+		"needsDbUpgrade":  false,
+		"version":         ncVersionFull,
+		"versionstring":   ncVersionString,
+		"edition":         "",
+		"productname":     "Nextcloud",
+		"extendedSupport": false,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.Encode(v)
+}
