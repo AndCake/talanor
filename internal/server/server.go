@@ -106,6 +106,7 @@ func (s *Server) Close() error { return s.db.Close() }
 // cleanup of stale uploads / login flows) until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) {
 	s.rescanAll()
+	s.fixDirMtimesOnce()
 	cleanup := time.NewTicker(time.Hour)
 	defer cleanup.Stop()
 	var rescan <-chan time.Time
@@ -141,6 +142,31 @@ func (s *Server) rescanAll() {
 			s.log.Printf("rescan %s: %v", u.Username, err)
 		}
 	}
+}
+
+// fixDirMtimesOnce recomputes all folder mtimes once. Folders used to get
+// the current time on every change below them, instead of the newest mtime
+// of their contents.
+func (s *Server) fixDirMtimesOnce() {
+	const key = "dir_mtimes_v1"
+	var done string
+	if s.db.QueryRow(`SELECT value FROM config WHERE key=?`, key).Scan(&done) == nil {
+		return
+	}
+	users, err := s.ListUsers()
+	if err != nil {
+		s.log.Printf("folder dates: %v", err)
+		return
+	}
+	for _, u := range users {
+		n, err := s.recomputeDirMtimes(u)
+		if err != nil {
+			s.log.Printf("folder dates %s: %v", u.Username, err)
+			return
+		}
+		s.log.Printf("folder dates %s: updated %d folders", u.Username, n)
+	}
+	s.db.Exec(`INSERT OR REPLACE INTO config(key, value) VALUES(?, '1')`, key)
 }
 
 func (s *Server) cleanup() {

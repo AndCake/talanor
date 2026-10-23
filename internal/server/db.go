@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS files (
   UNIQUE (user_id, path)
 );
 CREATE INDEX IF NOT EXISTS files_parent ON files(user_id, parent);
+CREATE INDEX IF NOT EXISTS files_parent_mtime ON files(user_id, parent, mtime);
 CREATE INDEX IF NOT EXISTS files_favorite ON files(user_id, favorite);
 
 -- Calendars (kind='cal') and address books (kind='card').

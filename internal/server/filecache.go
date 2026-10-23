@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -258,8 +259,8 @@ func (s *Server) dbMove(uid int64, from, to string) error {
 	return tx.Commit()
 }
 
-// bumpEtags gives dir and all of its ancestors a new etag and mtime, so
-// clients notice that something below them changed.
+// bumpEtags gives dir and all of its ancestors a new etag, so clients notice
+// that something below them changed, and refreshes their mtimes.
 func (s *Server) bumpEtags(uid int64, dir string) error {
 	return s.bumpEtagsSeen(uid, dir, map[string]bool{})
 }
@@ -278,11 +279,16 @@ func (s *Server) bumpEtagsSeen(uid int64, dir string, seen map[string]bool) erro
 		p = parentOf(p)
 		paths = append(paths, p)
 	}
-	args := append([]any{newEtag(), time.Now().Unix(), uid}, paths...)
-	in := `(?` + strings.Repeat(",?", len(paths)-1) + `)`
-	if _, err := s.db.Exec(`UPDATE files SET etag=?, mtime=? WHERE user_id=? AND is_dir=1 AND path IN `+in, args...); err != nil {
-		return err
+	// paths runs from dir up to the root, so every folder is refreshed after
+	// the child folder on the chain.
+	etag := newEtag()
+	for _, p := range paths {
+		if _, err := s.db.Exec(`UPDATE files SET etag=?, mtime=`+dirMtimeExpr+` WHERE user_id=? AND is_dir=1 AND path=?`,
+			etag, uid, p, uid, p); err != nil {
+			return err
+		}
 	}
+	in := `(?` + strings.Repeat(",?", len(paths)-1) + `)`
 	// Users who received a share of anything along this chain (or of a
 	// direct child of dir) must see their own folders change as well.
 	rows, err := s.db.Query(`SELECT s.share_with, s.file_target FROM shares s JOIN files f ON f.id = s.file_id
@@ -306,6 +312,75 @@ func (s *Server) bumpEtagsSeen(uid int64, dir string, seen map[string]bool) erro
 		s.bumpEtagsSeen(r.uid, parentOf(r.target), seen)
 	}
 	return nil
+}
+
+// dirMtimeExpr is the mtime of a folder: the newest mtime of its direct
+// children (which in turn hold the newest mtime of their own subtree), or
+// the folder's current mtime when it is empty. It takes (uid, path).
+const dirMtimeExpr = `COALESCE((SELECT MAX(c.mtime) FROM files c WHERE c.user_id=? AND c.parent=?), mtime)`
+
+// recomputeDirMtimes sets the mtime of every folder of u to the newest mtime
+// in its subtree. Empty folders get their mtime from the disk. Folders whose
+// mtime changes get a new etag so clients fetch the new value.
+func (s *Server) recomputeDirMtimes(u *User) (changed int, err error) {
+	s.fsMu.Lock()
+	defer s.fsMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	type dir struct {
+		path  string
+		mtime int64
+	}
+	rows, err := tx.Query(`SELECT path, mtime FROM files WHERE user_id=? AND is_dir=1`, u.ID)
+	if err != nil {
+		return 0, err
+	}
+	var dirs []dir
+	for rows.Next() {
+		var d dir
+		if err := rows.Scan(&d.path, &d.mtime); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		dirs = append(dirs, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	// Deepest folders first, the root ("") last.
+	depth := func(p string) int {
+		if p == "" {
+			return -1
+		}
+		return strings.Count(p, "/")
+	}
+	sort.Slice(dirs, func(i, j int) bool { return depth(dirs[i].path) > depth(dirs[j].path) })
+	for _, d := range dirs {
+		var newest sql.NullInt64
+		if err := tx.QueryRow(`SELECT MAX(mtime) FROM files WHERE user_id=? AND parent=?`, u.ID, d.path).Scan(&newest); err != nil {
+			return 0, err
+		}
+		mtime := newest.Int64
+		if !newest.Valid {
+			st, err := os.Stat(s.absPath(u, d.path))
+			if err != nil {
+				continue
+			}
+			mtime = st.ModTime().Unix()
+		}
+		if mtime == d.mtime {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE files SET mtime=?, etag=? WHERE user_id=? AND path=?`, mtime, newEtag(), u.ID, d.path); err != nil {
+			return 0, err
+		}
+		changed++
+	}
+	return changed, tx.Commit()
 }
 
 // recipientsUnder lists the user shares of rel or anything below it.
