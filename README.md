@@ -73,6 +73,7 @@ gonext user reset-link [-base-url URL] <user>
 gonext user quota  <user> <bytes|-1>
 gonext user del    [-purge] <user>
 gonext user list
+gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
 gonext version
 ```
 
@@ -89,6 +90,54 @@ All commands accept `-data` (default `$GONEXT_DATA` or `./data`).
 
 For DAVx⁵ and the iOS accounts you can use either the account password or an
 app password.
+
+## Moving calendars and contacts from Nextcloud
+
+Phones that synced with a Nextcloud server can switch to gonext without
+losing anything, if the server gets the data **before** the phone syncs
+with it. DAVx⁵-based apps (DAVx⁵, the Murena Account Manager on /e/OS) only
+upload entries changed on the phone; entries they had already synced and
+can't find on the server any more are **deleted on the phone**. So don't let
+the phone sync against empty calendars: turn off contact/calendar sync on
+the phone until the import is done (a 404 for a missing calendar is
+harmless, the phone then simply keeps its data).
+
+The import keeps the calendar and address book names, the entries' names
+and ETags and the sync change log. The phone finds everything under the
+same URLs, its sync position stays valid and nothing looks changed, so it
+just carries on syncing.
+
+1. On the old server (Nextcloud does not have to be running, only its
+   database), export with the same user that runs `occ`:
+
+   ```sh
+   sudo -u www-data php nextcloud-dav-export.php /var/www/nextcloud > nextcloud-dav.json
+   # only some users: … /var/www/nextcloud alice bob > nextcloud-dav.json
+   ```
+
+   The script is in `scripts/`. It reads the database through Nextcloud's
+   configuration (MySQL/MariaDB, PostgreSQL or SQLite). Trashed items,
+   subscriptions and calendars shared by other users are not exported.
+
+2. On the gonext server (the users must exist, same names or mapped with
+   `-map`):
+
+   ```sh
+   gonext import-nextcloud -dry-run nextcloud-dav.json   # shows what would happen
+   gonext import-nextcloud nextcloud-dav.json
+   gonext import-nextcloud -map robert=roq nextcloud-dav.json
+   ```
+
+   Calendars and address books that don't exist yet are created; the empty
+   default ones (`personal`, `contacts`) are filled. Collections that
+   already have entries on gonext are left alone unless you add `-replace`.
+   It can run while the server is running.
+
+3. Turn sync on again on the phone. Anything you changed on the phone in
+   the meantime is uploaded as usual.
+
+Nextcloud's generated birthday calendar (`contact_birthdays`) is imported
+as a normal calendar; it is not updated from contacts anymore.
 
 ## Web interface
 

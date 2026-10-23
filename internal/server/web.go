@@ -104,7 +104,7 @@ const webLayout = `{{define "top"}}<!doctype html>
 @media (prefers-color-scheme: dark){:root{--bg:#16181c;--fg:#e8e8e8;--muted:#9da3ab;--card:#202329;--line:#30343b;--hover:#2a2e35}}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-header{background:var(--c);color:#fff;padding:0 16px;display:flex;align-items:center;gap:18px;height:52px}
+header{background:var(--c);color:#fff;padding:0 16px;display:flex;align-items:center;gap:18px;height:52px;overflow-x:auto;white-space:nowrap}
 header b{font-size:17px;margin-right:8px}
 header a{color:#fff;text-decoration:none;opacity:.85;font-size:15px}
 header a.on,header a:hover{opacity:1;font-weight:600}
@@ -112,6 +112,7 @@ header .sp{flex:1}
 header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
 main{max-width:1000px;margin:22px auto;padding:0 16px}
+main.wide{max-width:1240px}
 .card{background:var(--card);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:16px}
 h1{font-size:21px;margin:0 0 10px}
 h2{font-size:17px;margin:0 0 10px}
@@ -131,22 +132,79 @@ td.r{text-align:right;white-space:nowrap;color:var(--muted);font-size:13px}
 .btn.danger{background:var(--danger)}
 .btn.small{padding:4px 9px;font-size:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-input[type=text],input[type=password]{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:15px;background:var(--bg);color:var(--fg);min-width:0}
-.stack input{display:block;width:100%;margin:6px 0 12px}
+input[type=text],input[type=password],input[type=email],input[type=tel],input[type=url],input[type=date],input[type=time],input[type=search],select,textarea{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:15px;background:var(--bg);color:var(--fg);min-width:0;font-family:inherit}
+input[type=color]{width:42px;height:38px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--bg);vertical-align:middle}
+.stack input:not([type=checkbox]):not([type=color]),.stack select,.stack textarea{display:block;width:100%;margin:6px 0 12px}
+.stack .frow input,.stack .frow select{margin:0}
+.frow{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:0 0 12px}
+.frow label{flex:1;min-width:130px}
+.frow .grow{flex:2}
+.frow input[type=date],.frow input[type=time]{display:block;width:100%;margin-top:6px}
+code{font-size:12px;word-break:break-all}
+/* calendar */
+.cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.cal-nav h1{margin:0 8px 0 0;flex:1;min-width:160px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.cal-grid .wd{font-size:12px;color:var(--muted);padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
+.cal-day{min-height:104px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.cal-day.out{background:var(--bg)}.cal-day.out .num b{color:var(--muted);font-weight:400}
+.cal-day .num{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:3px}
+.cal-day .num b{padding:0 6px;border-radius:10px}
+.cal-day.today .num b{background:var(--c);color:#fff}
+.cal-day .add{color:var(--muted);text-decoration:none;padding:0 6px;border-radius:6px;opacity:0}
+.cal-day:hover .add,.cal-day .add:focus{opacity:1}.cal-day .add:hover{background:var(--hover)}
+.ev{display:block;font-size:12px;line-height:1.4;padding:1px 5px;margin:2px 0;border-radius:4px;color:var(--fg);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--ec)}
+.ev .t{color:var(--muted)}
+.ev.all{background:var(--ec);color:var(--et);border-left:0}
+.ev:hover{background:var(--hover)}.ev.all:hover{filter:brightness(.92);background:var(--ec)}
+.agenda{display:none}
+.ag-day{margin-bottom:12px}.ag-date{font-weight:600;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ag-day.today .ag-date{color:var(--c)}
+.ag-ev{display:block;padding:8px 2px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;font-size:15px}
+.ag-t{color:var(--muted);font-size:13px;display:inline-block;min-width:92px}
+.swatch{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--ec);margin-right:8px;vertical-align:middle}
+button.vis{width:20px;height:20px;border-radius:50%;border:3px solid var(--ec);background:var(--ec);cursor:pointer;padding:0;display:block}
+button.vis.off{background:transparent}
+@media (max-width:720px){.cal-grid{display:none}.agenda{display:block}}
+/* contacts */
+.ct-layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}
+.ct-layout>.card{margin-bottom:0}
+.ct-side{display:flex;flex-direction:column;gap:16px}
+.ct-list{max-height:70vh;overflow-y:auto;margin:0 -8px}
+.ct-list a{display:flex;gap:10px;align-items:center;padding:7px 8px;color:inherit;text-decoration:none;border-radius:8px}
+.ct-list a:hover{background:var(--hover)}.ct-list a.on{background:var(--hover);font-weight:600}
+.ct-list .who{min-width:0}.ct-list .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.ct-letter{font-size:12px;color:var(--muted);padding:8px 8px 2px;font-weight:600}
+.avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px;object-fit:cover;flex:none;background:var(--ac,#888)}
+.avatar.big{width:76px;height:76px;font-size:28px}
+.ct-head{display:flex;gap:16px;align-items:center;margin-bottom:14px}.ct-head h1{margin:0}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 14px;margin:0}
+.kv dt{color:var(--muted);font-size:13px;padding-top:2px}.kv dd{margin:0;word-break:break-word}
+.kv a{color:var(--c);text-decoration:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--line);color:var(--fg);text-decoration:none}
+.chip.on{background:var(--c);color:#fff}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px 2px;margin:0 0 14px}
+legend{font-size:14px;color:var(--muted);padding:0 4px}
+.rows .frow{align-items:center;margin-bottom:8px}
+.rows .frow select{flex:0 0 120px}.rows .frow input{flex:1;min-width:150px}
+@media (max-width:820px){.ct-layout{grid-template-columns:minmax(0,1fr)}.ct-layout .ct-main{order:-1}.ct-list{max-height:none}}
 .msg{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#e6f4ea;color:#1e5b2f}
 .err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:12px}}
+@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:12px}.hide-sm{display:none}}
 </style></head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
+<a href="{{.Prefix}}/index.php/apps/calendar/" {{if eq .Nav "calendar"}}class="on"{{end}}>Calendar</a>
+<a href="{{.Prefix}}/index.php/apps/contacts/" {{if eq .Nav "contacts"}}class="on"{{end}}>Contacts</a>
 <a href="{{.Prefix}}/index.php/apps/passwords/" {{if eq .Nav "passwords"}}class="on"{{end}}>Passwords</a>
 <a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a>
-<span class="sp"></span><span class="muted" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>
+<span class="sp"></span><span class="muted hide-sm" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
-<main>
+<main{{if .Wide}} class="wide"{{end}}>
 {{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}
 {{if .Err}}<div class="err">{{.Err}}</div>{{end}}
 {{end}}
@@ -267,6 +325,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 type webPage struct {
 	Title, Server, Prefix, Nav, Msg, Err, CSRF, Redirect string
 	User                                                 *User
+	Wide                                                 bool
 	// files
 	Dir, DirQ string
 	Crumbs    []crumb

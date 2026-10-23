@@ -255,6 +255,18 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePasswordsSetup(w, r)
 	case p == "/apps/passwords" || p == "/apps/passwords/":
 		s.handleWebPasswords(w, r)
+	case p == "/apps/calendar" || p == "/apps/calendar/":
+		s.handleWebCalendar(w, r)
+	case p == "/apps/calendar/event":
+		s.handleWebEvent(w, r)
+	case p == "/apps/calendar/import" || p == "/apps/calendar/export":
+		s.handleCalendarFile(w, r, p[len("/apps/calendar/"):])
+	case p == "/apps/contacts" || p == "/apps/contacts/":
+		s.handleWebContacts(w, r)
+	case p == "/apps/contacts/edit":
+		s.handleWebContactEdit(w, r)
+	case p == "/apps/contacts/import" || p == "/apps/contacts/export" || p == "/apps/contacts/photo":
+		s.handleContactFile(w, r, p[len("/apps/contacts/"):])
 	case p == "/apps/files" || p == "/apps/files/":
 		s.handleWebFiles(w, r, "")
 	case p == "/apps/files/share":

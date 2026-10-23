@@ -38,6 +38,7 @@ Usage:
   gonext user quota  [-data dir] <username> <bytes|-1>
   gonext user del    [-data dir] [-purge] <username>
   gonext user list   [-data dir]
+  gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
   gonext version
 
 The data directory defaults to $GONEXT_DATA or ./data. The SMTP password is
@@ -62,6 +63,8 @@ func main() {
 		serve(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println("gonext", version)
+	case "import-nextcloud":
+		importNextcloud(os.Args[2:])
 	case "user":
 		if len(os.Args) < 3 {
 			usage()
@@ -251,4 +254,52 @@ func printResetLink(srv *server.Server, username, baseURL string) {
 		fmt.Println("Password link (valid for 7 days, works once):")
 	}
 	fmt.Println(link)
+}
+
+// importNextcloud loads calendars and address books exported with
+// scripts/nextcloud-dav-export.php.
+func importNextcloud(args []string) {
+	fs := flag.NewFlagSet("import-nextcloud", flag.ExitOnError)
+	data := fs.String("data", defaultDataDir(), "data directory")
+	mapping := fs.String("map", "", "map Nextcloud users to gonext users: ncuser=user,...")
+	users := fs.String("user", "", "only import these Nextcloud users (comma separated)")
+	replace := fs.Bool("replace", false, "overwrite calendars / address books that already have entries on this server")
+	dryRun := fs.Bool("dry-run", false, "only show what would be imported")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		usage()
+	}
+	opt := server.NCImportOptions{UserMap: map[string]string{}, Replace: *replace, DryRun: *dryRun,
+		Log: func(format string, a ...any) { fmt.Printf(format+"\n", a...) }}
+	for _, m := range strings.Split(*mapping, ",") {
+		if m = strings.TrimSpace(m); m == "" {
+			continue
+		}
+		from, to, ok := strings.Cut(m, "=")
+		if !ok {
+			log.Fatalf("invalid -map entry %q (expected ncuser=user)", m)
+		}
+		opt.UserMap[strings.TrimSpace(from)] = strings.TrimSpace(to)
+	}
+	for _, u := range strings.Split(*users, ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			opt.Users = append(opt.Users, u)
+		}
+	}
+	f, err := os.Open(fs.Arg(0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	srv, err := server.New(server.Config{DataDir: *data, Logger: log.New(os.Stderr, "", 0)})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer srv.Close()
+	if err := srv.ImportNextcloud(f, opt); err != nil {
+		log.Fatal(err)
+	}
+	if *dryRun {
+		fmt.Println("Dry run: nothing was changed.")
+	}
 }
