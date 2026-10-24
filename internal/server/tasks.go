@@ -58,6 +58,8 @@ type taskItem struct {
 	Done        bool     `json:"done,omitempty"` // column for completed cards
 	Created     int64    `json:"created,omitempty"`
 	Modified    int64    `json:"modified,omitempty"`
+
+	Attachments []taskAttachment `json:"attachments,omitempty"`
 }
 
 // mainTodo returns the VCALENDAR and its main VTODO (not an override of a
@@ -118,6 +120,7 @@ func taskFromObject(o *pimObject, loc *time.Location) *taskItem {
 		it.Done = strings.EqualFold(t.text(doneColumnProp), "TRUE")
 	}
 	it.Completed = stampTime(t, "COMPLETED")
+	it.Attachments = taskAttachments(t)
 	it.Percent, _ = strconv.Atoi(t.text("PERCENT-COMPLETE"))
 	it.Priority, _ = strconv.Atoi(t.text("PRIORITY"))
 	if l := t.prop("DUE"); l != nil {
@@ -386,13 +389,16 @@ func (s *Server) handleTasksAPI(w http.ResponseWriter, r *http.Request, route st
 	w.Header().Set("Cache-Control", "no-store")
 	route = strings.Trim(route, "/")
 	// The session call hands the CSRF token to the (cached, static) app.
-	u := s.tasksUser(r, route != "session")
+	segs := strings.Split(route, "/")
+	// Attachments are loaded by <img> and links, which cannot send the
+	// CSRF header; reading needs none.
+	attachGet := r.Method == http.MethodGet && len(segs) == 4 && segs[0] == "boards" && segs[2] == "attachments"
+	u := s.tasksUser(r, route != "session" && !attachGet)
 	if u == nil {
 		taskError(w, http.StatusUnauthorized, "not logged in")
 		return
 	}
 	loc := s.taskLocation(u, r)
-	segs := strings.Split(route, "/")
 	switch {
 	case route == "session":
 		ws := s.webSessionFromRequest(r)
@@ -473,6 +479,12 @@ func (s *Server) handleTasksAPI(w http.ResponseWriter, r *http.Request, route st
 			s.taskChanges(w, r, c, loc)
 		case len(segs) == 3 && segs[2] == "ops" && r.Method == http.MethodPost:
 			s.taskOps(w, r, c, loc)
+		case len(segs) == 3 && segs[2] == "attachments" && r.Method == http.MethodPost:
+			s.taskAttachUpload(w, r, c, loc)
+		case attachGet:
+			s.taskAttachGet(w, r, c, segs[3])
+		case len(segs) == 4 && segs[2] == "attachments" && r.Method == http.MethodDelete:
+			s.taskAttachDelete(w, r, c, segs[3], loc)
 		default:
 			taskError(w, 404, "not found")
 		}
@@ -640,7 +652,18 @@ func (s *Server) applyTaskOp(c *collection, op *taskOp, loc *time.Location) (*ta
 		if o == nil {
 			return nil, true, nil
 		}
-		return nil, true, s.deleteObject(c, op.URI)
+		if err := s.deleteObject(c, op.URI); err != nil {
+			return nil, false, err
+		}
+		// The card's attachment files go with it.
+		if _, t := mainTodo(o.Data); t != nil {
+			for _, a := range taskAttachments(t) {
+				if a.ID != "" {
+					s.removeAttachmentFile(c, a.ID)
+				}
+			}
+		}
+		return nil, true, nil
 	case "create", "update":
 	default:
 		return nil, false, fmt.Errorf("unknown change %q", op.Type)

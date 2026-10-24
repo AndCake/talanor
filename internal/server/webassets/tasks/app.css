@@ -123,6 +123,32 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .due.overdue { color: var(--danger); font-weight: 600; }
 .card .pending { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 
+/* attachments */
+.card .cover { display: block; width: calc(100% + 22px); margin: -9px -11px 8px; max-height: 170px; object-fit: cover; border-radius: 0 10px 0 0; background: var(--col); pointer-events: none; }
+.card.file-over { outline: 2px dashed var(--c); outline-offset: 2px; }
+.attachments h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+.att-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.att { display: flex; gap: 12px; align-items: center; border-radius: 10px; padding: 4px; }
+.att:hover { background: var(--hover); }
+.att-thumb { flex: none; width: 96px; height: 68px; border-radius: 8px; border: 0; padding: 0; overflow: hidden; background: var(--col); color: var(--muted); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; text-decoration: none; }
+.att-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att-thumb svg { width: 26px; height: 26px; stroke-width: 1.6; }
+.att-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.att-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; text-align: left; color: var(--fg); }
+.att-name:hover { text-decoration: underline; }
+.att-meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.att-meta a, .att-meta button { color: var(--muted); background: none; border: 0; padding: 0; font-size: 12px; text-decoration: underline; }
+.att-meta a:hover, .att-meta button:hover { color: var(--fg); }
+.att-meta button.danger:hover { color: var(--danger); }
+.att.uploading .att-thumb { opacity: .6; }
+.att .bar { height: 4px; border-radius: 2px; background: var(--col); overflow: hidden; margin-top: 4px; }
+.att .bar i { display: block; height: 100%; width: 0; background: var(--c); transition: width .15s; }
+.att.failed .att-meta { color: var(--danger); }
+.att-add { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.att-add .btn svg { width: 18px; height: 18px; }
+#editor.file-over { outline: 3px dashed var(--c); outline-offset: -10px; }
+.drop-hint { position: fixed; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%); z-index: 60; background: var(--c); color: var(--on-c); padding: 9px 16px; border-radius: 10px; box-shadow: var(--lift); font-size: 14px; pointer-events: none; }
+
 /* drag */
 .card.placeholder { opacity: .35; box-shadow: none; outline: 2px dashed var(--muted); outline-offset: -2px; }
 .ghost { position: fixed; z-index: 50; pointer-events: none; box-shadow: var(--lift); transform: rotate(2deg) scale(1.03); opacity: .95; margin: 0; }

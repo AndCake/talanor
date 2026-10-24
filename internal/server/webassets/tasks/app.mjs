@@ -44,6 +44,9 @@ function icon(d, size) {
   return svg;
 }
 const ICON = {
+  clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
+  file: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   close: 'M6 6l12 12M18 6L6 18',
   check: 'M5 12l5 5L20 7',
@@ -156,7 +159,10 @@ function render() {
   }
   if (composer && focused) boardEl.querySelector('.new-card textarea')?.focus();
   renderMenu();
-  if (editing) renderChecklist();
+  if (editing) {
+    renderChecklist();
+    renderAttachments();
+  }
 }
 
 function renderEmpty() {
@@ -196,12 +202,16 @@ function renderCard(card) {
   const closed = isClosed(card);
   const ds = closed ? '' : dueState(card.due);
   const cls = ['card', card.priority ? `p${card.priority <= 4 ? 1 : card.priority === 5 ? 5 : 9}` : '', closed ? 'closed' : '', card.status === 'CANCELLED' ? 'cancelled' : ''];
+  const atts = card.attachments || [];
+  const cover = atts.find((a) => a.id && isImage(a));
   return h('article', { class: cls.join(' '), tabindex: 0, dataset: { uri: card.uri }, 'aria-label': card.title },
+    cover && h('img', { class: 'cover', alt: '', loading: 'lazy', src: attURL(cover, '?preview=600'), onerror: (e) => e.target.remove() }),
     h('div', { class: 't' }, card.title),
     h('div', { class: 'meta' },
       card.due && h('span', { class: `due ${ds}` }, icon(ICON.clock, 13), ' ', fmtDue(card.due)),
       checks.length > 0 && h('span', null, icon(ICON.check, 13), ` ${checks.filter(isClosed).length}/${checks.length}`),
       card.description && h('span', { title: 'Has a description' }, icon(ICON.text, 13)),
+      atts.length > 0 && h('span', { title: `${atts.length} attachment${atts.length === 1 ? '' : 's'}` }, icon(ICON.clip, 13), ` ${atts.length}`),
       (card.tags || []).map((t) => h('span', { class: 'chip' }, t)),
       card.status === 'CANCELLED' && h('span', { class: 'chip' }, 'cancelled')),
     card.pending && h('span', { class: 'pending', title: 'Not synced yet' }));
@@ -437,6 +447,8 @@ function openEditor(uri) {
   if (card.completed) info.push(`completed ${new Date(card.completed * 1000).toLocaleString()}`);
   $('ed-info').textContent = info.join(', ');
   renderChecklist();
+  $('ed-att-add-row').hidden = ro;
+  renderAttachments();
   $('editor').showModal();
   autoGrow($('ed-title'));
   if (!ro && !card.title) $('ed-title').focus();
@@ -513,6 +525,144 @@ async function deleteCard() {
   await change('delete', card, {});
   toast('Card deleted');
 }
+
+// --- attachments ---
+
+const uploads = new Map(); // card uri → [{id, name, size, progress, error}]
+let uploadSeq = 0;
+
+const isImage = (a) => /^image\/(?!svg)/.test(a.type || '') || /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(a.name);
+const attURL = (a, q = '') => store.attachmentURL(current, a.id, q);
+
+function fmtSize(n) {
+  if (!n) return '';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
+}
+
+const extOf = (name) => (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] || '').toUpperCase();
+
+async function attachFiles(uri, files) {
+  files = [...files].filter((f) => f.size >= 0);
+  if (!files.length || readOnly()) return false;
+  const card = findItem(uri);
+  if (!card) return false;
+  if (!navigator.onLine) {
+    toast('Attaching files needs a connection to the server.');
+    return false;
+  }
+  const list = uploads.get(uri) || [];
+  uploads.set(uri, list);
+  const jobs = files.map((f) => ({ id: ++uploadSeq, name: f.name || 'pasted image.png', size: f.size, progress: 0, file: f }));
+  list.push(...jobs);
+  renderAttachments();
+  if (card.pending) await store.sync(); // the card must exist on the server
+  for (const job of jobs) {
+    try {
+      await store.uploadAttachment(current, uri, job.file, (p) => {
+        job.progress = p;
+        const bar = document.querySelector(`[data-job="${job.id}"] .bar i`);
+        if (bar) bar.style.width = `${Math.round(p * 100)}%`;
+      });
+      list.splice(list.indexOf(job), 1);
+    } catch (e) {
+      job.error = e.status === 0 ? 'No connection' : e.message || 'Upload failed';
+    }
+    renderAttachments();
+  }
+  if (!list.length) uploads.delete(uri);
+  const failed = jobs.filter((j) => j.error);
+  if (failed.length) toast(failed.length === 1 ? `${failed[0].name}: ${failed[0].error}` : 'Some files could not be attached.', 6000);
+  return !failed.length;
+}
+
+function renderAttachments() {
+  if (!editing) return;
+  const card = findItem(editing);
+  if (!card) return;
+  const ro = readOnly();
+  const atts = card.attachments || [];
+  const jobs = uploads.get(editing) || [];
+  $('ed-att').hidden = ro && !atts.length;
+  $('ed-att-count').textContent = atts.length ? String(atts.length) : '';
+  const viewable = atts.filter((a) => a.id);
+  $('ed-attachments').replaceChildren(
+    ...atts.map((a) => {
+      const open = () => (a.id ? openAttachment(card, viewable.indexOf(a)) : window.open(a.url, '_blank', 'noopener'));
+      const thumb = h('button', { type: 'button', class: 'att-thumb', 'aria-label': `Open ${a.name}`, onclick: open });
+      if (a.id && isImage(a)) {
+        thumb.append(h('img', { alt: '', loading: 'lazy', src: attURL(a, '?preview=240&crop=1'), onerror: (e) => e.target.replaceWith(icon(ICON.file)) }));
+      } else {
+        thumb.append(icon(a.id ? ICON.file : ICON.link), extOf(a.name));
+      }
+      return h('li', { class: 'att' }, thumb,
+        h('div', { class: 'att-body' },
+          h('button', { type: 'button', class: 'att-name', title: a.name, onclick: open }, a.name),
+          h('div', { class: 'att-meta' },
+            a.size ? h('span', null, fmtSize(a.size)) : !a.id && h('span', null, 'Link'),
+            a.id && h('a', { href: attURL(a, '?download=1'), download: '' }, 'Download'),
+            !ro && h('button', { type: 'button', class: 'danger', onclick: () => removeAttachment(card, a) }, 'Delete'))));
+    }),
+    ...jobs.map((j) => h('li', { class: `att uploading${j.error ? ' failed' : ''}`, dataset: { job: j.id } },
+      h('div', { class: 'att-thumb' }, icon(ICON.file), extOf(j.name)),
+      h('div', { class: 'att-body' },
+        h('span', { class: 'att-name' }, j.name),
+        j.error
+          ? h('div', { class: 'att-meta' }, h('span', null, j.error), h('button', {
+            type: 'button',
+            onclick: () => {
+              const list = uploads.get(editing) || [];
+              list.splice(list.indexOf(j), 1);
+              renderAttachments();
+            },
+          }, 'Dismiss'))
+          : h('div', { class: 'bar' }, h('i'))))),
+  );
+  // Progress widths are set via CSSOM (style attributes are blocked by the CSP).
+  for (const j of jobs) {
+    const bar = document.querySelector(`[data-job="${j.id}"] .bar i`);
+    if (bar) bar.style.width = `${Math.round(j.progress * 100)}%`;
+  }
+}
+
+async function removeAttachment(card, a) {
+  if (!confirm(`Delete the attachment “${a.name}”?${a.id ? ' The file is deleted, too.' : ''}`)) return false;
+  try {
+    await store.deleteAttachment(current, card.uri, a);
+    return true;
+  } catch (e) {
+    toast(e.status === 0 ? 'This needs a connection to the server.' : e.message);
+    return false;
+  }
+}
+
+async function openAttachment(card, index) {
+  let mod;
+  try {
+    mod = await import('../files/js/viewer.mjs');
+  } catch (e) {
+    toast('The preview needs a connection to the server.');
+    return;
+  }
+  const ro = readOnly();
+  const items = (card.attachments || []).filter((a) => a.id).map((a) => ({
+    name: a.name,
+    mime: a.type,
+    size: a.size,
+    src: attURL(a),
+    download: attURL(a, '?download=1'),
+    image: isImage(a) ? attURL(a, '?preview=2048') : '',
+    actions: ro ? [] : [{ label: 'Delete', danger: true, run: () => removeAttachment(card, a) }],
+  }));
+  mod.openViewer(items, index);
+}
+
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 
 // --- drag and drop (mouse, touch with long press, pen) ---
 
@@ -750,6 +900,68 @@ function wire() {
     if (e.key === 'Enter') e.preventDefault();
   });
   $('ed-delete').addEventListener('click', deleteCard);
+  $('ed-att-add').addEventListener('click', () => $('ed-att-file').click());
+  $('ed-att-file').addEventListener('change', (e) => {
+    attachFiles(editing, e.target.files);
+    e.target.value = '';
+  });
+  // Files dropped on the open card, or on a card of the board.
+  const editor = $('editor');
+  editor.addEventListener('dragover', (e) => {
+    if (!hasFiles(e) || readOnly()) return;
+    e.preventDefault();
+    editor.classList.add('file-over');
+  });
+  editor.addEventListener('dragleave', (e) => {
+    if (e.target === editor) editor.classList.remove('file-over');
+  });
+  editor.addEventListener('drop', (e) => {
+    editor.classList.remove('file-over');
+    if (!hasFiles(e) || readOnly()) return;
+    e.preventDefault();
+    attachFiles(editing, e.dataTransfer.files);
+  });
+  editor.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length || readOnly()) return;
+    e.preventDefault();
+    attachFiles(editing, files);
+  });
+  let overCard = null;
+  const setOver = (c) => {
+    if (overCard === c) return;
+    overCard?.classList.remove('file-over');
+    overCard = c;
+    c?.classList.add('file-over');
+  };
+  let hintTimer = 0;
+  addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); // never navigate to a dropped file
+    if (editor.open) return;
+    const c = readOnly() ? null : e.target.closest?.('.card');
+    setOver(c);
+    e.dataTransfer.dropEffect = c ? 'copy' : 'none';
+    const hint = $('drop-hint');
+    hint.textContent = readOnly() ? 'This board is read-only.' : 'Drop on a card to attach the files';
+    hint.hidden = !!c;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      hint.hidden = true;
+      setOver(null);
+    }, 150);
+  });
+  addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    $('drop-hint').hidden = true;
+    const c = editor.open || readOnly() ? null : e.target.closest?.('.card');
+    setOver(null);
+    if (c) {
+      const uri = c.dataset.uri;
+      attachFiles(uri, e.dataTransfer.files).then((ok) => ok && toast('Attached to the card'));
+    }
+  });
   $('ed-check-add').addEventListener('click', addChecklistItem);
   $('ed-check-new').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {

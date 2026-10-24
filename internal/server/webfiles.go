@@ -9,10 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The file browser of the web interface. It works without JavaScript;
@@ -40,6 +42,7 @@ type filesChip struct {
 
 type webEntry struct {
 	Name, Path, Dir, Href, Download, Thumb, Owner, ShareHref, Kind, Where, WhereHref string
+	Mime, View, Big                                                                  string
 	IsDir, Shared, SharedOut, CanRename, CanDelete                                   bool
 	Size, Mtime                                                                      int64
 }
@@ -191,6 +194,18 @@ dialog.fx-dlg .row{justify-content:flex-end;margin-top:14px}
 html.js .js-only{display:revert!important}
 html.js .mi.js-only{display:flex!important}
 html.js .no-js{display:none!important}
+dialog.fx-move{width:min(520px,calc(100vw - 32px))}
+.fx-move .crumbs{font-size:15px;font-weight:600;margin:0 0 6px;display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+.fx-move .crumbs button{border:0;background:none;color:var(--c);font:inherit;padding:2px 6px;border-radius:6px;cursor:pointer}
+.fx-move .crumbs button:hover{background:var(--hover)}.fx-move .crumbs button:last-child{color:var(--fg)}
+.fx-folders{list-style:none;margin:0;padding:4px;border:1px solid var(--line);border-radius:10px;height:min(320px,45vh);overflow-y:auto}
+.fx-folders button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:none;color:var(--fg);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.fx-folders button:hover:not(:disabled){background:var(--hover)}.fx-folders button:disabled{opacity:.45;cursor:default}
+.fx-folders svg{color:var(--c);width:20px;height:20px}.fx-folders svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
+.fx-folders .chev{margin-left:auto;color:var(--muted)}
+.fx-folders li.none{padding:20px;text-align:center;color:var(--muted);font-size:14px}
+.fx-move .row .grow{flex:1;min-width:0}
+.fx-move button:disabled{opacity:.5;cursor:not-allowed}
 @media (max-width:640px){.fx-table th.hide{display:none}.fx-tools .lbl{display:none}.fx-tools .btn{padding:9px 11px}}
 </style>{{end}}
 
@@ -226,6 +241,7 @@ html.js .no-js{display:none!important}
 <div class="fx-bulk" id="fx-bulk" hidden>
 <span id="fx-selcount"></span>
 <a class="btn small" id="fx-bulk-dl" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>
+<button class="btn small" type="button" id="fx-bulk-move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM10 13h6M13.5 10.5L16 13l-2.5 2.5"/></svg>Move or copy</button>
 <form id="fx-bulk-del" method="post" action="{{.Prefix}}/index.php/apps/files/" data-confirm="selected">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="back" value="{{.Self}}">
 <button class="btn small" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete</button></form>
@@ -237,7 +253,7 @@ html.js .no-js{display:none!important}
 {{range $i, $c := .Cols}}<th class="{{$c.Class}}"{{if not $i}} colspan="2"{{end}}><a href="{{$c.Href}}">{{$c.Label}}{{$c.Arrow}}</a></th>{{end}}<th class="m"></th></tr></thead>
 <tbody id="fx-rows">
 {{range .Entries}}
-<tr class="fx-row" data-name="{{.Name}}" data-path="{{.Path}}" data-href="{{.Href}}">
+<tr class="fx-row" data-name="{{.Name}}" data-path="{{.Path}}" data-href="{{.Href}}"{{if not .IsDir}} data-mime="{{.Mime}}" data-view="{{.View}}" data-dl="{{.Download}}" data-big="{{.Big}}" data-size="{{.Size}}"{{end}}>
 <td class="ck js-only"><input type="checkbox" name="path" value="{{.Path}}" form="fx-bulk-del" aria-label="Select {{.Name}}"></td>
 <td class="ic">{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon k-{{.Kind}}">{{kicon .Kind}}</div>{{end}}</td>
 <td class="n"><a class="fx-name" href="{{.Href}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
@@ -246,9 +262,10 @@ html.js .no-js{display:none!important}
 <td class="r">{{size .Size}}</td>
 <td class="m"><details class="dd rowmenu"><summary class="kebab" aria-label="Actions for {{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6h.01M12 12h.01M12 18h.01" stroke-width="3"/></svg></summary>
 <div class="pop" role="menu">
-<a class="mi" href="{{.Href}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open</a>
+<a class="mi fx-open" href="{{.Href}}"><svg viewBox="0 0 24 24" aria-hidden="true">{{if .IsDir}}<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>{{else}}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>{{end}}</svg>{{if .IsDir}}Open{{else}}Preview{{end}}</a>
 <a class="mi" href="{{.Download}}"{{if not .IsDir}} download{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download{{if .IsDir}} as ZIP{{end}}</a>
 {{if .ShareHref}}<a class="mi" href="{{.ShareHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5"/></svg>Share…</a>{{end}}
+<button type="button" class="mi js-only" data-act="move" data-path="{{.Path}}" data-name="{{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM10 13h6M13.5 10.5L16 13l-2.5 2.5"/></svg>Move or copy…</button>
 {{if .CanRename}}<button type="button" class="mi js-only" data-act="rename" data-dir="{{.Dir}}" data-name="{{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>Rename…</button>{{end}}
 {{if .CanDelete}}<hr><form method="post" action="{{$.Prefix}}/index.php/apps/files/" data-confirm="{{.Name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{.Dir}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="back" value="{{$.Self}}">
 <button class="mi danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>{{if .Shared}}Leave share{{else}}Delete{{end}}</button></form>{{end}}
@@ -268,6 +285,17 @@ html.js .no-js{display:none!important}
 <input type="hidden" name="dir"><input type="hidden" name="name">
 <input type="text" name="newname" aria-label="New name" required>
 <div class="row"><button class="btn light" type="button" value="cancel" data-close>Cancel</button><button class="btn" type="submit">Rename</button></div>
+</form></dialog>
+<dialog class="fx-dlg fx-move" id="fx-move"><form method="post" action="{{.Prefix}}/index.php/apps/files/">
+<h2 id="fx-move-title">Move or copy</h2>
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="{{.Self}}"><input type="hidden" name="dest">
+<div id="fx-move-paths"></div>
+<nav class="crumbs" id="fx-move-crumbs" aria-label="Destination folder"></nav>
+<ul class="fx-folders" id="fx-move-list"></ul>
+<p class="muted" id="fx-move-note"></p>
+<div class="row"><button class="btn light" type="button" data-close>Cancel</button><span class="grow"></span>
+<button class="btn light" type="submit" name="action" value="copy" id="fx-copy-btn">Copy here</button>
+<button class="btn" type="submit" name="action" value="move" id="fx-move-btn">Move here</button></div>
 </form></dialog>
 <script type="module" src="{{.Prefix}}/index.php/apps/files/js/files.mjs"></script>
 {{template "bottom" .}}{{end}}
@@ -338,8 +366,15 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		s.redirectFiles(w, r, s.filesURL(dir, "", ""), fmt.Sprintf("%d file(s) uploaded.", n), err)
 		return
 	}
-	if sub == "zip" {
+	switch sub {
+	case "zip":
 		s.webZip(w, r, v)
+		return
+	case "view":
+		s.webView(w, r, v)
+		return
+	case "folders":
+		s.webFolders(w, r, v)
 		return
 	}
 	dir, _ := cleanRel(r.FormValue("dir"))
@@ -354,9 +389,17 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		}
 		var msg string
 		var err error
-		if paths := r.Form["path"]; len(paths) > 0 && r.FormValue("action") == "delete" {
+		action := r.FormValue("action")
+		paths := r.Form["path"]
+		if len(paths) == 0 && r.FormValue("name") != "" && (action == "move" || action == "copy") {
+			paths = []string{"/" + joinRel(dir, r.FormValue("name"))}
+		}
+		switch {
+		case action == "move" || action == "copy":
+			msg, err = s.webMoveMany(v, paths, r.FormValue("dest"), action == "copy")
+		case len(paths) > 0 && action == "delete":
 			msg, err = s.webDeleteMany(v, paths)
-		} else {
+		default:
 			msg, err = s.webFileAction(v, dir, r.FormValue("action"), r.FormValue("name"), r.FormValue("newname"))
 		}
 		s.redirectFiles(w, r, back, msg, err)
@@ -440,6 +483,11 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 			nDirs++
 		} else {
 			e.Href, e.Download = dav, dav
+			e.Mime = c.fi.Mime
+			e.View = s.prefix + "/index.php/apps/files/view?path=" + url.QueryEscape("/"+c.vpath)
+			if kind == "image" && s.canPreview(c.fi) {
+				e.Big = s.prefix + "/index.php/core/preview?fileId=" + strconv.FormatInt(c.fi.ID, 10) + "&x=2048&y=2048&a=1"
+			}
 			nFiles++
 		}
 		total += e.Size
@@ -694,4 +742,148 @@ func (s *Server) webFileAction(v *view, dir, action, name, newName string) (stri
 		return "Renamed.", nil
 	}
 	return "", errors.New("unknown action")
+}
+
+// viewableMime tells how a file may be shown in the browser: "" = only as
+// a download. Everything else is shown in a sandbox, except PDFs (the
+// browsers' PDF viewers do not run sandboxed); PDF scripts run inside the
+// viewer, not on this site.
+func viewableMime(mime string) string {
+	switch {
+	case mime == "image/svg+xml":
+		return "" // may contain scripts
+	case strings.HasPrefix(mime, "image/"), strings.HasPrefix(mime, "video/"), strings.HasPrefix(mime, "audio/"), mime == "application/pdf":
+		return mime
+	case strings.HasPrefix(mime, "text/"), strings.HasSuffix(mime, "json"), strings.HasSuffix(mime, "xml"), strings.Contains(mime, "javascript"),
+		mime == "application/x-sh", mime == "application/x-yaml", mime == "application/toml":
+		return "text/plain; charset=utf-8"
+	}
+	return ""
+}
+
+// serveViewable serves a file for viewing in the browser (inline when that
+// is safe), or as a download.
+func (s *Server) serveViewable(w http.ResponseWriter, r *http.Request, owner *User, fi *fileInfo, name string, download bool) {
+	ct := viewableMime(fi.Mime)
+	if download || ct == "" {
+		s.serveFile(w, r, owner, fi, name, true)
+		return
+	}
+	if ct != "application/pdf" {
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.Header().Set("Cache-Control", "private, no-cache")
+	f, err := os.Open(s.absPath(owner, fi.Path))
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	defer f.Close()
+	s.setFileHeaders(w, fi)
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", "inline; filename*=UTF-8''"+url.PathEscape(name))
+	http.ServeContent(w, r, name, time.Unix(fi.Mtime, 0), f)
+}
+
+// webView serves ?path= for the preview in the file browser.
+func (s *Server) webView(w http.ResponseWriter, r *http.Request, v *view) {
+	p, _ := cleanRel(r.URL.Query().Get("path"))
+	n, err := v.stat(p)
+	if err != nil || n == nil || n.fi.IsDir || n.perms&permRead == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveViewable(w, r, n.owner, n.fi, n.name(), r.URL.Query().Get("download") == "1")
+}
+
+// webFolders lists the sub folders of ?dir= for the "Move or copy" dialog.
+func (s *Server) webFolders(w http.ResponseWriter, r *http.Request, v *view) {
+	dir, _ := cleanRel(r.URL.Query().Get("dir"))
+	n, err := v.stat(dir)
+	if err != nil || n == nil || !n.fi.IsDir {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "folder not found"})
+		return
+	}
+	children, err := v.list(n)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
+		return
+	}
+	type folder struct {
+		Name     string `json:"name"`
+		Path     string `json:"path"`
+		Writable bool   `json:"writable"`
+		Shared   bool   `json:"shared,omitempty"`
+	}
+	folders := []folder{}
+	for _, c := range children {
+		if c.fi.IsDir {
+			folders = append(folders, folder{Name: c.name(), Path: "/" + c.vpath, Writable: c.perms&permCreate != 0, Shared: c.mount != nil})
+		}
+	}
+	sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].Name) < strings.ToLower(folders[j].Name) })
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"path": "/" + dir, "writable": n.perms&permCreate != 0, "folders": folders})
+}
+
+// webMoveMany moves or copies the selected files and folders into dest.
+func (s *Server) webMoveMany(v *view, paths []string, dest string, copy bool) (string, error) {
+	dest, _ = cleanRel(dest)
+	d, err := v.stat(dest)
+	if err != nil || d == nil || !d.fi.IsDir {
+		return "", errors.New("the destination folder does not exist")
+	}
+	done := 0
+	var errs []string
+	for _, p := range paths {
+		p, _ = cleanRel(p)
+		if p == "" {
+			continue
+		}
+		name := baseName(p)
+		if parentDir(p) == dest && !copy {
+			continue // already there
+		}
+		dst := joinRel(dest, name)
+		if copy && parentDir(p) == dest {
+			dst = joinRel(dest, freeCopyName(v, dest, name))
+		}
+		res, err := s.moveCopy(v, p, dst, !copy, false)
+		switch {
+		case err != nil:
+			errs = append(errs, name+": failed")
+		case res.code == http.StatusPreconditionFailed:
+			errs = append(errs, name+": exists in the destination")
+		case res.code != 0:
+			errs = append(errs, name+": "+strings.ToLower(res.msg[:1])+res.msg[1:])
+		default:
+			done++
+		}
+	}
+	verb := map[bool]string{true: "Copied", false: "Moved"}[copy]
+	if len(errs) > 0 {
+		return "", fmt.Errorf("%s %d, failed: %s", strings.ToLower(verb), done, strings.Join(errs, "; "))
+	}
+	return fmt.Sprintf("%s %s.", verb, plural(done, "item")), nil
+}
+
+// freeCopyName returns "name (copy).ext", "name (copy 2).ext", … that does
+// not exist in dir yet.
+func freeCopyName(v *view, dir, name string) string {
+	ext := path.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	if ext == name {
+		ext, base = "", name
+	}
+	for i := 1; ; i++ {
+		cand := base + " (copy)" + ext
+		if i > 1 {
+			cand = fmt.Sprintf("%s (copy %d)%s", base, i, ext)
+		}
+		if n, _ := v.stat(joinRel(dir, cand)); n == nil {
+			return cand
+		}
+	}
 }

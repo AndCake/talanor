@@ -369,7 +369,7 @@ func (s *Server) handleWebLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.prefix+"/index.php/login", http.StatusSeeOther)
 }
 
-//go:embed webassets/*.mjs webassets/*.txt
+//go:embed webassets/*.mjs webassets/*.css webassets/*.txt
 var webAssets embed.FS
 
 // handleWebAsset serves the JavaScript of the Passwords and Files pages.
@@ -382,6 +382,8 @@ func (s *Server) handleWebAsset(w http.ResponseWriter, r *http.Request, name str
 	ct := "text/javascript; charset=utf-8"
 	if strings.HasSuffix(name, ".txt") {
 		ct = "text/plain; charset=utf-8"
+	} else if strings.HasSuffix(name, ".css") {
+		ct = "text/css; charset=utf-8"
 	}
 	etag := `"` + md5Hex(data)[:16] + `"`
 	w.Header().Set("ETag", etag)

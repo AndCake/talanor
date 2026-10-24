@@ -218,6 +218,12 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires    INTEGER NOT NULL
 );
 -- Browser sessions for the web interface.
+-- Files attached to cards of a task board (collection).
+CREATE TABLE IF NOT EXISTS task_attachments (
+  collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  PRIMARY KEY (collection_id, file_id)
+);
 CREATE TABLE IF NOT EXISTS web_sessions (
   token_hash TEXT PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

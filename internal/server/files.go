@@ -628,89 +628,117 @@ func (s *Server) filesMoveCopy(w http.ResponseWriter, r *http.Request, v *view, 
 		davError(w, http.StatusForbidden, "Invalid file name")
 		return
 	}
-	isMove := r.Method == "MOVE"
-	src, err := v.stat(vpath)
+	res, err := s.moveCopy(v, vpath, dst, r.Method == "MOVE", r.Header.Get("Overwrite") != "F")
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
-	if src == nil {
-		davError(w, http.StatusNotFound, "Source not found")
+	if res.code != 0 {
+		davError(w, res.code, res.msg)
 		return
+	}
+	fi := res.fi
+	if mt := mtimeHeader(r); mt > 0 && fi != nil && !fi.IsDir && !res.share {
+		if f, err := s.setMtime(res.owner, res.rel, mt); err == nil {
+			fi = f
+			w.Header().Set("X-OC-MTime", "accepted")
+		}
+	}
+	if fi != nil {
+		s.setFileHeaders(w, fi)
+	}
+	if res.existed {
+		w.WriteHeader(http.StatusNoContent)
+	} else {
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+// moveResult is the outcome of moveCopy: code/msg describe a refusal.
+type moveResult struct {
+	code           int
+	msg            string
+	fi             *fileInfo // the moved or copied file
+	owner          *User
+	rel            string
+	existed, share bool
+}
+
+// moveCopy moves or copies vpath to dst within the view (WebDAV MOVE/COPY
+// rules; also used by the web interface).
+func (s *Server) moveCopy(v *view, vpath, dst string, isMove, overwrite bool) (moveResult, error) {
+	refuse := func(code int, msg string) (moveResult, error) { return moveResult{code: code, msg: msg}, nil }
+	if vpath == "" {
+		return refuse(http.StatusForbidden, "Cannot move the root folder")
+	}
+	if !validName(baseName(dst)) {
+		return refuse(http.StatusForbidden, "Invalid file name")
+	}
+	src, err := v.stat(vpath)
+	if err != nil {
+		return moveResult{}, err
+	}
+	if src == nil {
+		return refuse(http.StatusNotFound, "Source not found")
 	}
 	if dst == vpath {
-		davError(w, http.StatusForbidden, "Source and destination are the same")
-		return
+		return refuse(http.StatusForbidden, "Source and destination are the same")
 	}
 	if isAncestor(vpath, dst) {
-		davError(w, http.StatusConflict, "Cannot move a folder into itself")
-		return
+		return refuse(http.StatusConflict, "Cannot move a folder into itself")
 	}
 	parent, err := v.stat(parentOf(dst))
 	if err != nil || parent == nil || !parent.fi.IsDir {
-		davError(w, http.StatusConflict, "Destination folder does not exist")
-		return
+		return refuse(http.StatusConflict, "Destination folder does not exist")
 	}
 	dt := v.resolve(dst)
 	existing, err := s.statSync(dt.owner, dt.rel)
 	if err != nil {
-		s.serverError(w, err)
-		return
+		return moveResult{}, err
 	}
 	if dt.mountRoot {
-		davError(w, http.StatusForbidden, "Cannot overwrite a shared folder")
-		return
+		return refuse(http.StatusForbidden, "Cannot overwrite a shared folder")
 	}
 
 	// Moving a received share only changes where it is mounted.
 	if isMove && src.mountRoot {
 		if dt.mount != nil || existing != nil {
-			davError(w, http.StatusForbidden, "A shared item can only be moved within your own files")
-			return
+			return refuse(http.StatusForbidden, "A shared item can only be moved within your own files")
 		}
 		sh := src.mount.share
 		s.db.Exec(`UPDATE shares SET file_target=? WHERE id=?`, dst, sh.ID)
 		s.bumpEtags(v.user.ID, parentOf(vpath))
 		s.bumpEtags(v.user.ID, parentOf(dst))
-		s.setFileHeaders(w, src.fi)
-		w.WriteHeader(http.StatusCreated)
-		return
+		return moveResult{fi: src.fi, share: true}, nil
 	}
 
 	// Permission checks
 	if src.perms&permRead == 0 {
-		davError(w, http.StatusForbidden, "Not allowed to read the source")
-		return
+		return refuse(http.StatusForbidden, "Not allowed to read the source")
 	}
 	if isMove {
 		if parentOf(vpath) == parentOf(dst) && src.target.mount == dt.mount {
 			if src.perms&permUpdate == 0 {
-				davError(w, http.StatusForbidden, "Not allowed to rename this file")
-				return
+				return refuse(http.StatusForbidden, "Not allowed to rename this file")
 			}
 		} else if src.perms&permDelete == 0 {
-			davError(w, http.StatusForbidden, "Not allowed to move this file")
-			return
+			return refuse(http.StatusForbidden, "Not allowed to move this file")
 		}
 	}
 	if existing != nil {
-		if r.Header.Get("Overwrite") == "F" {
-			davError(w, http.StatusPreconditionFailed, "Destination exists")
-			return
+		if !overwrite {
+			return refuse(http.StatusPreconditionFailed, "Destination exists")
 		}
 		if dt.perms&permDelete == 0 && dt.perms&permUpdate == 0 {
-			davError(w, http.StatusForbidden, "Not allowed to overwrite the destination")
-			return
+			return refuse(http.StatusForbidden, "Not allowed to overwrite the destination")
 		}
 	} else if parent.perms&permCreate == 0 {
-		davError(w, http.StatusForbidden, "Not allowed to create files in the destination")
-		return
+		return refuse(http.StatusForbidden, "Not allowed to create files in the destination")
 	}
 
 	if existing != nil {
 		if err := s.deletePath(dt.owner, dt.rel); err != nil {
-			s.serverError(w, err)
-			return
+			return moveResult{}, err
 		}
 	}
 	sameStorage := src.owner.ID == dt.owner.ID
@@ -727,24 +755,10 @@ func (s *Server) filesMoveCopy(w http.ResponseWriter, r *http.Request, v *view, 
 		}
 	}
 	if err != nil {
-		s.serverError(w, err)
-		return
+		return moveResult{}, err
 	}
 	fi, _ := s.statSync(dt.owner, dt.rel)
-	if mt := mtimeHeader(r); mt > 0 && fi != nil && !fi.IsDir {
-		if f, err := s.setMtime(dt.owner, dt.rel, mt); err == nil {
-			fi = f
-			w.Header().Set("X-OC-MTime", "accepted")
-		}
-	}
-	if fi != nil {
-		s.setFileHeaders(w, fi)
-	}
-	if existing != nil {
-		w.WriteHeader(http.StatusNoContent)
-	} else {
-		w.WriteHeader(http.StatusCreated)
-	}
+	return moveResult{fi: fi, owner: dt.owner, rel: dt.rel, existed: existing != nil}, nil
 }
 
 func (s *Server) filesProppatch(w http.ResponseWriter, r *http.Request, v *view, vpath string) {

@@ -1,6 +1,8 @@
 // Enhancements for the Files page: context menu, selection, live filter,
 // drag and drop uploads with progress. The page works without this file.
 
+import { openViewer } from './viewer.mjs';
+
 document.documentElement.classList.add('js');
 
 const root = document.getElementById('fx');
@@ -84,7 +86,34 @@ $('fx-rows')?.addEventListener('click', (e) => {
     updateSelection();
     return;
   }
-  location.href = row.dataset.href;
+  if (row.dataset.view) preview(row);
+  else location.href = row.dataset.href;
+});
+
+// --- preview ---
+
+function preview(row) {
+  const files = rows().filter((r) => r.dataset.view && !r.hidden);
+  const items = files.map((r) => ({
+    name: r.dataset.name,
+    mime: r.dataset.mime,
+    size: Number(r.dataset.size),
+    src: r.dataset.view,
+    download: r.dataset.dl,
+    image: r.dataset.big || '',
+    actions: r.querySelector('[data-act=move]') ? [{ label: 'Move or copy…', run: () => (openMove([r.dataset.path], r.dataset.name), true) }] : [],
+  }));
+  openViewer(items, Math.max(0, files.indexOf(row)));
+}
+
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('.fx-name, .fx-open');
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+  const row = a.closest('tr.fx-row');
+  if (!row?.dataset.view) return;
+  e.preventDefault();
+  closeMenus();
+  preview(row);
 });
 
 // Confirm deletes.
@@ -379,3 +408,102 @@ if (upForm) {
     upload(items);
   });
 }
+
+// --- move or copy ---
+
+const moveDlg = $('fx-move');
+const FOLDER = 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z';
+let moving = null; // {paths, dir}
+
+function svgIcon(d, cls) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  if (cls) s.setAttribute('class', cls);
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d);
+  if (d === FOLDER) p.setAttribute('class', 'fill');
+  s.append(p);
+  return s;
+}
+
+function openMove(paths, label) {
+  if (!moveDlg || !paths.length) return;
+  closeMenus();
+  moving = { paths };
+  $('fx-move-title').textContent = label ? `Move or copy “${label}”` : `Move or copy ${paths.length} item${paths.length === 1 ? '' : 's'}`;
+  $('fx-move-paths').replaceChildren(...paths.map((p) => {
+    const i = el('input');
+    i.type = 'hidden';
+    i.name = 'path';
+    i.value = p;
+    return i;
+  }));
+  moveDlg.showModal();
+  loadFolders(root.dataset.dir || '/');
+}
+
+const parentOf = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
+
+async function loadFolders(dir) {
+  moving.dir = dir;
+  const list = $('fx-move-list');
+  list.replaceChildren(Object.assign(el('li', 'none'), { textContent: 'Loading…' }));
+  let data;
+  try {
+    const r = await fetch(`${new URL('folders', location.href).pathname}?dir=${encodeURIComponent(dir)}`, { credentials: 'same-origin' });
+    data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+  } catch (e) {
+    list.replaceChildren(Object.assign(el('li', 'none'), { textContent: 'The folders could not be loaded.' }));
+    return;
+  }
+  if (moving.dir !== dir) return;
+  // Breadcrumbs
+  const crumbs = $('fx-move-crumbs');
+  crumbs.replaceChildren();
+  const segs = dir.split('/').filter(Boolean);
+  const parts = [['Files', '/'], ...segs.map((s, i) => [s, `/${segs.slice(0, i + 1).join('/')}`])];
+  parts.forEach(([name, p], i) => {
+    if (i) crumbs.append(el('span', 'sep', '›'));
+    const b = el('button', null, name);
+    b.type = 'button';
+    b.addEventListener('click', () => loadFolders(p));
+    crumbs.append(b);
+  });
+  // Folders; the moved folders themselves cannot be entered.
+  const inside = (p) => moving.paths.some((m) => p === m || p.startsWith(`${m}/`));
+  list.replaceChildren(...data.folders.map((f) => {
+    const b = el('button');
+    b.type = 'button';
+    b.disabled = inside(f.path);
+    b.append(svgIcon(FOLDER), f.name);
+    if (f.shared) b.append(el('span', 'badge', 'shared'));
+    b.append(svgIcon('M9 6l6 6-6 6', 'chev'));
+    b.addEventListener('click', () => loadFolders(f.path));
+    const li = el('li');
+    li.append(b);
+    return li;
+  }));
+  if (!data.folders.length) list.append(Object.assign(el('li', 'none'), { textContent: 'No sub folders' }));
+  // Buttons
+  const here = moving.paths.every((p) => parentOf(p) === dir);
+  const blocked = !data.writable || inside(dir);
+  $('fx-move-btn').disabled = blocked || here;
+  $('fx-copy-btn').disabled = blocked;
+  $('fx-move-note').textContent = !data.writable ? 'You cannot add files to this folder.' : here ? 'The selection is already in this folder.' : '';
+  moveDlg.querySelector('input[name=dest]').value = dir;
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act=move]');
+  if (b) openMove([b.dataset.path], b.dataset.name);
+});
+$('fx-bulk-move')?.addEventListener('click', () => {
+  const sel = selected();
+  openMove(sel.map((r) => r.dataset.path), sel.length === 1 ? sel[0].dataset.name : '');
+});
+moveDlg?.querySelector('[data-close]')?.addEventListener('click', () => moveDlg.close());
+moveDlg?.addEventListener('click', (e) => {
+  if (e.target === moveDlg) moveDlg.close();
+});

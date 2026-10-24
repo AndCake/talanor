@@ -337,6 +337,56 @@ export class Store extends EventTarget {
     this.emit('change', { board });
   }
 
+  // --- attachments (online only) ---
+
+  attachmentURL(board, id, query = '') {
+    return `${API}boards/${encodeURIComponent(board)}/attachments/${encodeURIComponent(id)}${query}`;
+  }
+
+  // putItem stores a card as returned by the server.
+  async putItem(board, item) {
+    this.baseOf(board).set(item.uri, { ...item, board });
+    const tx = this.db.transaction('items', 'readwrite');
+    tx.objectStore('items').put({ ...item, board });
+    await txDone(tx);
+    this.emit('change', { board });
+  }
+
+  // uploadAttachment sends a file and attaches it to the card. progress
+  // gets the fraction sent.
+  async uploadAttachment(board, uri, file, progress) {
+    if (!navigator.onLine) throw new HTTPError(0, 'offline');
+    if (!this.csrf) await this.session();
+    const body = await new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `${API}boards/${encodeURIComponent(board)}/attachments?card=${encodeURIComponent(uri)}`);
+      x.setRequestHeader('requesttoken', this.csrf);
+      x.upload.onprogress = (e) => progress?.(e.total ? e.loaded / e.total : 0);
+      x.onload = () => {
+        let res = null;
+        try {
+          res = JSON.parse(x.responseText);
+        } catch (e) {
+          // not JSON
+        }
+        if (x.status === 201 && res?.item) resolve(res);
+        else reject(new HTTPError(x.status, res?.error || (x.status === 413 ? 'The file is too large.' : '')));
+      };
+      x.onerror = () => reject(new HTTPError(0, 'offline'));
+      const fd = new FormData();
+      fd.append('file', file, file.name || 'pasted image.png');
+      x.send(fd);
+    });
+    await this.putItem(board, body.item);
+    return body.item;
+  }
+
+  async deleteAttachment(board, uri, att) {
+    const q = `?card=${encodeURIComponent(uri)}${att.id ? '' : `&url=${encodeURIComponent(att.url)}`}`;
+    const res = await this.api(`boards/${encodeURIComponent(board)}/attachments/${encodeURIComponent(att.id || '-')}${q}`, { method: 'DELETE' });
+    await this.putItem(board, res.item);
+  }
+
   // --- boards (online only) ---
 
   async createBoard(name) {

@@ -305,7 +305,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleWebFiles(w, r, "")
 	case p == "/apps/files/share":
 		s.handleWebShare(w, r)
-	case p == "/apps/files/upload" || p == "/apps/files/zip":
+	case p == "/apps/files/upload" || p == "/apps/files/zip" || p == "/apps/files/view" || p == "/apps/files/folders":
 		s.handleWebFiles(w, r, p[len("/apps/files/"):])
 	case p == "/login":
 		s.handleWebLogin(w, r)

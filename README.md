@@ -144,8 +144,12 @@ as a normal calendar; it is not updated from contacts anymore.
 Open the server address in a browser and log in with your account password.
 
 - **Files**: browse your files and the folders shared with you, see
-  thumbnails, download files (folders as zip), upload, create folders,
-  rename, delete, and leave shares.
+  thumbnails, sort, filter by type and search (also in sub folders), preview
+  images, videos, audio, PDFs and text files in the browser, download files
+  (folders and selections as zip), upload files and folders (also by drag and
+  drop), create folders, rename, move, copy, delete, and leave shares. Right
+  click a file for its menu; select several to move, download or delete them
+  together.
 - **Calendar**: a month view of all calendars, including the ones shared
   with you (an agenda list on phones), with recurring events expanded. Add, edit, move and delete events (title,
   time or all day, location, description, simple repetition) and delete a
@@ -229,6 +233,14 @@ in CalDAV):
 | Order of columns and cards | `X-APPLE-SORT-ORDER`, also used by Nextcloud Tasks and Apple Reminders |
 | Done column | `X-GONEXT-DONE-COLUMN:TRUE` on the column (any column can be chosen in its menu) |
 | Labels, due date, priority, description | `CATEGORIES`, `DUE`, `PRIORITY`, `DESCRIPTION` |
+| Attachments | `ATTACH` with the file's WebDAV URL and `FILENAME`, `FMTTYPE`, `SIZE`, `X-GONEXT-FILEID` |
+
+**Attachments:** attach files to a card in its editor (button, drag and drop
+or pasting an image), or drop files on a card on the board. The first image
+is shown as the card's cover. Attachments are normal files of the board owner
+in `Tasks/<board name>/`, so they also count against the owner's quota; people
+the board is shared with can open them through the board. Deleting an
+attachment or its card deletes the file. Attaching needs a connection.
 
 Moving a card into the done column completes the task (`STATUS:COMPLETED`,
 `COMPLETED`, `PERCENT-COMPLETE:100`), and moving it out reopens it. It also
