@@ -1,19 +1,15 @@
 package server
 
 import (
-	"archive/zip"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -197,7 +193,7 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
 @media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
-</style></head><body>
+</style>{{block "head" .}}{{end}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <nav aria-label="Apps"><a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
 <a href="{{.Prefix}}/index.php/apps/calendar/" {{if eq .Nav "calendar"}}class="on"{{end}}>Calendar</a>
@@ -226,35 +222,6 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <button class="btn" type="submit">Log in</button>
 </form>
 <p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p></div>
-{{template "bottom" .}}{{end}}
-
-{{define "files"}}{{template "top" .}}
-<div class="card">
-<div class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}} / {{end}}<a href="{{$c.Href}}">{{$c.Name}}</a>{{end}}</div>
-{{if .CanCreate}}
-<div class="row" style="margin-bottom:12px">
-<form class="row" method="post" enctype="multipart/form-data" action="{{.Prefix}}/index.php/apps/files/upload?dir={{.Dir}}&amp;csrf={{.CSRF}}">
-<input type="file" name="files" multiple required><button class="btn" type="submit">Upload</button></form>
-<form class="row" method="post" action="{{.Prefix}}/index.php/apps/files/">
-<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{.Dir}}"><input type="hidden" name="action" value="mkdir">
-<input type="text" name="name" placeholder="New folder" required><button class="btn light" type="submit">Create</button></form>
-</div>{{end}}
-<table>
-{{range .Entries}}
-<tr>
-<td>{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon">{{if .IsDir}}📁{{else}}📄{{end}}</div>{{end}}</td>
-<td class="n"><a href="{{.Href}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
-<details><summary>Actions</summary><div class="acts row" style="margin-top:6px">
-<a class="btn small light" href="{{.Download}}">Download</a>
-{{if .ShareHref}}<a class="btn small light" href="{{.ShareHref}}">Share</a>{{end}}
-{{if .CanRename}}<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/files/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$.Dir}}"><input type="hidden" name="action" value="rename"><input type="hidden" name="name" value="{{.Name}}"><input type="text" name="newname" value="{{.Name}}" required><button class="btn small light">Rename</button></form>{{end}}
-{{if .CanDelete}}<form method="post" action="{{$.Prefix}}/index.php/apps/files/" onsubmit="return confirm('Delete {{.Name}}?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$.Dir}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><button class="btn small danger">{{if .Shared}}Leave share{{else}}Delete{{end}}</button></form>{{end}}
-</div></details></td>
-<td class="r hide">{{date .Mtime}}</td>
-<td class="r">{{size .Size}}</td>
-</tr>
-{{else}}<tr><td colspan="4" class="muted">This folder is empty.</td></tr>{{end}}
-</table></div>
 {{template "bottom" .}}{{end}}
 
 {{define "passwords"}}{{template "top" .}}
@@ -330,21 +297,9 @@ type webPage struct {
 	Title, Server, Prefix, Nav, Msg, Err, CSRF, Redirect string
 	User                                                 *User
 	Wide                                                 bool
-	// files
-	Dir, DirQ string
-	Crumbs    []crumb
-	Entries   []webEntry
-	CanCreate bool
 	// passwords
 	Enabled bool
 	Count   int
-}
-
-type webEntry struct {
-	Name, Href, Download, Thumb, Owner, ShareHref string
-	IsDir, Shared, SharedOut                      bool
-	CanRename, CanDelete                          bool
-	Size, Mtime                                   int64
 }
 
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
@@ -414,225 +369,11 @@ func (s *Server) handleWebLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.prefix+"/index.php/login", http.StatusSeeOther)
 }
 
-// handleWebFiles serves /index.php/apps/files/[upload|zip].
-func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub string) {
-	ws := s.requireWebSession(w, r)
-	if ws == nil {
-		return
-	}
-	v := s.userView(ws.user)
-	// Uploads stream the multipart body, so their parameters are in the URL:
-	// r.FormValue would read (and swallow) the whole upload.
-	if sub == "upload" && r.Method == http.MethodPost {
-		dir, _ := cleanRel(r.URL.Query().Get("dir"))
-		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("csrf")), []byte(ws.csrf)) != 1 {
-			http.Error(w, "invalid request", http.StatusForbidden)
-			return
-		}
-		n, err := s.webUpload(r, v, dir)
-		s.redirectFiles(w, r, dir, fmt.Sprintf("%d file(s) uploaded.", n), err)
-		return
-	}
-	dir, _ := cleanRel(r.FormValue("dir"))
-	switch {
-	case sub == "zip":
-		p, _ := cleanRel(r.URL.Query().Get("path"))
-		n, err := v.stat(p)
-		if err != nil || n == nil || n.perms&permRead == 0 {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(n.name()+".zip"))
-		zw := zip.NewWriter(w)
-		s.zipNode(zw, n)
-		zw.Close()
-		return
-	case r.Method == http.MethodPost:
-		if !ws.csrfOK(r) {
-			http.Error(w, "invalid request", http.StatusForbidden)
-			return
-		}
-		msg, err := s.webFileAction(v, dir, r.FormValue("action"), r.FormValue("name"), r.FormValue("newname"))
-		s.redirectFiles(w, r, dir, msg, err)
-		return
-	}
-
-	n, err := v.stat(dir)
-	if err != nil || n == nil || !n.fi.IsDir {
-		http.Redirect(w, r, s.prefix+"/index.php/apps/files/", http.StatusSeeOther)
-		return
-	}
-	children, err := v.list(n)
-	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	sort.SliceStable(children, func(i, j int) bool {
-		if children[i].fi.IsDir != children[j].fi.IsDir {
-			return children[i].fi.IsDir
-		}
-		return strings.ToLower(children[i].name()) < strings.ToLower(children[j].name())
-	})
-	page := s.newWebPage(ws, "Files", "files")
-	page.Dir = "/" + dir
-	page.DirQ = url.QueryEscape("/" + dir)
-	page.CanCreate = n.perms&permCreate != 0
-	page.Msg = r.URL.Query().Get("msg")
-	page.Err = r.URL.Query().Get("err")
-	filesURL := s.prefix + "/index.php/apps/files/?dir="
-	page.Crumbs = []crumb{{Name: "Files", Href: filesURL + "%2F"}}
-	acc := ""
-	for _, seg := range strings.Split(dir, "/") {
-		if seg == "" {
-			continue
-		}
-		acc = joinRel(acc, seg)
-		page.Crumbs = append(page.Crumbs, crumb{Name: seg, Href: filesURL + url.QueryEscape("/"+acc)})
-	}
-	for _, c := range children {
-		e := webEntry{Name: c.name(), IsDir: c.fi.IsDir, Size: c.fi.Size, Mtime: c.fi.Mtime,
-			Shared: c.mountRoot, Owner: c.owner.DisplayName, SharedOut: len(v.outgoingShares(c.fi.ID)) > 0,
-			CanRename: c.mountRoot || c.perms&permUpdate != 0, CanDelete: c.mountRoot || c.perms&permDelete != 0}
-		if c.mount == nil {
-			e.ShareHref = s.prefix + "/index.php/apps/files/share?path=" + url.QueryEscape("/"+c.vpath)
-		}
-		dav := s.prefix + "/remote.php/webdav/" + encodePath(c.vpath)
-		if c.fi.IsDir {
-			e.Size = s.dirSize(c.owner.ID, c.fi.Path)
-			e.Href = filesURL + url.QueryEscape("/"+c.vpath)
-			e.Download = s.prefix + "/index.php/apps/files/zip?path=" + url.QueryEscape("/"+c.vpath)
-		} else {
-			e.Href, e.Download = dav, dav
-		}
-		if s.canPreview(c.fi) {
-			e.Thumb = s.prefix + "/index.php/core/preview?fileId=" + strconv.FormatInt(c.fi.ID, 10) + "&x=72&y=72&a=0"
-		}
-		page.Entries = append(page.Entries, e)
-	}
-	s.renderWeb(w, http.StatusOK, "files", page)
-}
-
-func (s *Server) redirectFiles(w http.ResponseWriter, r *http.Request, dir, msg string, err error) {
-	q := "?dir=" + url.QueryEscape("/"+dir)
-	if err != nil {
-		q += "&err=" + url.QueryEscape(err.Error())
-	} else if msg != "" {
-		q += "&msg=" + url.QueryEscape(msg)
-	}
-	http.Redirect(w, r, s.prefix+"/index.php/apps/files/"+q, http.StatusSeeOther)
-}
-
-func (s *Server) webUpload(r *http.Request, v *view, dir string) (int, error) {
-	parent, err := v.stat(dir)
-	if err != nil || parent == nil || !parent.fi.IsDir || parent.perms&permCreate == 0 {
-		return 0, errors.New("uploading is not allowed here")
-	}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return 0, errors.New("invalid upload")
-	}
-	count := 0
-	for {
-		part, err := mr.NextPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return count, errors.New("upload interrupted")
-		}
-		name := path.Base(strings.ReplaceAll(part.FileName(), "\\", "/"))
-		if part.FileName() == "" || !validName(name) {
-			part.Close()
-			continue
-		}
-		vp := joinRel(dir, name)
-		t, _, code, msg := s.prepareWrite(v, vp, false)
-		if code != 0 {
-			part.Close()
-			return count, fmt.Errorf("%s: %s", name, msg)
-		}
-		if _, _, err := s.storeFile(t.owner, t.rel, part, uploadOpts{expected: -1}); err != nil {
-			return count, fmt.Errorf("%s: upload failed", name)
-		}
-		part.Close()
-		count++
-	}
-	return count, nil
-}
-
-func (s *Server) webFileAction(v *view, dir, action, name, newName string) (string, error) {
-	if action == "mkdir" {
-		if !validName(name) || strings.Contains(name, "/") {
-			return "", errors.New("invalid folder name")
-		}
-		parent, err := v.stat(dir)
-		if err != nil || parent == nil || parent.perms&permCreate == 0 {
-			return "", errors.New("not allowed to create folders here")
-		}
-		if n, _ := v.stat(joinRel(dir, name)); n != nil {
-			return "", errors.New("a file or folder with this name exists")
-		}
-		t := v.resolve(joinRel(dir, name))
-		if _, err := s.makeDir(t.owner, t.rel); err != nil {
-			return "", errors.New("could not create the folder")
-		}
-		return "Folder created.", nil
-	}
-	if !validName(name) || strings.Contains(name, "/") {
-		return "", errors.New("invalid name")
-	}
-	vp := joinRel(dir, name)
-	n, err := v.stat(vp)
-	if err != nil || n == nil {
-		return "", errors.New("file not found")
-	}
-	switch action {
-	case "delete":
-		if n.mountRoot {
-			return "Share left.", s.deleteShare(n.mount.share)
-		}
-		if n.perms&permDelete == 0 {
-			return "", errors.New("not allowed to delete this")
-		}
-		return "Deleted.", s.deletePath(n.owner, n.fi.Path)
-	case "rename":
-		newName = strings.TrimSpace(newName)
-		if !validName(newName) || strings.Contains(newName, "/") {
-			return "", errors.New("invalid name")
-		}
-		if newName == name {
-			return "", nil
-		}
-		dst := joinRel(dir, newName)
-		if x, _ := v.stat(dst); x != nil {
-			return "", errors.New("a file or folder with this name exists")
-		}
-		if n.mountRoot {
-			s.db.Exec(`UPDATE shares SET file_target=? WHERE id=?`, dst, n.mount.share.ID)
-			s.bumpEtags(v.user.ID, dir)
-			return "Renamed.", nil
-		}
-		if n.perms&permUpdate == 0 {
-			return "", errors.New("not allowed to rename this")
-		}
-		dt := v.resolve(dst)
-		if err := s.movePath(n.owner, n.fi.Path, dt.rel); err != nil {
-			return "", errors.New("rename failed")
-		}
-		if n.mount == nil {
-			s.moveMountTargets(v.user.ID, vp, dst)
-		}
-		return "Renamed.", nil
-	}
-	return "", errors.New("unknown action")
-}
-
 //go:embed webassets/*.mjs webassets/*.txt
 var webAssets embed.FS
 
-// handlePasswordsAsset serves the JavaScript of the Passwords page.
-func (s *Server) handlePasswordsAsset(w http.ResponseWriter, r *http.Request, name string) {
+// handleWebAsset serves the JavaScript of the Passwords and Files pages.
+func (s *Server) handleWebAsset(w http.ResponseWriter, r *http.Request, name string) {
 	data, err := webAssets.ReadFile("webassets/" + path.Base(name))
 	if err != nil || strings.Contains(name, "/") {
 		http.NotFound(w, r)

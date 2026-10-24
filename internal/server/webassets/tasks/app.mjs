@@ -118,7 +118,6 @@ function render() {
   const color = b?.color || '#0082c9';
   root.style.setProperty('--c', color);
   root.style.setProperty('--on-c', textColor(color));
-  document.querySelector('meta[name=theme-color]').setAttribute('content', color);
   $('board-title').textContent = b ? b.name + (b.readOnly ? ' (read only)' : '') : 'Tasks';
   document.title = b ? `${b.name} – Tasks` : 'Tasks';
 
@@ -243,12 +242,19 @@ function renderMenu() {
     $('delete-board').textContent = b.owner ? 'Remove from my boards' : 'Delete board';
   }
   $('account').textContent = store.user ? `Logged in as ${store.user.displayName || store.user.user}` : '';
+  renderNav();
   $('install-btn').hidden = !installEvent;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   $('install-ios').hidden = !(ios && !navigator.standalone);
 }
 
+function renderNav() {
+  $('nav-user').textContent = store.user ? store.user.displayName || store.user.user : '';
+  $('logout-csrf').value = store.csrf || '';
+}
+
 function renderSync() {
+  renderNav();
   const n = store.pending();
   const el = $('sync-btn');
   const s = store.status;

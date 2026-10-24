@@ -5,7 +5,9 @@ import (
 	"html"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -79,7 +81,7 @@ func TestWebSharing(t *testing.T) {
 
 	// The files list links to the share page.
 	page := anon.expect("GET", "/index.php/apps/files/?dir=%2F", "", cookie, 200)
-	share := html.UnescapeString(regexp.MustCompile(`href="([^"]*/apps/files/share\?path=[^"]+)">Share`).FindStringSubmatch(page)[1])
+	share := html.UnescapeString(regexp.MustCompile(`href="([^"]*/apps/files/share\?path=[^"]+)"`).FindStringSubmatch(page)[1])
 	mustContain(t, anon.expect("GET", share, "", cookie, 200), "Share “Holiday”", "Not shared yet", `<option value="bob">`)
 
 	post := func(body string, status int) string {
@@ -118,4 +120,83 @@ func TestWebSharing(t *testing.T) {
 	// Unshare from bob.
 	post("action=delete&id="+id, 200)
 	bob.expect("PROPFIND", "/remote.php/dav/files/bob/Holiday", "", map[string]string{"Depth": "0"}, 404)
+}
+
+// The file browser's search, sorting, folder uploads and bulk actions.
+func TestWebFilesFeatures(t *testing.T) {
+	e := newEnv(t)
+	anon := e.as("", "")
+	cookie, csrf := e.webLogin(t, "alice", "secret")
+	e.expect("MKCOL", "/remote.php/dav/files/alice/Docs", "", nil, 201)
+	e.expect("PUT", "/remote.php/dav/files/alice/Docs/report-2025.txt", "aaaa", nil, 201)
+	e.expect("PUT", "/remote.php/dav/files/alice/Docs/big.txt", "bbbbbbbbbbbbbbbbbbbb", nil, 201)
+	e.expect("PUT", "/remote.php/dav/files/alice/report.png", "x", nil, 201)
+	files := "/index.php/apps/files/"
+
+	// Search covers subfolders and links to the containing folder.
+	page := anon.expect("GET", files+"?dir=%2F&q=REPORT", "", cookie, 200)
+	mustContain(t, page, "report-2025.txt", "report.png", "in /Docs", "Clear search")
+	if strings.Contains(page, ">big.txt<") {
+		t.Fatal("search shows a non-matching file")
+	}
+	// Type filter.
+	page = anon.expect("GET", files+"?dir=%2F&q=report&type=image", "", cookie, 200)
+	if strings.Contains(page, "report-2025.txt") || !strings.Contains(page, "report.png") {
+		t.Fatal("type filter")
+	}
+
+	// Sorting by size, largest first, is remembered in a cookie.
+	resp, page := anon.do("GET", files+"?dir=%2FDocs&sort=size&order=desc", "", cookie)
+	if strings.Index(page, ">big.txt<") > strings.Index(page, ">report-2025.txt<") {
+		t.Fatal("size sort")
+	}
+	var sortCookie string
+	for _, c := range resp.Cookies() {
+		if c.Name == filesSortCookie {
+			sortCookie = c.Name + "=" + c.Value
+		}
+	}
+	if sortCookie != filesSortCookie+"=size:desc" {
+		t.Fatalf("sort cookie: %q", sortCookie)
+	}
+	page = anon.expect("GET", files+"?dir=%2FDocs", "", map[string]string{"Cookie": cookie["Cookie"] + "; " + sortCookie}, 200)
+	if strings.Index(page, ">big.txt<") > strings.Index(page, ">report-2025.txt<") {
+		t.Fatal("remembered size sort")
+	}
+
+	// Folder upload (JavaScript): missing folders are created.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("files", "deep.txt")
+	fw.Write([]byte("deep"))
+	mw.Close()
+	b := anon.expect("POST", files+"upload?dir=%2FDocs&csrf="+csrf+"&ajax=1&sub=New%2FInner", buf.String(),
+		map[string]string{"Content-Type": mw.FormDataContentType(), "Cookie": cookie["Cookie"]}, 200)
+	mustContain(t, b, `"uploaded":1`)
+	if got := e.expect("GET", "/remote.php/dav/files/alice/Docs/New/Inner/deep.txt", "", nil, 200); got != "deep" {
+		t.Fatalf("folder upload: %q", got)
+	}
+
+	// Download a selection as ZIP.
+	resp, _ = anon.do("GET", files+"zip?path=%2FDocs%2Fbig.txt&path=%2FDocs%2FNew", "", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Disposition"), "Docs.zip") {
+		t.Fatalf("zip selection: %d %q", resp.StatusCode, resp.Header.Get("Content-Disposition"))
+	}
+
+	// Delete a selection; the redirect goes back to the page it came from.
+	form := map[string]string{"Content-Type": formHdr, "Cookie": cookie["Cookie"]}
+	back := url.QueryEscape(files + "?dir=%2F&q=report")
+	resp, _ = anon.do("POST", files, "csrf="+csrf+"&action=delete&path=%2FDocs%2Fbig.txt&path=%2Freport.png&back="+back, form)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "q=report") || !strings.Contains(loc, "msg=Deleted+2+items") {
+		t.Fatalf("bulk delete: %d %s", resp.StatusCode, loc)
+	}
+	e.expect("GET", "/remote.php/dav/files/alice/Docs/big.txt", "", nil, 404)
+	e.expect("GET", "/remote.php/dav/files/alice/report.png", "", nil, 404)
+	// Only redirects within the file browser.
+	resp, _ = anon.do("POST", files, "csrf="+csrf+"&dir=/&action=mkdir&name=X&back=https%3A%2F%2Fevil.example%2F", form)
+	if loc := resp.Header.Get("Location"); strings.Contains(loc, "evil") {
+		t.Fatalf("open redirect: %s", loc)
+	}
+
+	anon.expect("GET", "/index.php/apps/files/js/files.mjs", "", nil, 200)
 }

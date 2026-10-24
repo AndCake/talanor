@@ -276,7 +276,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, pwAPIPrefix):
 		s.handlePasswordsAPI(w, r, p[len(pwAPIPrefix):])
 	case strings.HasPrefix(p, "/apps/passwords/js/"):
-		s.handlePasswordsAsset(w, r, p[len("/apps/passwords/js/"):])
+		s.handleWebAsset(w, r, p[len("/apps/passwords/js/"):])
+	case strings.HasPrefix(p, "/apps/files/js/"):
+		s.handleWebAsset(w, r, p[len("/apps/files/js/"):])
 	case p == "/apps/passwords/setup":
 		s.handlePasswordsSetup(w, r)
 	case p == "/apps/passwords" || p == "/apps/passwords/":
