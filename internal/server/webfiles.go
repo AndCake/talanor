@@ -22,11 +22,11 @@ import (
 type filesPage struct {
 	webPage
 	Dir, Q, Type, Self, ClearHref, UploadURL, Summary string
-	Crumbs                                 []crumb
-	Entries                                []webEntry
-	Cols                                   []filesCol
-	Types                                  []filesChip
-	CanCreate, Searching, Truncated        bool
+	Crumbs                                            []crumb
+	Entries                                           []webEntry
+	Cols                                              []filesCol
+	Types                                             []filesChip
+	CanCreate, Searching, Truncated                   bool
 }
 
 type filesCol struct {
