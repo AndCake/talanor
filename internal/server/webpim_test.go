@@ -334,10 +334,37 @@ func TestWebContacts(t *testing.T) {
 	vcf := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:mom\r\nFN:Mom\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID\r\nEND:VCARD\r\n"
 	mustContain(t, c.upload(base+"import", map[string]string{"col": "family"}, "f.vcf", vcf), "Imported: 2 new, 0 updated")
 	mustContain(t, c.upload(base+"import", map[string]string{"col": "family"}, "f.vcf", vcf), "Imported: 1 new, 1 updated")
+
+	// The page script uploads with fetch and gets JSON back.
+	fetchImport := func(content string) (int, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		mw.WriteField("csrf", c.csrf)
+		mw.WriteField("col", "family")
+		fw, _ := mw.CreateFormFile("file", "f.vcf")
+		fw.Write([]byte(content))
+		mw.Close()
+		resp, body := c.anon.do("POST", base+"import", buf.String(), map[string]string{"Content-Type": mw.FormDataContentType(),
+			"Cookie": c.cookie["Cookie"], "X-Requested-With": "fetch"})
+		return resp.StatusCode, body
+	}
+	code, body := fetchImport("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:mom\r\nFN:Mom\r\nEND:VCARD\r\n")
+	if code != 200 || !strings.Contains(body, `"location"`) || !strings.Contains(body, "0+new%2C+1+updated") || strings.Contains(body, `"error"`) {
+		t.Fatalf("fetch import: %d %s", code, body)
+	}
+	if code, body = fetchImport("not a vcard"); code != 400 || !strings.Contains(body, "no contacts found") {
+		t.Fatalf("fetch import of a bad file: %d %s", code, body)
+	}
+	// An empty body (as when something on the way drops it) is reported as incomplete.
+	resp, body = c.anon.do("POST", base+"import", "", map[string]string{"Content-Type": "multipart/form-data; boundary=x",
+		"Cookie": c.cookie["Cookie"], "X-Requested-With": "fetch"})
+	if resp.StatusCode != 400 || !strings.Contains(body, "interrupted or incomplete") {
+		t.Fatalf("fetch import without body: %d %s", resp.StatusCode, body)
+	}
 	page = c.get(base+"?book=family", 200)
 	mustContain(t, page, "Mom", "No UID", `class="chip on"`)
 	mustNotContain(t, page, "ACME")
-	resp, body := e.as("", "").do("GET", base+"export?col=family", "", c.cookie)
+	resp, body = e.as("", "").do("GET", base+"export?col=family", "", c.cookie)
 	if resp.StatusCode != 200 || strings.Count(body, "BEGIN:VCARD") != 3 {
 		t.Fatalf("export: %d\n%s", resp.StatusCode, body)
 	}

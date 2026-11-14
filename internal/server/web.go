@@ -208,7 +208,43 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 {{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}
 {{if .Err}}<div class="err">{{.Err}}</div>{{end}}
 {{end}}
-{{define "bottom"}}</main></body></html>{{end}}`
+{{define "bottom"}}</main>
+<script>
+// Import forms (.vcf / .ics): read the file in the browser first, so a file the
+// browser cannot read is reported here, then upload it with fetch.
+document.querySelectorAll('form[data-import]').forEach(function (f) {
+  f.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var input = f.querySelector('input[type=file]'), btn = f.querySelector('button'), file = input.files[0];
+    var box = f.nextElementSibling && f.nextElementSibling.classList.contains('import-err') ? f.nextElementSibling : null;
+    function fail(text) {
+      if (!box) { box = document.createElement('div'); box.className = 'err import-err'; box.style.margin = '8px 0 0'; f.after(box); }
+      box.textContent = text;
+    }
+    if (box) box.remove(), box = null;
+    if (!file) return fail('Please choose a file.');
+    var data;
+    try { data = await file.arrayBuffer(); } catch (err) { return fail('The browser could not read the file (' + err.message + '). Try saving it to the device first.'); }
+    if (!data.byteLength) return fail('The selected file is empty, or the browser could not read it.');
+    var form = new FormData(f);
+    form.set('file', new Blob([data], {type: file.type || 'application/octet-stream'}), file.name);
+    var label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Importing…';
+    try {
+      var res = await fetch(f.action, {method: 'POST', body: form, credentials: 'same-origin',
+        headers: {'X-Requested-With': 'fetch', 'X-Import-Size': String(data.byteLength)}});
+      var out = await res.json().catch(function () { return null; });
+      if (out && out.location && !out.error) { location.href = out.location; return; }
+      fail(out && out.error ? out.error : 'The import failed (HTTP ' + res.status + ').');
+    } catch (err) {
+      fail('The upload failed: ' + err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  });
+});
+</script>
+</body></html>{{end}}`
 
 var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout + `
 {{define "login"}}{{template "top" .}}

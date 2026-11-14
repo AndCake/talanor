@@ -286,7 +286,8 @@ func (s *Server) readImportFile(w http.ResponseWriter, r *http.Request, ws *webS
 	const maxImport = 64 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, maxImport)
 	if err := r.ParseMultipartForm(maxImport); err != nil {
-		log.Printf("import upload by %s failed (Content-Length %d): %v", ws.user.Username, r.ContentLength, err)
+		log.Printf("import upload by %s failed (Content-Length %d, browser sent %q bytes): %v",
+			ws.user.Username, r.ContentLength, r.Header.Get("X-Import-Size"), err)
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			return "", fmt.Errorf("the file is too large (max. %d MB)", maxImport>>20)
@@ -322,8 +323,8 @@ func (s *Server) exportCollection(w http.ResponseWriter, r *http.Request, c *col
 	s.pimExport(w, r, c)
 }
 
-// redirectWith redirects to target, adding a message or error.
-func redirectWith(w http.ResponseWriter, r *http.Request, target, msg string, err error) {
+// withMessage adds a message or error to target, for the page to show.
+func withMessage(target, msg string, err error) string {
 	sep := "?"
 	if strings.Contains(target, "?") {
 		sep = "&"
@@ -333,5 +334,26 @@ func redirectWith(w http.ResponseWriter, r *http.Request, target, msg string, er
 	} else if msg != "" {
 		target += sep + "msg=" + url.QueryEscape(msg)
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	return target
+}
+
+// redirectWith redirects to target, adding a message or error.
+func redirectWith(w http.ResponseWriter, r *http.Request, target, msg string, err error) {
+	http.Redirect(w, r, withMessage(target, msg, err), http.StatusSeeOther)
+}
+
+// importReply answers an import: a redirect for the plain form, JSON for the
+// fetch upload of the page script ({"location"} on success, plus "error").
+func importReply(w http.ResponseWriter, r *http.Request, target, msg string, err error) {
+	if r.Header.Get("X-Requested-With") != "fetch" {
+		redirectWith(w, r, target, msg, err)
+		return
+	}
+	res := map[string]string{"location": withMessage(target, msg, err)}
+	status := http.StatusOK
+	if err != nil {
+		res["error"] = err.Error()
+		status = http.StatusBadRequest
+	}
+	writeJSON(w, status, res)
 }

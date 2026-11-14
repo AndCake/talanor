@@ -62,7 +62,7 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="update">
 <input type="text" name="name" value="{{.Name}}" required aria-label="Name"><input type="color" name="color" value="{{.Color}}" aria-label="Color"><button class="btn small light">Save</button></form>
 {{if .Owner}}<p class="muted">Name and color are only changed for you.</p>{{end}}
-{{if not .ReadOnly}}<form class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/calendar/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
+{{if not .ReadOnly}}<form data-import class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/calendar/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
 <input type="file" name="file" accept=".ics,text/calendar" required><button class="btn small light">Import .ics</button></form>{{end}}
 <div class="row" style="margin-top:8px"><a class="btn small light" href="{{.ExportHref}}">Export .ics</a>
 {{if .Owner}}<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Remove {{.Name}} from your calendars? {{.Owner}} keeps it; you can be invited again.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Remove from my calendars</button></form>
@@ -1017,28 +1017,28 @@ func (s *Server) handlePIMFile(w http.ResponseWriter, r *http.Request, kind pimK
 		back = base + "?book=" + url.QueryEscape(b)
 	}
 	if err != nil {
-		redirectWith(w, r, back, "", err)
+		importReply(w, r, back, "", err)
 		return
 	}
 	c, _ := s.getCollection(ws.user, kind, r.FormValue("col"))
 	if c == nil {
-		redirectWith(w, r, back, "", errors.New("not found"))
+		importReply(w, r, back, "", errors.New("not found"))
 		return
 	}
 	if c.ReadOnly {
-		redirectWith(w, r, back, "", errors.New("this calendar is shared with you read-only"))
+		importReply(w, r, back, "", errors.New("this calendar is shared with you read-only"))
 		return
 	}
 	added, updated, skipped, err := s.importObjects(c, data)
 	if err != nil {
-		redirectWith(w, r, back, "", err)
+		importReply(w, r, back, "", err)
 		return
 	}
 	msg := "Imported: " + strconv.Itoa(added) + " new, " + strconv.Itoa(updated) + " updated"
 	if skipped > 0 {
 		msg += ", " + strconv.Itoa(skipped) + " skipped (invalid)"
 	}
-	redirectWith(w, r, back, msg+".", nil)
+	importReply(w, r, back, msg+".", nil)
 }
 
 // calShareAction handles the sharing forms of the calendar page.

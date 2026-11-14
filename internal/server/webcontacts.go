@@ -47,7 +47,7 @@ var ctTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <details><summary>Manage</summary><div style="margin-top:8px">
 <form class="row" method="post" action="{{$.Prefix}}/index.php/apps/contacts/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="update"><input type="hidden" name="col" value="{{.URI}}">
 <input type="text" name="name" value="{{.Name}}" required style="flex:1"><button class="btn small light">Rename</button></form>
-<form class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/contacts/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}">
+<form data-import class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/contacts/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}">
 <input type="file" name="file" accept=".vcf,text/vcard,text/x-vcard" required style="max-width:100%"><button class="btn small light">Import .vcf</button></form>
 <div class="row" style="margin-top:8px"><a class="btn small light" href="{{.ExportHref}}">Export .vcf</a>
 <form method="post" action="{{$.Prefix}}/index.php/apps/contacts/" onsubmit="return confirm('Delete the address book {{.Name}} with all its {{.Count}} contacts? Synced devices will remove it too.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.URI}}"><button class="btn small danger">Delete</button></form></div>
