@@ -35,7 +35,7 @@ var ctTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <input type="search" name="q" value="{{.Q}}" placeholder="Search contacts" style="flex:1" aria-label="Search contacts"></form>
 {{if gt (len .Books) 1}}<div class="chips" style="margin-top:10px"><a class="chip{{if not .Book}} on{{end}}" href="{{.Prefix}}/index.php/apps/contacts/{{if .Q}}?q={{.Q}}{{end}}">All</a>
 {{range .Books}}<a class="chip{{if eq .URI $.Book}} on{{end}}" href="{{.Href}}">{{.Name}}</a>{{end}}</div>{{end}}
-<div class="row" style="margin:10px 0 6px"><a class="btn small" href="{{.NewHref}}">New contact</a><span class="muted">{{.Count}} contact{{if ne .Count 1}}s{{end}}{{if .Q}} found{{end}}</span></div>
+<div class="row" style="margin:10px 0 6px"><a class="btn small" href="{{.NewHref}}">New contact</a><a class="btn small light" href="{{.DupesHref}}">Find duplicates</a><span class="muted">{{.Count}} contact{{if ne .Count 1}}s{{end}}{{if .Q}} found{{end}}</span></div>
 <div class="ct-list">
 {{range .List}}{{if .Letter}}<div class="ct-letter">{{.Letter}}</div>{{end}}<a href="{{.Href}}"{{if .On}} class="on" aria-current="true"{{end}}>{{template "avatar" .}}<div class="who"><div>{{.Name}}</div>{{if .Sub}}<div class="sub">{{.Sub}}</div>{{end}}</div></a>
 {{else}}<p class="muted">{{if .Q}}No contacts match “{{.Q}}”.{{else}}No contacts yet.{{end}}</p>{{end}}
@@ -488,6 +488,7 @@ type bookRow struct {
 type contactsPage struct {
 	webPage
 	Book, Q, NewHref string
+	DupesHref        string
 	Count            int
 	Books            []bookRow
 	List             []*contactView
@@ -566,8 +567,10 @@ func (s *Server) handleWebContacts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	page.NewHref = s.prefix + ctURL + "edit"
+	page.DupesHref = s.prefix + ctURL + "duplicates"
 	if page.Book != "" {
 		page.NewHref += "?col=" + url.QueryEscape(page.Book)
+		page.DupesHref += "?book=" + url.QueryEscape(page.Book)
 	}
 	selCol, selURI := q.Get("col"), q.Get("uri")
 	for _, b := range shown {

@@ -299,6 +299,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleWebContacts(w, r)
 	case p == "/apps/contacts/edit":
 		s.handleWebContactEdit(w, r)
+	case p == "/apps/contacts/duplicates":
+		s.handleWebContactDupes(w, r)
 	case p == "/apps/contacts/import" || p == "/apps/contacts/export" || p == "/apps/contacts/photo":
 		s.handleContactFile(w, r, p[len("/apps/contacts/"):])
 	case p == "/apps/files" || p == "/apps/files/":
