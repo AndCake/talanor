@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io"
 	"net/http"
 	"strconv"
@@ -284,6 +285,10 @@ func (s *Server) handleBitwarden(w http.ResponseWriter, r *http.Request, p strin
 		return
 	}
 	switch {
+	case (p == "" || p == "/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		// The apps send users here for features of the web vault (e.g.
+		// importing), which this server doesn't provide.
+		s.bwLandingPage(w, r)
 	case p == "/alive" || p == "/api/alive" || p == "/api/now":
 		writeJSON(w, 200, time.Now().UTC().Format(time.RFC3339Nano))
 	case p == "/api/config" || p == "/config":
@@ -862,4 +867,39 @@ func (s *Server) bwPageData(r *http.Request, u *User) *bwPage {
 		p.Open, p.Until = true, exp.Format("15:04")
 	}
 	return p
+}
+
+var bwLandingTmpl = template.Must(template.New("bw").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitwarden – {{.Name}}</title>
+<style>
+:root{--bg:#f5f6f8;--fg:#1f2328;--muted:#656d76;--card:#fff;--c:#0082c9}
+@media (prefers-color-scheme: dark){:root{--bg:#16181c;--fg:#e8e8e8;--muted:#9da3ab;--card:#202329}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+main{max-width:620px;margin:32px auto;padding:0 16px}
+.card{background:var(--card);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h1{font-size:21px;margin:0 0 10px}h2{font-size:16px;margin:18px 0 6px}
+a{color:var(--c)}code{word-break:break-all}.muted{color:var(--muted);font-size:14px}
+</style></head><body><main><div class="card">
+<h1>Bitwarden on {{.Name}}</h1>
+<p>This server works with the Bitwarden apps, but it doesn't include the Bitwarden <b>web vault</b>. Links from the apps to the web vault (such as <b>Import</b> in the mobile apps) end up here.</p>
+<h2>Importing passwords</h2>
+<ul>
+<li><b>Browser extension:</b> Settings → Vault → Import items.</li>
+<li><b>Desktop app:</b> File → Import data.</li>
+<li><b>CLI:</b> <code>bw import &lt;format&gt; &lt;file&gt;</code>, for example <code>bw import bitwardencsv passwords.csv</code>.</li>
+</ul>
+<p>Imported items appear on your phone after the next sync.</p>
+<h2>Server URL for the apps</h2>
+<p><code>{{.URL}}</code></p>
+<p class="muted">Account setup and logged-in devices: <a href="{{.Passwords}}">Passwords page</a>.</p>
+</div></main></body></html>`))
+
+func (s *Server) bwLandingPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	bwLandingTmpl.Execute(w, map[string]string{
+		"Name": s.cfg.Name, "URL": s.bwPublicURL(r), "Passwords": s.prefix + "/index.php/apps/passwords/",
+	})
 }

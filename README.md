@@ -355,8 +355,10 @@ master password. Changing the master password in an app logs out the other
 devices. The Passwords page lists the logged-in devices and can log them out
 or delete the vault.
 
-To move entries from the Nextcloud Passwords vault, export them from the
-Passwords app (CSV) and use **Import data** in a Bitwarden app.
+Importing works in the browser extension (Settings → Vault → Import items),
+the desktop app (File → Import data) and the CLI (`bw import`). The mobile
+apps import through the web vault, which this server doesn't provide:
+their **Import** link opens a page at the server URL that explains this.
 
 Supported: login, prelogin, registration, refresh tokens, sync, all item
 types, folders, favorites, trash/restore, bulk move/delete, import, purge,

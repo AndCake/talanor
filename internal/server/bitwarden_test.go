@@ -174,6 +174,11 @@ func TestBitwarden(t *testing.T) {
 	e := newEnv(t)
 	c := &bwTestClient{t: t, base: e.ts.URL + "/bitwarden", email: "alice@example.com", pw: "correct horse battery", iter: 100000, deviceID: newUUID()}
 
+	// The apps open the web vault URL for import; it explains the alternatives.
+	if code, out := c.req("GET", "/", nil, nil); code != 200 || !strings.Contains(string(out), "Import items") {
+		t.Fatalf("landing page: %d %s", code, out)
+	}
+
 	cfg := c.must("GET", "/api/config", nil, 200)
 	if cfg.str("version") == "" || !strings.HasSuffix(cfg.obj("environment").str("api"), "/bitwarden/api") {
 		t.Fatalf("config: %v", cfg)
