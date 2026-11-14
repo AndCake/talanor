@@ -50,8 +50,8 @@ func TestWebContactDupes(t *testing.T) {
 
 	mustContain(t, c.get(base, 200), "Find duplicates")
 	page := c.get(base+"duplicates", 200)
-	mustContain(t, page, "1 group of contacts", "same name, same email", "Ann Arbor", "Arbor Ann", "Annie", "Merge 3 contacts")
-	mustNotContain(t, page, "Bob")
+	mustContain(t, page, "1 group needs a decision", "different names", "same name, same email", "Ann Arbor", "Arbor Ann", "Annie", "Merge 3 contacts")
+	mustNotContain(t, page, "Bob", "clear-cut group")
 
 	// Leave Annie out: only a and b are merged, into b.
 	loc := c.post(base+"duplicates", url.Values{"col": {"contacts"}, "keep": {"b.vcf"}, "uri": {"a.vcf", "b.vcf"}}, 303)
@@ -69,4 +69,68 @@ func TestWebContactDupes(t *testing.T) {
 		loc, _ := url.QueryUnescape(c.post(base+"duplicates", url.Values{"col": {"contacts"}, "keep": {keep}, "uri": uris}, 303))
 		mustContain(t, loc, want)
 	}
+}
+
+func TestAutoMerge(t *testing.T) {
+	cv := func(name, bday, org string, emails, phones []string) *contactView {
+		v := &contactView{Name: name, Bday: bday, Org: org}
+		for _, e := range emails {
+			v.Emails = append(v.Emails, ctValue{Value: e})
+		}
+		for _, p := range phones {
+			v.Phones = append(v.Phones, ctValue{Value: p})
+		}
+		return v
+	}
+	for _, tc := range []struct {
+		name, want, keep string
+		g                []*contactView
+	}{
+		{"same name and number", "", "Ann Arbor", []*contactView{cv("Ann Arbor", "", "", nil, []string{"+49 171 1234567"}), cv("Arbor, Ann", "", "", []string{"a@x"}, []string{"0171 1234567"})}},
+		{"short name, full one kept", "", "Ann Arbor", []*contactView{cv("Ann", "", "", nil, []string{"0171 1234567"}), cv("Ann Arbor", "", "", nil, []string{"0171 1234567"})}},
+		{"same name, one without details", "", "Ann Arbor", []*contactView{cv("Ann Arbor", "", "", []string{"a@x"}, nil), cv("Ann Arbor", "", "", nil, nil)}},
+		{"different names", "different names", "", []*contactView{cv("Mom", "", "", nil, []string{"0171 1234567"}), cv("Ann Arbor", "", "", nil, []string{"0171 1234567"})}},
+		{"different birthdays", "different birthdays", "", []*contactView{cv("Ann", "1980-01-01", "", []string{"a@x"}, nil), cv("Ann", "1981-01-01", "", []string{"a@x"}, nil)}},
+		{"different companies", "different companies", "", []*contactView{cv("Ann", "", "ACME", []string{"a@x"}, nil), cv("Ann", "", "Initech", []string{"a@x"}, nil)}},
+		{"namesakes", "same name, but no email address or phone number in common", "", []*contactView{cv("John Smith", "", "", nil, []string{"0171 1111111"}), cv("John Smith", "", "", nil, []string{"0171 2222222"})}},
+	} {
+		if got := autoMerge(tc.g); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		} else if tc.keep != "" && tc.g[0].Name != tc.keep {
+			t.Errorf("%s: keeps %q, want %q", tc.name, tc.g[0].Name, tc.keep)
+		}
+	}
+}
+
+func TestWebContactDupesAuto(t *testing.T) {
+	e := newEnv(t)
+	c := newWebClient(t, e)
+	ab := "/remote.php/dav/addressbooks/users/alice/contacts/"
+	base := "/index.php/apps/contacts/"
+	put := func(uri, body string) {
+		e.expect("PUT", ab+uri, "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:"+uri+"\r\n"+body+"END:VCARD\r\n", nil, 201)
+	}
+	put("a1.vcf", "FN:Ann Arbor\r\nEMAIL:ann@example.com\r\n")
+	put("a2.vcf", "FN:Ann\r\nEMAIL:ann@example.com\r\nTEL:0171 1234567\r\n")
+	put("b1.vcf", "FN:Bob Brown\r\nTEL:0171 7654321\r\n")
+	put("b2.vcf", "FN:Bob Brown\r\nTEL:+49 171 7654321\r\nBDAY:1970-01-01\r\n")
+	put("c1.vcf", "FN:Mom\r\nTEL:030 5550100\r\n")
+	put("c2.vcf", "FN:Carla Cruz\r\nTEL:030 5550100\r\n")
+
+	page := c.get(base+"duplicates", 200)
+	mustContain(t, page, "2 clear-cut groups", "Review 4 contacts", "1 group needs a decision", "different names", "Merge 2 groups automatically")
+
+	// Uncheck Bob: only Ann is merged, into the full name.
+	loc := c.post(base+"duplicates", url.Values{"auto": {"1"}, "g": {"contacts/a1.vcf"}}, 303)
+	mustMsg(t, loc, "Merged 2 contacts into 1")
+	e.expect("GET", ab+"a2.vcf", "", nil, 404)
+	mustContain(t, e.expect("GET", ab+"a1.vcf", "", nil, 200), "FN:Ann Arbor", "TEL:0171 1234567")
+	e.expect("GET", ab+"b2.vcf", "", nil, 200)
+	e.expect("GET", ab+"c2.vcf", "", nil, 200)
+
+	// An unclear group can't be smuggled into the automatic merge.
+	loc = c.post(base+"duplicates", url.Values{"auto": {"1"}, "g": {"contacts/c1.vcf", "contacts/c2.vcf"}}, 303)
+	loc, _ = url.QueryUnescape(loc)
+	mustContain(t, loc, "nothing to merge")
+	e.expect("GET", ab+"c2.vcf", "", nil, 200)
 }

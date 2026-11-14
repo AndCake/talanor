@@ -22,13 +22,26 @@ func init() {
 <div class="card">
 <div class="crumbs"><a href="{{.Back}}">← Contacts</a></div>
 <h1>Duplicate contacts</h1>
-{{if .Groups}}<p class="muted">{{len .Groups}} group{{if ne (len .Groups) 1}}s{{end}} of contacts in the same address book share a name, an email address or a phone number.
-Choose the contact to keep: everything the others have that it lacks is added to it, then the others are deleted. Uncheck a contact to leave it out.</p>
+{{if or .Auto .Groups}}<p class="muted">Contacts in the same address book that share a name, an email address or a phone number.
+Merging keeps one contact, adds everything the others have that it lacks, then deletes the others.</p>
 {{else}}<p class="muted">No duplicates found{{if .BookName}} in {{.BookName}}{{end}}.</p>{{end}}
 </div>
+{{if .Auto}}<form class="card" method="post" action="{{$.Prefix}}/index.php/apps/contacts/duplicates">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="book" value="{{$.Book}}"><input type="hidden" name="auto" value="1">
+<h2 style="margin-top:0">{{len .Auto}} clear-cut group{{if ne (len .Auto) 1}}s{{end}}</h2>
+<p class="muted">The same person: same name (or one is a shorter form of the other), connected by an email address or phone number, and no differing birthday, company or gender.
+They can be merged in one go; the most complete contact is kept. Uncheck any you want to leave alone.</p>
+<details style="margin:8px 0"><summary>Review {{.AutoContacts}} contacts in {{len .Auto}} group{{if ne (len .Auto) 1}}s{{end}}</summary>
+<div class="dup-auto">{{range .Auto}}<label class="row" style="margin:0;align-items:flex-start"><input type="checkbox" name="g" value="{{.Key}}" checked>
+<span><b>{{(index .Contacts 0).Name}}</b> <span class="muted">← {{range $i, $c := .Contacts}}{{if $i}}{{if gt $i 1}}, {{end}}{{$c.Name}}{{end}}{{end}} · {{.Reason}}{{if not $.Book}} · {{.BookName}}{{end}}</span></span></label>
+{{end}}</div></details>
+<div class="row"><button class="btn small">Merge {{len .Auto}} group{{if ne (len .Auto) 1}}s{{end}} automatically</button></div>
+</form>{{end}}
+{{if .Groups}}<div class="card"><h2 style="margin:0">{{len .Groups}} group{{if ne (len .Groups) 1}}s{{end}} need{{if eq (len .Groups) 1}}s{{end}} a decision</h2>
+<p class="muted" style="margin-bottom:0">Choose the contact to keep. Uncheck a contact to leave it out.</p></div>{{end}}
 {{range .Groups}}<form class="card" method="post" action="{{$.Prefix}}/index.php/apps/contacts/duplicates">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.BookURI}}"><input type="hidden" name="book" value="{{$.Book}}">
-<div class="muted" style="margin-bottom:10px">{{.BookName}} · {{.Reason}}</div>
+<div class="muted" style="margin-bottom:10px">{{.BookName}} · {{.Reason}}{{if .Conflict}} · <b>{{.Conflict}}</b>{{end}}</div>
 <div class="dup-grid">
 {{range $i, $c := .Contacts}}<div class="dup-item">
 <div class="ct-head" style="margin-bottom:8px">{{template "avatar" $c}}<div><b>{{$c.Name}}</b>{{if or $c.Title $c.Org}}<div class="muted">{{$c.Title}}{{if and $c.Title $c.Org}} · {{end}}{{$c.Org}}</div>{{end}}</div></div>
@@ -48,20 +61,29 @@ Choose the contact to keep: everything the others have that it lacks is added to
 </form>{{end}}
 <style>.dup-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .dup-item{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
-.dup-item .kv{grid-template-columns:84px minmax(0,1fr);font-size:14px}</style>
+.dup-item .kv{grid-template-columns:84px minmax(0,1fr);font-size:14px}
+.dup-auto{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:50vh;overflow:auto}</style>
 {{template "bottom" .}}{{end}}
 `))
 }
 
 type dupGroup struct {
 	BookURI, BookName, Reason string
+	Conflict                  string // why the group can't be merged automatically
 	Contacts                  []*contactView
+	book                      *collection
 }
+
+// Key identifies a clear-cut group in the auto-merge form: its address book
+// and the contact that is kept.
+func (g dupGroup) Key() string { return g.BookURI + "/" + g.Contacts[0].URI }
 
 type dupesPage struct {
 	webPage
 	Book, BookName, Back string
-	Groups               []dupGroup
+	Auto                 []dupGroup // clear-cut, can be merged in one go
+	AutoContacts         int
+	Groups               []dupGroup // need a decision
 }
 
 // phoneKey normalizes a phone number so "+49 171 1234567", "0049171…" and
@@ -369,55 +391,133 @@ func (s *Server) mergeContacts(c *collection, keep string, uris []string) (int, 
 	return len(gone), nil
 }
 
-// handleWebContactDupes serves /index.php/apps/contacts/duplicates.
-func (s *Server) handleWebContactDupes(w http.ResponseWriter, r *http.Request) {
-	ws := s.requireWebSession(w, r)
-	if ws == nil {
-		return
+// wordSubset reports whether every word of a is also in b (both nameKeys).
+func wordSubset(a, b string) bool {
+	bw := strings.Fields(b)
+	for _, w := range strings.Fields(a) {
+		if !slices.Contains(bw, w) {
+			return false
+		}
 	}
-	u := ws.user
-	if r.Method == http.MethodPost {
-		if !ws.csrfOK(r) {
-			http.Error(w, "invalid request", http.StatusForbidden)
-			return
+	return true
+}
+
+// autoMerge decides whether a group of duplicates is clear-cut enough to be
+// merged without asking. It reorders the group so the contact to keep comes
+// first and returns "", or returns why someone should look at it:
+//   - the names differ (other than one being a shorter form of another),
+//   - the birthday, company or gender differ, or
+//   - contacts with an email address or phone number aren't all connected by
+//     a shared one (two "John Smith"s with different numbers).
+func autoMerge(g []*contactView) string {
+	full := -1
+	for i, v := range g {
+		k := nameKey(v.Name)
+		if k == "" || v.Name == "(no name)" {
+			continue
 		}
-		back := s.prefix + ctURL + "duplicates"
-		if b := r.FormValue("book"); b != "" {
-			back += "?book=" + url.QueryEscape(b)
+		if full < 0 || len(strings.Fields(k)) > len(strings.Fields(nameKey(g[full].Name))) {
+			full = i
 		}
-		c, _ := s.getCollection(u, kindCard, r.FormValue("col"))
-		if c == nil {
-			redirectWith(w, r, back, "", errors.New("the address book no longer exists"))
-			return
-		}
-		n, err := s.mergeContacts(c, r.FormValue("keep"), r.Form["uri"])
-		msg := ""
-		if err == nil {
-			msg = "Merged " + strconv.Itoa(n+1) + " contacts into one."
-		}
-		redirectWith(w, r, back, msg, err)
-		return
 	}
-	q := r.URL.Query()
-	page := dupesPage{webPage: s.newWebPage(ws, "Duplicate contacts", "contacts"), Book: q.Get("book")}
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
-	page.Msg, page.Err = q.Get("msg"), q.Get("err")
-	page.Back = s.contactsListURL(page.Book, "", "", "")
+	if full >= 0 {
+		fk := nameKey(g[full].Name)
+		for _, v := range g {
+			if k := nameKey(v.Name); k != "" && v.Name != "(no name)" && !wordSubset(k, fk) {
+				return "different names"
+			}
+		}
+	}
+	for _, f := range []struct {
+		what string
+		val  func(*contactView) string
+	}{
+		{"different birthdays", func(v *contactView) string { return v.Bday }},
+		{"different companies", func(v *contactView) string { return nameKey(v.Org) }},
+	} {
+		seen := ""
+		for _, v := range g {
+			if x := f.val(v); x != "" {
+				if seen != "" && x != seen {
+					return f.what
+				}
+				seen = x
+			}
+		}
+	}
+	// Contacts with any email or phone must be connected through them.
+	parent := make([]int, len(g))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		if parent[i] != i {
+			parent[i] = find(parent[i])
+		}
+		return parent[i]
+	}
+	owner := map[string]int{}
+	var reachable []int
+	for i, v := range g {
+		var keys []string
+		for _, e := range v.Emails {
+			if e.Value != "" {
+				keys = append(keys, "e:"+strings.ToLower(e.Value))
+			}
+		}
+		for _, p := range v.Phones {
+			if k := phoneKey(p.Value); k != "" {
+				keys = append(keys, "t:"+k)
+			}
+		}
+		if len(keys) > 0 {
+			reachable = append(reachable, i)
+		}
+		for _, k := range keys {
+			if j, ok := owner[k]; ok {
+				parent[find(i)] = find(j)
+			} else {
+				owner[k] = i
+			}
+		}
+	}
+	for _, i := range reachable {
+		if find(i) != find(reachable[0]) {
+			return "same name, but no email address or phone number in common"
+		}
+	}
+	// Keep the most complete contact (the group is sorted that way) unless
+	// its name is a shorter form: then the first one with the full name.
+	if full >= 0 {
+		fk := nameKey(g[full].Name)
+		for i, v := range g {
+			if nameKey(v.Name) == fk {
+				g[0], g[i] = g[i], g[0]
+				break
+			}
+		}
+	}
+	return ""
+}
+
+// dupGroups finds the duplicates in the user's writable address books (or
+// only in book), split into clear-cut and unclear groups.
+func (s *Server) dupGroups(u *User, book string) (auto, unclear []dupGroup, bookName string, err error) {
 	books, err := s.listCollections(u, kindCard)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+		return nil, nil, "", err
 	}
 	for _, b := range books {
-		if page.Book != "" && b.URI != page.Book {
+		if book != "" && b.URI != book {
 			continue
 		}
 		name := b.DisplayName
 		if name == "" {
 			name = b.URI
 		}
-		if page.Book != "" {
-			page.BookName = name
+		if book != "" {
+			bookName = name
 		}
 		if b.ReadOnly {
 			continue
@@ -437,16 +537,114 @@ func (s *Server) handleWebContactDupes(w http.ResponseWriter, r *http.Request) {
 			cards = append(cards, card)
 		}
 		for _, g := range findDuplicates(views, cards) {
-			grp := dupGroup{BookURI: b.URI, BookName: name}
+			grp := dupGroup{BookURI: b.URI, BookName: name, book: b}
 			for _, i := range g {
 				grp.Contacts = append(grp.Contacts, views[i])
 			}
 			grp.Reason = dupReason(grp.Contacts)
-			page.Groups = append(page.Groups, grp)
+			if grp.Conflict = autoMerge(grp.Contacts); grp.Conflict == "" {
+				auto = append(auto, grp)
+			} else {
+				unclear = append(unclear, grp)
+			}
 		}
 	}
-	slices.SortStableFunc(page.Groups, func(a, b dupGroup) int {
+	byName := func(a, b dupGroup) int {
 		return strings.Compare(strings.ToLower(a.Contacts[0].Name), strings.ToLower(b.Contacts[0].Name))
-	})
+	}
+	slices.SortStableFunc(auto, byName)
+	slices.SortStableFunc(unclear, byName)
+	return auto, unclear, bookName, nil
+}
+
+// handleWebContactDupes serves /index.php/apps/contacts/duplicates.
+func (s *Server) handleWebContactDupes(w http.ResponseWriter, r *http.Request) {
+	ws := s.requireWebSession(w, r)
+	if ws == nil {
+		return
+	}
+	u := ws.user
+	if r.Method == http.MethodPost {
+		if !ws.csrfOK(r) {
+			http.Error(w, "invalid request", http.StatusForbidden)
+			return
+		}
+		book := r.FormValue("book")
+		back := s.prefix + ctURL + "duplicates"
+		if book != "" {
+			back += "?book=" + url.QueryEscape(book)
+		}
+		if r.FormValue("auto") != "" {
+			s.autoMergeDupes(w, r, u, book, back)
+			return
+		}
+		c, _ := s.getCollection(u, kindCard, r.FormValue("col"))
+		if c == nil {
+			redirectWith(w, r, back, "", errors.New("the address book no longer exists"))
+			return
+		}
+		n, err := s.mergeContacts(c, r.FormValue("keep"), r.Form["uri"])
+		msg := ""
+		if err == nil {
+			msg = "Merged " + strconv.Itoa(n+1) + " contacts into one."
+		}
+		redirectWith(w, r, back, msg, err)
+		return
+	}
+	q := r.URL.Query()
+	page := dupesPage{webPage: s.newWebPage(ws, "Duplicate contacts", "contacts"), Book: q.Get("book")}
+	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Msg, page.Err = q.Get("msg"), q.Get("err")
+	page.Back = s.contactsListURL(page.Book, "", "", "")
+	var err error
+	if page.Auto, page.Groups, page.BookName, err = s.dupGroups(u, page.Book); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	for _, g := range page.Auto {
+		page.AutoContacts += len(g.Contacts)
+	}
 	s.renderContacts(w, "contact-dupes", page)
+}
+
+// autoMergeDupes merges the clear-cut groups the user left checked. The
+// groups are found again rather than taken from the form, so only what is
+// still clear-cut now gets merged.
+func (s *Server) autoMergeDupes(w http.ResponseWriter, r *http.Request, u *User, book, back string) {
+	auto, _, _, err := s.dupGroups(u, book)
+	if err != nil {
+		redirectWith(w, r, back, "", err)
+		return
+	}
+	chosen := r.Form["g"]
+	groups, merged, failed := 0, 0, 0
+	var firstErr error
+	for _, g := range auto {
+		if !slices.Contains(chosen, g.Key()) {
+			continue
+		}
+		uris := make([]string, len(g.Contacts))
+		for i, c := range g.Contacts {
+			uris[i] = c.URI
+		}
+		n, err := s.mergeContacts(g.book, uris[0], uris)
+		if err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = errors.New(g.Contacts[0].Name + ": " + err.Error())
+			}
+			continue
+		}
+		groups++
+		merged += n + 1
+	}
+	if groups == 0 && failed == 0 {
+		redirectWith(w, r, back, "", errors.New("nothing to merge: no clear-cut groups were selected"))
+		return
+	}
+	msg := "Merged " + strconv.Itoa(merged) + " contacts into " + strconv.Itoa(groups) + "."
+	if failed > 0 {
+		firstErr = errors.New(strconv.Itoa(failed) + " group(s) could not be merged, e.g. " + firstErr.Error())
+	}
+	redirectWith(w, r, back, msg, firstErr)
 }
