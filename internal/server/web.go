@@ -261,6 +261,40 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 {{template "bottom" .}}{{end}}
 
 {{define "passwords"}}{{template "top" .}}
+{{with .BW}}<div class="card" id="bitwarden" style="max-width:620px">
+<h1>Bitwarden</h1>
+<p>Use the official Bitwarden apps (Android, iOS, browser extensions, desktop) with this server. They encrypt your passwords on the device with a <b>master password</b>; the server never sees it.</p>
+{{if .Vault}}
+<p>Your vault is set up for <b>{{.Email}}</b> ({{.Items}} items).</p>
+<p class="muted">To add a device: in the Bitwarden app choose <b>Self-hosted</b> (on the login screen, where it says “Logging in on”), enter the server URL <code>{{.URL}}</code>, then log in with <b>{{.Email}}</b> and your master password.</p>
+<h2 style="margin-top:16px">Devices</h2>
+{{if .Devices}}<table><tbody>{{range .Devices}}<tr><td class="n">{{.Name}}</td><td class="r">last used {{date .LastSeen}}</td>
+<td class="r"><form method="post" style="margin:0"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-revoke"><input type="hidden" name="device" value="{{.Identifier}}"><button class="btn small light" type="submit">Log out</button></form></td></tr>{{end}}</tbody></table>
+{{else}}<p class="muted">No device is logged in.</p>{{end}}
+<details style="margin-top:14px"><summary>Reset Bitwarden vault</summary>
+<p class="muted">Deletes all items and folders in the Bitwarden vault and logs out every device. Use this if you forgot the master password. The Nextcloud Passwords vault below is not affected.</p>
+<form method="post" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-reset">
+<label>Type RESET to confirm<input type="text" name="confirm" required></label>
+<button class="btn danger" type="submit">Delete Bitwarden vault</button></form></details>
+{{else if not .Email}}
+<p>Bitwarden uses your email address as login name. <a href="{{$.Prefix}}/index.php/settings/user">Set an email address</a> in your account first.</p>
+{{else if .Open}}
+<div class="msg">Registration is open for <b>{{.Email}}</b> until {{.Until}}.</div>
+<ol style="line-height:1.6">
+<li>Install Bitwarden and open it. On the first screen, choose <b>Self-hosted</b> (“Logging in on” / region selector).</li>
+<li>Enter the server URL <code>{{.URL}}</code> and save.</li>
+<li>Choose <b>Create account</b> and use the email address <b>{{.Email}}</b>.</li>
+<li>Pick a strong master password. <b>If you forget it, your Bitwarden vault cannot be recovered.</b></li>
+</ol>
+{{else}}
+<p>Your login will be <b>{{.Email}}</b>. Click the button, then create the account in a Bitwarden app within 15 minutes.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-enable">
+<button class="btn" type="submit">Enable Bitwarden</button></form>
+{{end}}
+</div>
+<h1 style="margin:24px 0 10px">Nextcloud Passwords</h1>
+<p class="muted" style="margin-top:0">Used by the Nextcloud Passwords app and for Murena device backups. Separate from the Bitwarden vault.</p>
+{{end}}
 <div id="pw-app" data-csrf="{{.CSRF}}" data-api="{{.Prefix}}/index.php/apps/passwords/api/1.0/" data-setup="{{.Prefix}}/index.php/apps/passwords/setup" data-enabled="{{if .Enabled}}1{{else}}0{{end}}">
 <div id="pw-msg" class="msg" hidden></div>
 <noscript><div class="err">The Passwords page needs JavaScript: your passwords are decrypted in the browser, never on the server.</div></noscript>
@@ -336,6 +370,14 @@ type webPage struct {
 	// passwords
 	Enabled bool
 	Count   int
+	BW      *bwPage
+}
+
+type bwPage struct {
+	Vault, Open       bool
+	Email, URL, Until string
+	Items             int
+	Devices           []bwDevice
 }
 
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
@@ -501,6 +543,20 @@ func (s *Server) handleWebPasswords(w http.ResponseWriter, r *http.Request) {
 			} else if err = s.ResetPasswords(uid); err == nil {
 				page.Msg = "All passwords and the encryption setup were deleted."
 			}
+		case "bw-enable":
+			if _, err = s.EnableBitwardenSignup(ws.user); err == nil {
+				page.Msg = "Bitwarden registration is open for 15 minutes."
+			}
+		case "bw-revoke":
+			if err = s.RevokeBitwardenDevice(uid, r.FormValue("device")); err == nil {
+				page.Msg = "The device was logged out."
+			}
+		case "bw-reset":
+			if r.FormValue("confirm") != "RESET" {
+				err = errors.New("type RESET to confirm")
+			} else if err = s.ResetBitwarden(uid); err == nil {
+				page.Msg = "The Bitwarden vault was deleted."
+			}
 		default:
 			err = errors.New("unknown action")
 		}
@@ -511,5 +567,6 @@ func (s *Server) handleWebPasswords(w http.ResponseWriter, r *http.Request) {
 	c, _ := s.getPWChallenge(uid)
 	page.Enabled = c != nil
 	s.db.QueryRow(`SELECT COUNT(*) FROM pw_objects WHERE user_id=? AND type='password' AND trashed=0`, uid).Scan(&page.Count)
+	page.BW = s.bwPageData(r, ws.user)
 	s.renderWeb(w, http.StatusOK, "passwords", page)
 }

@@ -171,7 +171,8 @@ Open the server address in a browser and log in with your account password.
   libsodium.js, which is embedded in the binary (see
   `internal/server/webassets/LIBSODIUM-LICENSE.txt`). Neither the master
   password nor any decrypted data reaches the server. The Murena backup key
-  entry is shown but protected against changes.
+  entry is shown but protected against changes. The same page sets up the
+  [Bitwarden vault](#bitwarden) and lists or logs out its devices.
 - **Account**: change display name, email and login password, and see or
   revoke the devices (app passwords) connected to the account.
 
@@ -327,6 +328,49 @@ the Android client's protocol with the real libsodium library, and
 Node.js. The test suite runs both (when Python/libsodium and Node are
 available) and checks that each side can read data written by the other.
 
+## Bitwarden
+
+The server also speaks enough of the Bitwarden server API for the official
+**Bitwarden** apps: Android, iOS, the browser extensions, the desktop apps
+and the CLI. Use it as the password manager with autofill on all devices.
+It is a separate vault from the Nextcloud Passwords one above (the
+encryption schemes differ), so the Murena backup key stays where it is.
+
+The server URL to enter in the apps is your base URL plus `/bitwarden`, for
+example `https://cloud.example.com/bitwarden`. The apps need HTTPS.
+
+1. Make sure your account has an email address (Account page). It becomes
+   the Bitwarden login name and can't be changed for the vault later.
+2. In the browser, open **Passwords** and click **Enable Bitwarden**. This
+   opens a 15-minute window in which only your email can register.
+3. In a Bitwarden app, choose **Self-hosted** on the login screen ("Logging
+   in on"), enter the server URL, then **Create account** with that email
+   and a master password. If you forget the master password, the vault can't
+   be recovered (it can only be reset on the Passwords page).
+4. Log in on your other devices with the same URL, email and master password.
+
+Everything is encrypted by the apps. The server stores the encrypted items,
+the wrapped user key and a bcrypt hash of the hash the apps derive from the
+master password. Changing the master password in an app logs out the other
+devices. The Passwords page lists the logged-in devices and can log them out
+or delete the vault.
+
+To move entries from the Nextcloud Passwords vault, export them from the
+Passwords app (CSV) and use **Import data** in a Bitwarden app.
+
+Supported: login, prelogin, registration, refresh tokens, sync, all item
+types, folders, favorites, trash/restore, bulk move/delete, import, purge,
+master password and KDF changes (PBKDF2 and Argon2id). Not supported:
+organizations and sharing, attachments, Send, two-factor login, emergency
+access, push notifications (apps sync when opened or on pull-to-refresh),
+website icons and the web vault.
+
+`scripts/bitwarden_cli_check.mjs` checks the server with the official
+Bitwarden CLI: it enables Bitwarden for a user through the web page,
+creates the vault like the apps do, then logs in with `bw` (via `npx`),
+creates, edits, lists, reads and deletes items. For a local test server with
+a self-signed certificate, pass it with `NODE_EXTRA_CA_CERTS=cert.pem`.
+
 ## How login works
 
 The apps never store your real password:
@@ -409,6 +453,7 @@ shared.
 | Notes | Notes API v1 (and v0.2): list (with `exclude`, `pruneBefore`, `chunkSize`/`chunkCursor`, ETag/304), get, create, update (`If-Match`, rename and move between categories), delete, settings |
 | CalDAV | Principal discovery, calendar home, MKCALENDAR / extended MKCOL, PROPPATCH (name, color, description, order), GET/PUT/DELETE events and tasks with ETags and preconditions, `calendar-query` (component and time range), `calendar-multiget`, `sync-collection`, full-calendar `.ics` export via GET, calendars shared by other users (read-only ones announced via `current-user-privilege-set`) |
 | Tasks | Kanban web app with offline support on top of CalDAV task lists, JSON API under `/index.php/apps/tasks/api/` (see [Tasks](#tasks-kanban-boards)) |
+| Bitwarden | `/bitwarden/identity/…` (prelogin, `connect/token`, registration), `/bitwarden/api/…` (config, sync, accounts, ciphers, folders, devices), see [Bitwarden](#bitwarden) |
 | CardDAV | Address book home, extended MKCOL, GET/PUT/DELETE vCards, `addressbook-multiget`, `addressbook-query`, `sync-collection` |
 
 Every new user gets a "Personal" calendar and a "Contacts" address book.
@@ -422,6 +467,8 @@ minutes (`-rescan`).
 - No trash bin, versions, comments, tags, activities, notifications,
   end-to-end encryption, or file locking (no WebDAV LOCK, so Windows/macOS
   Finder mounts are read-mostly).
+- Bitwarden: personal vaults only (no organizations, attachments, Send,
+  two-factor login or push notifications), see [Bitwarden](#bitwarden).
 - Passwords: no sharing of passwords, tags are stored but not used, no
   password security checks (every entry is reported as "good").
 - Sharing covers users and public links only: no resharing, groups, email or

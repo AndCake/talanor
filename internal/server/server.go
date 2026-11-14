@@ -273,6 +273,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePublicDAV(w, r, p)
 	case strings.HasPrefix(p, "/apps/photos/public/"):
 		s.handlePublicAlbum(w, r, p[len("/apps/photos/public/"):])
+	case p == bwPrefix || strings.HasPrefix(p, bwPrefix+"/"):
+		s.handleBitwarden(w, r, p[len(bwPrefix):])
 	case strings.HasPrefix(p, pwAPIPrefix):
 		s.handlePasswordsAPI(w, r, p[len(pwAPIPrefix):])
 	case strings.HasPrefix(p, "/apps/passwords/js/"):

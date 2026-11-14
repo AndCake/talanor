@@ -238,6 +238,62 @@ CREATE TABLE IF NOT EXISTS direct_links (
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   expires INTEGER NOT NULL
 );
+
+-- Bitwarden-compatible password vault (separate from the Nextcloud
+-- Passwords tables above). Everything secret is encrypted by the clients.
+CREATE TABLE IF NOT EXISTS bw_users (
+  user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  uuid            TEXT NOT NULL UNIQUE,
+  email           TEXT NOT NULL UNIQUE, -- login name and KDF salt; never changes
+  master_hash     TEXT NOT NULL,        -- bcrypt of the client's master password hash
+  hint            TEXT NOT NULL DEFAULT '',
+  kdf             INTEGER NOT NULL,
+  kdf_iterations  INTEGER NOT NULL,
+  kdf_memory      INTEGER,
+  kdf_parallelism INTEGER,
+  akey            TEXT NOT NULL,        -- user key wrapped with the master key
+  key_id          TEXT NOT NULL DEFAULT '',
+  account_keys    TEXT NOT NULL DEFAULT '{}', -- JSON: key pairs as sent by the client
+  security_stamp  TEXT NOT NULL,
+  revision        INTEGER NOT NULL,     -- unix ms of the last vault change
+  created         INTEGER NOT NULL
+);
+-- Open registration windows ("Enable Bitwarden" on the Passwords page).
+CREATE TABLE IF NOT EXISTS bw_signup (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  email   TEXT NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bw_devices (
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  identifier   TEXT NOT NULL,
+  type         INTEGER NOT NULL,
+  name         TEXT NOT NULL,
+  refresh_hash TEXT NOT NULL UNIQUE,
+  created      INTEGER NOT NULL,
+  last_seen    INTEGER NOT NULL,
+  PRIMARY KEY (user_id, identifier)
+);
+CREATE TABLE IF NOT EXISTS bw_folders (
+  id       TEXT PRIMARY KEY,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name     TEXT NOT NULL,
+  revision INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bw_folders_user ON bw_folders(user_id);
+CREATE TABLE IF NOT EXISTS bw_ciphers (
+  id        TEXT PRIMARY KEY,
+  user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id TEXT,
+  type      INTEGER NOT NULL,
+  data      TEXT NOT NULL,              -- JSON with the encrypted fields
+  favorite  INTEGER NOT NULL DEFAULT 0,
+  reprompt  INTEGER NOT NULL DEFAULT 0,
+  created   INTEGER NOT NULL,
+  revision  INTEGER NOT NULL,
+  deleted   INTEGER                     -- unix ms when moved to the trash
+);
+CREATE INDEX IF NOT EXISTS bw_ciphers_user ON bw_ciphers(user_id);
 `
 
 // migrations run after the schema; each must be idempotent.
