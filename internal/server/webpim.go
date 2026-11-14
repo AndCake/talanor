@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -282,9 +283,15 @@ func collectTZIDs(n *vnode, used map[string]bool) {
 
 // readImportFile reads the uploaded file of an import form (CSRF checked).
 func (s *Server) readImportFile(w http.ResponseWriter, r *http.Request, ws *webSession) (string, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		return "", errors.New("the file is too large or the upload was interrupted")
+	const maxImport = 64 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxImport)
+	if err := r.ParseMultipartForm(maxImport); err != nil {
+		log.Printf("import upload by %s failed (Content-Length %d): %v", ws.user.Username, r.ContentLength, err)
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return "", fmt.Errorf("the file is too large (max. %d MB)", maxImport>>20)
+		}
+		return "", fmt.Errorf("the upload was interrupted or incomplete (%v)", err)
 	}
 	if !ws.csrfOK(r) {
 		return "", errors.New("invalid request, please reload the page")
