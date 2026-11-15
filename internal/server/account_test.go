@@ -112,8 +112,24 @@ func TestEmailPasswordReset(t *testing.T) {
 	for _, c := range port {
 		p = p*10 + int(c-'0')
 	}
-	s, err := New(Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0),
-		SMTP: SMTPConfig{Host: host, Port: p, From: "Cloud <cloud@example.com>"}})
+	ts := httptest.NewUnstartedServer(nil)
+	smtpConf := SMTPConfig{Host: host, Port: p, From: "Cloud <cloud@example.com>"}
+
+	// Without a configured server address, no reset links are emailed (the
+	// address taken from the request could point to another site).
+	s0, err := New(Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0), SMTP: smtpConf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s0.Close()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/index.php/login/forgot", strings.NewReader("user=bob"))
+	req.Header.Set("Content-Type", formHdr)
+	s0.ServeHTTP(rec, req)
+	mustContain(t, rec.Body.String(), "cannot send emails")
+
+	s, err := New(Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0), SMTP: smtpConf,
+		BaseURL: "http://" + ts.Listener.Addr().String()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,11 +137,13 @@ func TestEmailPasswordReset(t *testing.T) {
 	if _, err := s.CreateUser("bob", "oldpassword", "Bob", "bob@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(s)
+	ts.Config.Handler = s
+	ts.Start()
 	defer ts.Close()
 	e := &testEnv{t: t, s: s, ts: ts}
 
-	b := e.expect("POST", "/index.php/login/forgot", "user=BOB@example.com", map[string]string{"Content-Type": formHdr}, 200)
+	// Forwarded headers do not change the link.
+	b := e.expect("POST", "/index.php/login/forgot", "user=BOB@example.com", map[string]string{"Content-Type": formHdr, "X-Forwarded-Host": "evil.example"}, 200)
 	mustContain(t, b, "reset link has been sent")
 	// Unknown accounts get the same answer.
 	mustContain(t, e.expect("POST", "/index.php/login/forgot", "user=nobody", map[string]string{"Content-Type": formHdr}, 200), "reset link has been sent")
@@ -138,7 +156,7 @@ func TestEmailPasswordReset(t *testing.T) {
 	}
 	mustContain(t, mail, "To: bob@example.com", "Subject: GoNext: reset your password")
 	link := regexp.MustCompile(`http://[^\s]+/index.php/login/reset/[A-Za-z0-9]+`).FindString(mail)
-	if link == "" {
+	if link == "" || !strings.HasPrefix(link, ts.URL+"/") {
 		t.Fatalf("no link in mail:\n%s", mail)
 	}
 	path := strings.TrimPrefix(link, ts.URL)

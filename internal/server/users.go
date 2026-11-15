@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -105,6 +106,7 @@ func (s *Server) CreateUser(username, password, displayName, email string) (*Use
 	if _, err := s.createCollection(u, kindCard, "contacts", "Contacts", ""); err != nil {
 		return nil, err
 	}
+	s.events.Publish(Event{Topic: EventUserCreated, UserID: u.ID, Data: u})
 	return u, nil
 }
 
@@ -156,6 +158,7 @@ func (s *Server) DeleteUser(username string, removeFiles bool) error {
 		return err
 	}
 	s.clearAuthCache()
+	s.events.Publish(Event{Topic: EventUserDeleted, UserID: u.ID, Data: u})
 	if removeFiles {
 		return os.RemoveAll(s.userDir(u))
 	}
@@ -180,6 +183,7 @@ func (s *Server) ensureUserDirs(u *User) error {
 type authInfo struct {
 	user          *User
 	appPasswordID int64 // 0 when the real password was used
+	viaCookie     bool  // web UI session cookie (read-only requests)
 }
 
 type authCacheEntry struct {
@@ -190,22 +194,37 @@ type authCacheEntry struct {
 
 const authCacheTTL = 5 * time.Minute
 
+var (
+	errBadLogin    = errors.New("wrong username or password")
+	errNeeds2FA    = errors.New("two-factor authentication is enabled: use an app password")
+	settingBasicPW = "password_basic_used" // last basic auth with the account password
+)
+
 func (s *Server) clearAuthCache() {
 	s.authCache.Range(func(k, _ any) bool { s.authCache.Delete(k); return true })
 }
 
 // checkCredentials validates a login name together with either the account
-// password or an app password.
-func (s *Server) checkCredentials(login, password string, allowAppPassword bool) (*authInfo, bool) {
+// password or (allowAppPassword, i.e. HTTP basic auth) an app password.
+// Account password checks are rate limited per client and per account
+// (errThrottled). With two-factor authentication on, basic auth with the
+// account password is refused (errNeeds2FA); the login pages ask for the
+// second factor themselves.
+func (s *Server) checkCredentials(r *http.Request, login, password string, allowAppPassword bool) (*authInfo, error) {
 	if login == "" || password == "" {
-		return nil, false
+		return nil, errBadLogin
 	}
 	key := sha256Hex(login + "\x00" + password)
 	if v, ok := s.authCache.Load(key); ok {
 		e := v.(authCacheEntry)
 		if time.Now().Before(e.expires) && (allowAppPassword || e.appPasswordID == 0) {
 			if u, err := s.userByID(e.userID); err == nil {
-				return &authInfo{user: u, appPasswordID: e.appPasswordID}, true
+				if allowAppPassword && e.appPasswordID == 0 {
+					if err := s.basicAuthWithPassword(u); err != nil {
+						return nil, err
+					}
+				}
+				return &authInfo{user: u, appPasswordID: e.appPasswordID}, nil
 			}
 		}
 		s.authCache.Delete(key)
@@ -215,52 +234,89 @@ func (s *Server) checkCredentials(login, password string, allowAppPassword bool)
 		uid  int64
 		hash string
 	)
-	err := s.db.QueryRow(`SELECT id, password_hash FROM users WHERE username=?`, login).Scan(&uid, &hash)
-	if err != nil {
-		return nil, false
+	if err := s.db.QueryRow(`SELECT id, password_hash FROM users WHERE username=?`, login).Scan(&uid, &hash); err != nil {
+		uid, hash = 0, ""
 	}
-	var appID int64
-	if allowAppPassword {
-		err = s.db.QueryRow(`SELECT id FROM app_passwords WHERE user_id=? AND token_hash=?`, uid, sha256Hex(password)).Scan(&appID)
-		if err == nil {
+	if uid != 0 && allowAppPassword {
+		// App passwords are long random tokens: guessing them is hopeless,
+		// so they are checked before (and without) rate limiting. This
+		// keeps devices working while their address is being throttled.
+		var appID int64
+		if s.db.QueryRow(`SELECT id FROM app_passwords WHERE user_id=? AND token_hash=?`, uid, sha256Hex(password)).Scan(&appID) == nil {
 			s.db.Exec(`UPDATE app_passwords SET last_used=? WHERE id=?`, time.Now().Unix(), appID)
+			u, err := s.userByID(uid)
+			if err != nil {
+				return nil, errBadLogin
+			}
+			s.authCache.Store(key, authCacheEntry{userID: uid, appPasswordID: appID, expires: time.Now().Add(authCacheTTL)})
+			return &authInfo{user: u, appPasswordID: appID}, nil
 		}
 	}
-	if appID == 0 && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return nil, false
+	att, err := s.beginAttempt(r, acctKey("user", login))
+	if err != nil {
+		return nil, errThrottled
 	}
+	if !bcryptMatch(hash, password) {
+		return nil, errBadLogin
+	}
+	att.done(true)
 	u, err := s.userByID(uid)
 	if err != nil {
-		return nil, false
+		return nil, errBadLogin
 	}
-	s.authCache.Store(key, authCacheEntry{userID: uid, appPasswordID: appID, expires: time.Now().Add(authCacheTTL)})
-	return &authInfo{user: u, appPasswordID: appID}, true
+	if allowAppPassword {
+		if err := s.basicAuthWithPassword(u); err != nil {
+			return nil, err
+		}
+	}
+	s.authCache.Store(key, authCacheEntry{userID: uid, expires: time.Now().Add(authCacheTTL)})
+	return &authInfo{user: u}, nil
+}
+
+// basicAuthWithPassword is called when HTTP basic auth used the account
+// password (not an app password): refused with 2FA on, otherwise noted so
+// the account page can warn before 2FA is switched on.
+func (s *Server) basicAuthWithPassword(u *User) error {
+	if s.totpEnabled(u.ID) {
+		return errNeeds2FA
+	}
+	now := time.Now().Unix()
+	if last, ok := s.basicPWNoted.Load(u.ID); !ok || now-last.(int64) > 3600 {
+		s.basicPWNoted.Store(u.ID, now)
+		s.setUserSetting(u.ID, settingBasicPW, strconv.FormatInt(now, 10))
+	}
+	return nil
 }
 
 func (s *Server) authenticate(r *http.Request) *authInfo {
+	ai, _ := s.authenticateErr(r)
+	return ai
+}
+
+func (s *Server) authenticateErr(r *http.Request) (*authInfo, error) {
 	login, pass, ok := r.BasicAuth()
 	if !ok {
 		// The web UI's session cookie is accepted for reading only (GET/HEAD),
 		// so other sites cannot make changes through it.
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			if ws := s.webSessionFromRequest(r); ws != nil {
-				return &authInfo{user: ws.user}
+				return &authInfo{user: ws.user, viaCookie: true}, nil
 			}
 		}
-		return nil
+		return nil, errBadLogin
 	}
-	ai, ok := s.checkCredentials(login, pass, true)
-	if !ok {
-		time.Sleep(500 * time.Millisecond) // slow down brute force attempts
-		return nil
-	}
-	return ai
+	return s.checkCredentials(r, login, pass, true)
 }
 
-// requireAuth authenticates the request or writes a 401 response.
+// requireAuth authenticates the request or writes a 401 (or 429) response.
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) *authInfo {
-	if ai := s.authenticate(r); ai != nil {
+	ai, err := s.authenticateErr(r)
+	if ai != nil {
 		return ai
+	}
+	if err == errThrottled {
+		tooManyAttempts(w)
+		return nil
 	}
 	unauthorized(w)
 	return nil
@@ -286,4 +342,14 @@ func (s *Server) deleteAppPassword(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM app_passwords WHERE id=?`, id)
 	s.clearAuthCache()
 	return err
+}
+
+// logoutEverywhere revokes all app passwords (connected apps), Bitwarden
+// devices and browser sessions of the user, except the browser session
+// with the given cookie value (empty: none is kept).
+func (s *Server) logoutEverywhere(uid int64, keepSession string) {
+	s.db.Exec(`DELETE FROM app_passwords WHERE user_id=?`, uid)
+	s.db.Exec(`DELETE FROM bw_devices WHERE user_id=?`, uid)
+	s.db.Exec(`DELETE FROM web_sessions WHERE user_id=? AND token_hash != ?`, uid, sha256Hex(keepSession))
+	s.clearAuthCache()
 }

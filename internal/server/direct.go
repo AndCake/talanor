@@ -60,5 +60,17 @@ func (s *Server) handleDirect(w http.ResponseWriter, r *http.Request, token stri
 		http.NotFound(w, r)
 		return
 	}
-	s.serveFile(w, r, n.owner, n.fi, n.name(), false)
+	// Direct links work without login, on the server's own origin: only
+	// media is shown inline, everything else (HTML, SVG, ...) is downloaded
+	// so it cannot run scripts here.
+	s.serveFile(w, r, n.owner, n.fi, n.name(), !inlineSafeMime(n.fi.Mime))
+}
+
+// inlineSafeMime reports whether a file type can be shown in the browser
+// without running scripts.
+func inlineSafeMime(m string) bool {
+	if m == "image/svg+xml" {
+		return false
+	}
+	return strings.HasPrefix(m, "image/") || strings.HasPrefix(m, "video/") || strings.HasPrefix(m, "audio/")
 }

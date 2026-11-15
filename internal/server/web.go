@@ -54,7 +54,7 @@ func (s *Server) startWebSession(w http.ResponseWriter, r *http.Request, u *User
 	s.db.Exec(`DELETE FROM web_sessions WHERE expires < ?`, time.Now().Unix())
 	http.SetCookie(w, &http.Cookie{
 		Name: webCookieName, Value: token, Path: s.prefix + "/", HttpOnly: true,
-		SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.baseURL(r), "https://"),
+		SameSite: http.SameSiteLaxMode, Secure: s.isHTTPS(r),
 		MaxAge: int(webSessionTTL.Seconds()),
 	})
 	return nil
@@ -110,6 +110,7 @@ header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
 main{max-width:1000px;margin:22px auto;padding:0 16px}
 main.wide{max-width:1240px}
+main.full{max-width:none;margin:0;padding:0}
 .card{background:var(--card);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:16px}
 h1{font-size:21px;margin:0 0 10px}
 h2{font-size:17px;margin:0 0 10px}
@@ -193,18 +194,14 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
 @media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
-</style>{{block "head" .}}{{end}}</head><body>
+</style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
-<nav aria-label="Apps"><a href="{{.Prefix}}/index.php/apps/files/" {{if eq .Nav "files"}}class="on"{{end}}>Files</a>
-<a href="{{.Prefix}}/index.php/apps/calendar/" {{if eq .Nav "calendar"}}class="on"{{end}}>Calendar</a>
-<a href="{{.Prefix}}/index.php/apps/contacts/" {{if eq .Nav "contacts"}}class="on"{{end}}>Contacts</a>
-<a href="{{.Prefix}}/index.php/apps/tasks/">Tasks</a>
-<a href="{{.Prefix}}/index.php/apps/passwords/" {{if eq .Nav "passwords"}}class="on"{{end}}>Passwords</a>
-<a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a></nav>
+<nav aria-label="Apps">{{range .NavItems}}<a href="{{$.Prefix}}/index.php{{.Path}}" {{if eq $.Nav .ID}}class="on"{{end}}>{{.Title}}</a>
+{{end}}<a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a></nav>
 <span class="sp"></span><span class="muted hide-sm" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
-<main{{if .Wide}} class="wide"{{end}}>
+<main{{if .Full}} class="full"{{else if .Wide}} class="wide"{{end}}>
 {{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}
 {{if .Err}}<div class="err">{{.Err}}</div>{{end}}
 {{end}}
@@ -247,6 +244,7 @@ document.querySelectorAll('form[data-import]').forEach(function (f) {
 </body></html>{{end}}`
 
 var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout + `
+{{define "page"}}{{template "top" .}}{{.Body}}{{template "bottom" .}}{{end}}
 {{define "login"}}{{template "top" .}}
 <div class="card" style="max-width:380px;margin:40px auto">
 <h1>{{.Server}}</h1>
@@ -258,6 +256,18 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <button class="btn" type="submit">Log in</button>
 </form>
 <p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p></div>
+{{template "bottom" .}}{{end}}
+
+{{define "login2fa"}}{{template "top" .}}
+<div class="card" style="max-width:380px;margin:40px auto">
+<h1>Two-factor authentication</h1>
+<p class="muted">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+<form method="post" class="stack" action="{{.Prefix}}/index.php/login">
+<input type="hidden" name="challenge" value="{{.Challenge}}">
+<label>Code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" required autofocus></label>
+<button class="btn" type="submit">Verify</button>
+</form>
+<p class="muted"><a href="{{.Prefix}}/index.php/login">Cancel</a></p></div>
 {{template "bottom" .}}{{end}}
 
 {{define "passwords"}}{{template "top" .}}
@@ -365,8 +375,11 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 
 type webPage struct {
 	Title, Server, Prefix, Nav, Msg, Err, CSRF, Redirect string
+	Challenge                                            string
 	User                                                 *User
-	Wide                                                 bool
+	Wide, Full                                           bool
+	NavItems                                             []NavItem
+	Head, Body                                           template.HTML // module pages
 	// passwords
 	Enabled bool
 	Count   int
@@ -383,6 +396,7 @@ type bwPage struct {
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
 	p.Server = s.cfg.Name
 	p.Prefix = s.prefix
+	p.NavItems = s.nav
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
@@ -394,7 +408,7 @@ func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p web
 }
 
 func (s *Server) newWebPage(ws *webSession, title, nav string) webPage {
-	return webPage{Title: title, Nav: nav, User: ws.user, CSRF: ws.csrf}
+	return webPage{Title: title, Nav: nav, User: ws.user, CSRF: ws.csrf, NavItems: s.nav}
 }
 
 // --- handlers ---
@@ -424,13 +438,35 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderWeb(w, http.StatusOK, "login", webPage{Title: "Log in", Redirect: redirect, Msg: r.URL.Query().Get("msg")})
 		return
 	}
-	ai, ok := s.checkCredentials(strings.TrimSpace(r.FormValue("user")), r.FormValue("password"), false)
-	if !ok {
-		time.Sleep(time.Second)
-		s.renderWeb(w, http.StatusUnauthorized, "login", webPage{Title: "Log in", Redirect: redirect, Err: "Wrong username or password."})
-		return
+	var u *User
+	if ch := r.FormValue("challenge"); ch != "" {
+		p, user, err := s.verifyPendingCode(r, ch, "web", r.FormValue("code"))
+		if err != nil {
+			status, msg := loginError(err)
+			if p == nil {
+				s.renderWeb(w, status, "login", webPage{Title: "Log in", Err: msg})
+			} else {
+				s.renderWeb(w, status, "login2fa", webPage{Title: "Log in", Challenge: ch, Err: msg})
+			}
+			return
+		}
+		s.logins.remove(ch)
+		u, redirect = user, p.redirect
+	} else {
+		ai, err := s.checkCredentials(r, strings.TrimSpace(r.FormValue("user")), r.FormValue("password"), false)
+		if err != nil {
+			status, msg := loginError(err)
+			s.renderWeb(w, status, "login", webPage{Title: "Log in", Redirect: redirect, Err: msg})
+			return
+		}
+		if s.totpEnabled(ai.user.ID) {
+			ch := s.logins.add(&pendingLogin{userID: ai.user.ID, kind: "web", redirect: redirect, needCode: true})
+			s.renderWeb(w, http.StatusOK, "login2fa", webPage{Title: "Log in", Challenge: ch})
+			return
+		}
+		u = ai.user
 	}
-	if err := s.startWebSession(w, r, ai.user); err != nil {
+	if err := s.startWebSession(w, r, u); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -509,10 +545,17 @@ func (s *Server) handlePasswordsSetup(w http.ResponseWriter, r *http.Request) {
 		pwError(w, http.StatusInternalServerError, "Internal error.")
 		return
 	}
-	if existing != nil && subtle.ConstantTimeCompare([]byte(sha256Hex(strings.ToLower(in.CurrentSecret))), []byte(existing.Verifier)) != 1 {
-		time.Sleep(time.Second)
-		pwError(w, http.StatusForbidden, "The current master password is wrong.")
-		return
+	if existing != nil {
+		att, err := s.beginAttempt(r, acctKey("pwmaster", ws.user.Username))
+		if err != nil {
+			pwError(w, http.StatusTooManyRequests, "Too many failed attempts. Please try again later.")
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(sha256Hex(strings.ToLower(in.CurrentSecret))), []byte(existing.Verifier)) != 1 {
+			pwError(w, http.StatusForbidden, "The current master password is wrong.")
+			return
+		}
+		att.done(true)
 	}
 	if err := s.storeChallengeData(ws.user.ID, in.Salts, in.Secret, in.Keychain); err != nil {
 		pwError(w, http.StatusInternalServerError, "Could not save.")

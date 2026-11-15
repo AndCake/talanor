@@ -29,6 +29,8 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `disk_unix.go` / `disk_windows.go` | Platform-specific disk operations |
 | `vfs.go` | Virtual file system abstraction |
 | `dirmtime.go` | Directory mtime tracking |
+| `security.go` | Trusted proxies / client IP, brute force limiter, bcrypt concurrency cap, quota + disk write limits, default security headers |
+| `totp.go` | Two-factor authentication (TOTP, backup codes, QR code) and logins waiting for a second factor or device grant |
 
 ### Data Storage
 
@@ -44,7 +46,9 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 
 3. **App password model** — Mobile apps receive a random 72-character app password per device. The server stores only the SHA-256 hash; the password itself is never stored.
 
-4. **Login flow v2** — Uses tokens with a 20-minute TTL. The server derives the public URL from `X-Forwarded-Proto` / `X-Forwarded-Host` when `BaseURL` is not set.
+4. **Login flow v2** — Uses tokens with a 20-minute TTL. The user confirms the device on a "Grant access" page (after the 2FA code, if enabled). The server derives the public URL from `X-Forwarded-Proto` / `X-Forwarded-Host` when `BaseURL` is not set, but only from trusted proxies (`-trusted-proxies`). Emailed links always use `BaseURL`.
+
+7. **Credential checks go through `checkCredentials` / `beginAttempt`** — never compare passwords directly: these apply the brute force limiter (per client and per account) and the 2FA rule (with 2FA on, Basic auth needs an app password). File writes go through `storeFile`, which enforces quota and disk reserve.
 
 5. **Background maintenance** — The server runs periodic tasks:
    - Initial scan on startup
@@ -57,6 +61,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 
 ```sh
 go test ./...
+go tool govulncheck ./...   # known vulnerabilities (also run by build.sh)
 ```
 
 Key test files:
@@ -74,6 +79,7 @@ Key test files:
 - `webpim_test.go` — Web PIM operations
 - `webdupes_test.go` — Duplicate handling
 - `dirmtime_test.go` — Directory mtime
+- `security_test.go` — Trusted proxies, security headers, direct links, brute force throttling, quotas, 2FA, logout everywhere
 
 ### Scripts
 
@@ -99,6 +105,7 @@ go build -o gonext .
 ./gonext user quota alice 10737418240   # 10 GB
 ./gonext user list
 ./gonext user del alice -purge
+./gonext user 2fa-off alice             # recover an account after losing the 2FA phone
 
 # Import from Nextcloud
 ./gonext import-nextcloud nextcloud-dav.json

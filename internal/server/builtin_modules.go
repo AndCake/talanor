@@ -1,0 +1,85 @@
+package server
+
+import "net/http"
+
+// The apps that ship with the server, registered as modules. WebDAV,
+// CalDAV and CardDAV stay in the core (the sync clients rely on them); a
+// module adds the web interface and app specific APIs on top.
+
+type builtinModule struct {
+	info ModuleInfo
+	init func(s *Server, h *Host)
+}
+
+func (m *builtinModule) Info() ModuleInfo { return m.info }
+func (m *builtinModule) Init(h *Host) error {
+	m.init(h.s, h)
+	return nil
+}
+
+func builtinModules() []Module {
+	return []Module{
+		&builtinModule{ModuleInfo{ID: "files", Name: "Files", Description: "File browser in the web interface", Required: true},
+			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Files", Path: "/apps/files/", Order: 10})
+				h.Handle("/apps/files", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
+				h.Handle("/apps/files/", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
+				h.Handle("/apps/files/share", s.handleWebShare)
+				for _, sub := range []string{"upload", "zip", "view", "folders", "new"} {
+					h.Handle("/apps/files/"+sub, func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, sub) })
+				}
+				h.HandlePrefix("/apps/files/js/", s.handleWebAsset)
+			}},
+		&builtinModule{ModuleInfo{ID: "calendar", Name: "Calendar", Description: "Calendar in the web interface (CalDAV sync is always available)"},
+			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Calendar", Path: "/apps/calendar/", Order: 20})
+				h.Handle("/apps/calendar", s.handleWebCalendar)
+				h.Handle("/apps/calendar/", s.handleWebCalendar)
+				h.Handle("/apps/calendar/event", s.handleWebEvent)
+				for _, sub := range []string{"import", "export"} {
+					h.Handle("/apps/calendar/"+sub, func(w http.ResponseWriter, r *http.Request) { s.handleCalendarFile(w, r, sub) })
+				}
+			}},
+		&builtinModule{ModuleInfo{ID: "contacts", Name: "Contacts", Description: "Address book in the web interface (CardDAV sync is always available)"},
+			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Contacts", Path: "/apps/contacts/", Order: 30})
+				h.Handle("/apps/contacts", s.handleWebContacts)
+				h.Handle("/apps/contacts/", s.handleWebContacts)
+				h.Handle("/apps/contacts/edit", s.handleWebContactEdit)
+				h.Handle("/apps/contacts/duplicates", s.handleWebContactDupes)
+				for _, sub := range []string{"import", "export", "photo"} {
+					h.Handle("/apps/contacts/"+sub, func(w http.ResponseWriter, r *http.Request) { s.handleContactFile(w, r, sub) })
+				}
+			}},
+		&builtinModule{ModuleInfo{ID: "tasks", Name: "Tasks", Description: "Task lists and boards"},
+			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Tasks", Path: "/apps/tasks/", Order: 40, ID: "tasks"})
+				h.HandlePrefix("/apps/tasks/api/", s.handleTasksAPI)
+				h.Handle("/apps/tasks", func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, s.prefix+tasksURL, http.StatusMovedPermanently)
+				})
+				h.HandlePrefix("/apps/tasks/", s.handleTasksApp)
+			}},
+		&builtinModule{ModuleInfo{ID: "notes", Name: "Notes", Description: "Notes API for the Nextcloud Notes apps"},
+			func(s *Server, h *Host) {
+				h.HandlePrefix("/apps/notes/api/", s.handleNotes)
+			}},
+		&builtinModule{ModuleInfo{ID: "passwords", Name: "Passwords", Description: "Nextcloud Passwords and Bitwarden compatible password manager"},
+			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Passwords", Path: "/apps/passwords/", Order: 80})
+				h.Handle(bwPrefix, func(w http.ResponseWriter, r *http.Request) { s.handleBitwarden(w, r, "") })
+				h.HandlePrefix(bwPrefix+"/", func(w http.ResponseWriter, r *http.Request, rest string) {
+					s.handleBitwarden(w, r, "/"+rest)
+				})
+				h.HandlePrefix(pwAPIPrefix, s.handlePasswordsAPI)
+				h.HandlePrefix("/apps/passwords/js/", s.handleWebAsset)
+				h.Handle("/apps/passwords/setup", s.handlePasswordsSetup)
+				h.Handle("/apps/passwords", s.handleWebPasswords)
+				h.Handle("/apps/passwords/", s.handleWebPasswords)
+			}},
+		&builtinModule{ModuleInfo{ID: "photos", Name: "Photos", Description: "Public photo album links"},
+			func(s *Server, h *Host) {
+				h.HandlePrefix("/apps/photos/public/", s.handlePublicAlbum)
+			}},
+	}
+}

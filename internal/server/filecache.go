@@ -510,6 +510,11 @@ func (s *Server) reconcileEntry(u *User, rel string, row *fileInfo, st os.FileIn
 	if rel != "" {
 		s.bumpEtags(u.ID, parentOf(rel))
 	}
+	if !isDir {
+		// Called with fsMu held: deliver later so handlers may use the files.
+		ev := Event{Topic: EventFileWritten, UserID: u.ID, FileID: fi.ID, Path: rel, Source: SourceScan}
+		go s.events.Publish(ev)
+	}
 	return fi, nil
 }
 
@@ -557,6 +562,8 @@ func (s *Server) syncDir(u *User, rel string) ([]*fileInfo, error) {
 	for _, gone := range known {
 		s.dbDeleteTree(u.ID, gone.Path)
 		s.bumpEtags(u.ID, rel)
+		ev := Event{Topic: EventFileDeleted, UserID: u.ID, FileID: gone.ID, Path: gone.Path, IsDir: gone.IsDir, Source: SourceScan}
+		go s.events.Publish(ev)
 	}
 	return out, nil
 }
@@ -592,6 +599,7 @@ type uploadOpts struct {
 	mtime    int64  // modification time, <= 0 keeps the current time
 	ctime    int64  // creation time (X-OC-CTime), <= 0 if unknown
 	checksum string // OC-Checksum header, e.g. "SHA1:abc..."
+	source   string // event source (SourceAPI when empty)
 }
 
 var errChecksum = errors.New("the computed checksum does not match the one received from the client")
@@ -599,8 +607,30 @@ var errChecksum = errors.New("the computed checksum does not match the one recei
 // storeFile atomically writes src to rel. It returns the new metadata and
 // whether the file was newly created.
 func (s *Server) storeFile(u *User, rel string, src io.Reader, opts uploadOpts) (*fileInfo, bool, error) {
+	fi, created, err := s.storeFileNoEvent(u, rel, src, opts)
+	if err == nil {
+		src := opts.source
+		if src == "" {
+			src = SourceAPI
+		}
+		s.events.Publish(Event{Topic: EventFileWritten, UserID: u.ID, FileID: fi.ID, Path: rel, Source: src})
+	}
+	return fi, created, err
+}
+
+func (s *Server) storeFileNoEvent(u *User, rel string, src io.Reader, opts uploadOpts) (*fileInfo, bool, error) {
 	expected, mtime := opts.expected, opts.mtime
 	verify, stored := newChecksum(opts.checksum)
+	// Quota and free disk space. An overwritten file frees its old size.
+	var replacing int64
+	if old, err := s.dbGetFile(u.ID, rel); err == nil && old != nil && !old.IsDir {
+		replacing = old.Size
+	}
+	limit := s.writeLimit(u, replacing)
+	if limit >= 0 && expected > limit {
+		return nil, false, errQuota
+	}
+	src = limitWrite(src, limit)
 	parentAbs := s.absPath(u, parentOf(rel))
 	if st, err := os.Stat(parentAbs); err != nil || !st.IsDir() {
 		return nil, false, errNoParent
@@ -744,6 +774,18 @@ func (s *Server) ensureDirs(u *User, rel string) error {
 }
 
 func (s *Server) deletePath(u *User, rel string) error {
+	var ev *Event
+	if fi, err := s.dbGetFile(u.ID, rel); err == nil && fi != nil {
+		ev = &Event{Topic: EventFileDeleted, UserID: u.ID, FileID: fi.ID, Path: rel, IsDir: fi.IsDir, Source: SourceAPI}
+	}
+	err := s.deletePathNoEvent(u, rel)
+	if err == nil && ev != nil {
+		s.events.Publish(*ev)
+	}
+	return err
+}
+
+func (s *Server) deletePathNoEvent(u *User, rel string) error {
 	s.fsMu.Lock()
 	recipients := s.recipientsUnder(u.ID, rel)
 	ids, err := func() ([]int64, error) {
@@ -770,6 +812,16 @@ func (s *Server) deletePath(u *User, rel string) error {
 
 // movePath renames from to to. The destination must not exist.
 func (s *Server) movePath(u *User, from, to string) error {
+	if err := s.movePathNoEvent(u, from, to); err != nil {
+		return err
+	}
+	if fi, err := s.dbGetFile(u.ID, to); err == nil && fi != nil {
+		s.events.Publish(Event{Topic: EventFileMoved, UserID: u.ID, FileID: fi.ID, Path: to, OldPath: from, IsDir: fi.IsDir, Source: SourceAPI})
+	}
+	return nil
+}
+
+func (s *Server) movePathNoEvent(u *User, from, to string) error {
 	s.fsMu.Lock()
 	defer s.fsMu.Unlock()
 	if err := os.Rename(s.absPath(u, from), s.absPath(u, to)); err != nil {

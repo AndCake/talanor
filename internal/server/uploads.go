@@ -83,7 +83,17 @@ func (s *Server) handleUploads(w http.ResponseWriter, r *http.Request, u *User, 
 			s.serverError(w, err)
 			return
 		}
-		if err := writeChunk(dir, chunk, r.Body, r.ContentLength); err != nil {
+		// Chunks count against the quota (together with the other pending
+		// chunks) and the free disk space before they are assembled.
+		limit := s.writeLimit(u, 0)
+		if limit >= 0 {
+			limit = max(limit-dirSize(s.uploadsRoot(u)), 0)
+		}
+		if err := writeChunk(dir, chunk, limitWrite(r.Body, limit), r.ContentLength); err != nil {
+			if errors.Is(err, errQuota) {
+				davError(w, http.StatusInsufficientStorage, "Insufficient storage")
+				return
+			}
 			davError(w, http.StatusBadRequest, "Chunk upload failed: "+err.Error())
 			return
 		}
@@ -258,10 +268,6 @@ func (s *Server) assembleUpload(w http.ResponseWriter, r *http.Request, u *User,
 		davError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if t.owner.Quota >= 0 && opts.expected > s.quotaAvailable(t.owner) {
-		davError(w, http.StatusInsufficientStorage, "Insufficient storage")
-		return
-	}
 	fi, created, err := s.storeFile(t.owner, t.rel, io.MultiReader(readers...), opts)
 	if !s.writeStoreError(w, err, dst) {
 		return
@@ -293,4 +299,18 @@ func (s *Server) cleanupUploads(u *User) {
 			os.RemoveAll(filepath.Join(s.uploadsRoot(u), e.Name()))
 		}
 	}
+}
+
+// dirSize returns the total size of the files below dir.
+func dirSize(dir string) int64 {
+	var n int64
+	filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -19,8 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // Public link shares: web page (/index.php/s/<token>), downloads, uploads
@@ -45,8 +44,19 @@ func (s *Server) shareCookieValue(sh *share) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func checkSharePassword(sh *share, pw string) bool {
-	return pw != "" && bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(pw)) == nil
+// checkSharePassword checks the password of a protected link, rate
+// limited per client and per share.
+func (s *Server) checkSharePassword(r *http.Request, sh *share, pw string) (bool, error) {
+	if pw == "" {
+		return false, nil
+	}
+	att, err := s.beginAttempt(r, acctKey("share", sh.Token))
+	if err != nil {
+		return false, err
+	}
+	ok := bcryptMatch(sh.PasswordHash, pw)
+	att.done(ok)
+	return ok, nil
 }
 
 // publicAuthorized checks the password of a protected link (cookie from the
@@ -58,8 +68,10 @@ func (s *Server) publicAuthorized(r *http.Request, sh *share) bool {
 	if c, err := r.Cookie(s.shareCookieName(sh)); err == nil && hmac.Equal([]byte(c.Value), []byte(s.shareCookieValue(sh))) {
 		return true
 	}
-	if _, pw, ok := r.BasicAuth(); ok && checkSharePassword(sh, pw) {
-		return true
+	if _, pw, ok := r.BasicAuth(); ok {
+		if ok, _ := s.checkSharePassword(r, sh, pw); ok {
+			return true
+		}
 	}
 	return false
 }
@@ -279,17 +291,20 @@ func (s *Server) handlePublicShare(w http.ResponseWriter, r *http.Request, rest 
 	if !s.publicAuthorized(r, sh) {
 		page := publicPage{NeedPassword: true, Base: base}
 		if r.Method == http.MethodPost && (sub == "" || strings.HasPrefix(sub, "authenticate")) {
-			if checkSharePassword(sh, r.FormValue("password")) {
+			ok, err := s.checkSharePassword(r, sh, r.FormValue("password"))
+			if ok {
 				http.SetCookie(w, &http.Cookie{
 					Name: s.shareCookieName(sh), Value: s.shareCookieValue(sh), Path: "/",
 					HttpOnly: true, SameSite: http.SameSiteLaxMode,
-					Secure: strings.HasPrefix(s.baseURL(r), "https://"),
+					Secure: s.isHTTPS(r),
 				})
 				http.Redirect(w, r, base, http.StatusSeeOther)
 				return
 			}
-			time.Sleep(time.Second)
 			page.Error = "The password is wrong. Try again."
+			if err == errThrottled {
+				page.Error = "Too many wrong passwords. Please wait a while and try again."
+			}
 		}
 		s.renderPublic(w, http.StatusUnauthorized, page)
 		return
@@ -505,11 +520,11 @@ func (s *Server) publicUpload(w http.ResponseWriter, r *http.Request, v *view, v
 			continue
 		}
 		t := v.resolve(joinRel(vpath, freeName(s, v, vpath, name)))
-		if dir.owner.Quota >= 0 && s.quotaAvailable(dir.owner) <= 0 {
-			http.Error(w, "Insufficient storage", http.StatusInsufficientStorage)
-			return
-		}
 		if _, _, err := s.storeFile(t.owner, t.rel, part, uploadOpts{expected: -1}); err != nil {
+			if errors.Is(err, errQuota) {
+				http.Error(w, "Insufficient storage", http.StatusInsufficientStorage)
+				return
+			}
 			s.log.Printf("public upload: %v", err)
 			http.Error(w, "Upload failed", http.StatusInternalServerError)
 			return

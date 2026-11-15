@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -40,8 +41,16 @@ type Config struct {
 	// API. Zero disables periodic rescans (a scan still runs at startup).
 	RescanInterval time.Duration
 	// SMTP is used for password reset emails (optional).
-	SMTP   SMTPConfig
-	Logger *log.Logger
+	SMTP SMTPConfig
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For/-Host/
+	// -Proto headers are believed. nil means DefaultTrustedProxies.
+	TrustedProxies []netip.Prefix
+	// DiskReserve is the free disk space uploads must leave on the data
+	// disk. 0 means 256 MiB, negative disables the check.
+	DiskReserve int64
+	Logger      *log.Logger
+	// Modules are added to the built-in ones (Files, Calendar, …).
+	Modules []Module
 }
 
 type Server struct {
@@ -52,11 +61,24 @@ type Server struct {
 	pwSessions pwSessionStore
 	prefix     string // path prefix taken from BaseURL, e.g. "/nextcloud"
 
-	fsMu       sync.Mutex // serializes file system + file metadata changes
-	authCache  sync.Map
-	previewSem chan struct{}
-	ffmpeg     string
-	log        *log.Logger
+	fsMu         sync.Mutex // serializes file system + file metadata changes
+	authCache    sync.Map
+	basicPWNoted sync.Map    // user id -> last time basic auth with the account password was recorded
+	fails        failLimiter // failed login attempts (brute force protection)
+	logins       loginStore  // logins waiting for a second factor / grant
+	flowStarts   failLimiter // login flow v2 starts per client
+	previewSem   chan struct{}
+	ffmpeg       string
+	log          *log.Logger
+
+	events       *EventBus
+	modules      []ModuleState
+	exact        map[string]http.HandlerFunc
+	prefixes     []prefixRoute
+	nav          []NavItem
+	fileActions  []FileAction
+	newFileTypes []NewFileType
+	jobs         []moduleJob
 }
 
 func New(cfg Config) (*Server, error) {
@@ -70,6 +92,9 @@ func New(cfg Config) (*Server, error) {
 		cfg.Logger = log.New(os.Stderr, "", log.LstdFlags)
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.TrustedProxies == nil {
+		cfg.TrustedProxies, _ = ParseTrustedProxies(DefaultTrustedProxies)
+	}
 	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "users"), 0o750); err != nil {
 		return nil, err
 	}
@@ -78,6 +103,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4)}
+	s.events = newEventBus(s.log.Printf)
 	if cfg.BaseURL != "" {
 		u, err := url.Parse(cfg.BaseURL)
 		if err != nil || u.Scheme == "" || u.Host == "" {
@@ -94,8 +120,15 @@ func New(cfg Config) (*Server, error) {
 	if s.secret, err = s.configValue("secret", func() string { return randHex(32) }); err != nil {
 		return nil, err
 	}
+	if cfg.SMTP.enabled() && cfg.BaseURL == "" {
+		cfg.Logger.Printf("warning: password reset emails are disabled until the server address is set with -base-url")
+	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		s.ffmpeg = p
+	}
+	if err := s.initModules(append(builtinModules(), cfg.Modules...)); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return s, nil
 }
@@ -105,6 +138,7 @@ func (s *Server) Close() error { return s.db.Close() }
 // Run starts background maintenance (initial scan, periodic rescans and
 // cleanup of stale uploads / login flows) until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) {
+	s.runJobs(ctx)
 	s.rescanAll()
 	s.fixDirMtimesOnce()
 	cleanup := time.NewTicker(time.Hour)
@@ -182,6 +216,9 @@ func (s *Server) cleanup() {
 	for _, u := range users {
 		s.cleanupUploads(u)
 	}
+	s.fails.prune()
+	s.flowStarts.prune()
+	s.logins.prune()
 }
 
 // --- HTTP entry point ---
@@ -219,6 +256,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.log.Printf("%s %s %d %dB %s", r.Method, r.URL.RequestURI(), sw.status, sw.n, time.Since(start).Round(time.Millisecond))
 	}()
+	s.setSecurityHeaders(sw, r)
 	s.route(sw, r)
 }
 
@@ -271,46 +309,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePublicPreview(w, r, p[len("/apps/files_sharing/publicpreview/"):])
 	case p == "/public.php/webdav" || strings.HasPrefix(p, "/public.php/webdav/") || strings.HasPrefix(p, "/public.php/dav/files/"):
 		s.handlePublicDAV(w, r, p)
-	case strings.HasPrefix(p, "/apps/photos/public/"):
-		s.handlePublicAlbum(w, r, p[len("/apps/photos/public/"):])
-	case p == bwPrefix || strings.HasPrefix(p, bwPrefix+"/"):
-		s.handleBitwarden(w, r, p[len(bwPrefix):])
-	case strings.HasPrefix(p, pwAPIPrefix):
-		s.handlePasswordsAPI(w, r, p[len(pwAPIPrefix):])
-	case strings.HasPrefix(p, "/apps/passwords/js/"):
-		s.handleWebAsset(w, r, p[len("/apps/passwords/js/"):])
-	case strings.HasPrefix(p, "/apps/files/js/"):
-		s.handleWebAsset(w, r, p[len("/apps/files/js/"):])
-	case p == "/apps/passwords/setup":
-		s.handlePasswordsSetup(w, r)
-	case p == "/apps/passwords" || p == "/apps/passwords/":
-		s.handleWebPasswords(w, r)
-	case p == "/apps/calendar" || p == "/apps/calendar/":
-		s.handleWebCalendar(w, r)
-	case p == "/apps/calendar/event":
-		s.handleWebEvent(w, r)
-	case p == "/apps/calendar/import" || p == "/apps/calendar/export":
-		s.handleCalendarFile(w, r, p[len("/apps/calendar/"):])
-	case strings.HasPrefix(p, "/apps/tasks/api/"):
-		s.handleTasksAPI(w, r, p[len("/apps/tasks/api/"):])
-	case p == "/apps/tasks":
-		http.Redirect(w, r, s.prefix+tasksURL, http.StatusMovedPermanently)
-	case strings.HasPrefix(p, "/apps/tasks/"):
-		s.handleTasksApp(w, r, p[len("/apps/tasks/"):])
-	case p == "/apps/contacts" || p == "/apps/contacts/":
-		s.handleWebContacts(w, r)
-	case p == "/apps/contacts/edit":
-		s.handleWebContactEdit(w, r)
-	case p == "/apps/contacts/duplicates":
-		s.handleWebContactDupes(w, r)
-	case p == "/apps/contacts/import" || p == "/apps/contacts/export" || p == "/apps/contacts/photo":
-		s.handleContactFile(w, r, p[len("/apps/contacts/"):])
-	case p == "/apps/files" || p == "/apps/files/":
-		s.handleWebFiles(w, r, "")
-	case p == "/apps/files/share":
-		s.handleWebShare(w, r)
-	case p == "/apps/files/upload" || p == "/apps/files/zip" || p == "/apps/files/view" || p == "/apps/files/folders":
-		s.handleWebFiles(w, r, p[len("/apps/files/"):])
 	case p == "/login":
 		s.handleWebLogin(w, r)
 	case p == "/login/forgot":
@@ -323,14 +321,14 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleLogo(w, r)
 	case p == "/logout":
 		s.handleWebLogout(w, r)
-	case strings.HasPrefix(p, "/apps/notes/api/"):
-		s.handleNotes(w, r, p[len("/apps/notes/api/"):])
 	case p == "/core/img/logo/logo.svg" || strings.HasPrefix(p, "/apps/theming/"):
 		s.handleLogo(w, r)
 	case p == "/":
 		s.handleWebRoot(w, r)
 	default:
-		http.NotFound(w, r)
+		if !s.routeModule(w, r, p) {
+			http.NotFound(w, r)
+		}
 	}
 }
 
@@ -343,12 +341,16 @@ func (s *Server) baseURL(r *http.Request) string {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
-		scheme = strings.TrimSpace(strings.Split(p, ",")[0])
-	}
 	host := r.Host
-	if h := r.Header.Get("X-Forwarded-Host"); h != "" {
-		host = strings.TrimSpace(strings.Split(h, ",")[0])
+	// Only a trusted reverse proxy may tell us the public address; anyone
+	// else could use it to point generated links at another site.
+	if s.trustedProxy(remoteAddr(r)) {
+		if p := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])); p == "http" || p == "https" {
+			scheme = p
+		}
+		if h := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); h != "" {
+			host = h
+		}
 	}
 	return scheme + "://" + host
 }
