@@ -30,7 +30,6 @@ func New() server.Module {
 		Noun:        "document",
 		Folder:      "/Documents",
 		Exts:        []string{".docx", ".md", ".markdown"},
-		Exclude:     []string{".slides.md"},
 		NewExt:      ".docx",
 		NewContent:  newDocument,
 		Decode:      decode,

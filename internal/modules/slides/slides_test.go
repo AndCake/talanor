@@ -13,6 +13,7 @@ import (
 	"gonext/internal/modules/docs"
 	"gonext/internal/modules/sheets"
 	"gonext/internal/modules/slides"
+	"gonext/internal/modules/slides/pptx"
 	"gonext/internal/server"
 )
 
@@ -39,7 +40,9 @@ func TestEditorsTogether(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
-	put("/Talk.slides.md", "# Talk\n")
+	deck, _ := pptx.Encode(pptx.New("Talk"), nil)
+	put("/Talk.pptx", string(deck))
+	put("/Old.slides.md", "# Old\n")
 	put("/Notes.md", "# Notes\n")
 	put("/Budget.csv", "a,b\n")
 
@@ -61,7 +64,7 @@ func TestEditorsTogether(t *testing.T) {
 
 	_, files := get("/index.php/apps/files/?dir=/")
 	for _, want := range []string{
-		`/apps/slides/edit?path=%2FTalk.slides.md`, `/apps/docs/edit?path=%2FNotes.md`, `/apps/sheets/edit?path=%2FBudget.csv`,
+		`/apps/slides/edit?path=%2FTalk.pptx`, `/apps/docs/edit?path=%2FOld.slides.md`, `/apps/docs/edit?path=%2FNotes.md`, `/apps/sheets/edit?path=%2FBudget.csv`,
 		"New document", "New spreadsheet", "New presentation",
 	} {
 		if !strings.Contains(files, want) {
@@ -73,21 +76,21 @@ func TestEditorsTogether(t *testing.T) {
 			t.Errorf("app bar has %s", tab)
 		}
 	}
-	if strings.Contains(files, `/apps/docs/edit?path=%2FTalk.slides.md`) {
+	if strings.Contains(files, `/apps/docs/edit?path=%2FTalk.pptx`) {
 		t.Error("presentation opens in Documents")
 	}
 	_, docList := get("/index.php/apps/docs/")
-	if !strings.Contains(docList, ">Notes</a>") || strings.Contains(docList, "Talk") {
+	if !strings.Contains(docList, ">Notes</a>") || strings.Contains(docList, ">Talk</a>") {
 		t.Errorf("documents list wrong")
 	}
 	_, slideList := get("/index.php/apps/slides/")
 	if !strings.Contains(slideList, ">Talk</a>") || strings.Contains(slideList, ">Notes</a>") {
 		t.Errorf("slides list wrong")
 	}
-	if code, page := get("/index.php/apps/slides/edit?path=/Talk.slides.md"); code != 200 || !strings.Contains(page, "sl-present") {
+	if code, page := get("/index.php/apps/slides/edit?path=/Talk.pptx"); code != 200 || !strings.Contains(page, "sl-canvas") {
 		t.Errorf("slides editor: %d", code)
 	}
-	if code, _ := get("/index.php/apps/docs/edit?path=/Talk.slides.md"); code != 404 {
+	if code, _ := get("/index.php/apps/docs/edit?path=/Talk.pptx"); code != 404 {
 		t.Errorf("documents opened a presentation: %d", code)
 	}
 	if code, page := get("/index.php/apps/sheets/edit?path=/Budget.csv"); code != 200 || !strings.Contains(page, "sh-grid") {
@@ -102,7 +105,7 @@ func TestEditorsTogether(t *testing.T) {
 	_, page := get("/index.php/apps/slides/")
 	csrf := strings.SplitN(strings.SplitN(page, `name="csrf" value="`, 2)[1], `"`, 2)[0]
 	resp, _ = c.PostForm(ts.URL+"/index.php/apps/slides/", url.Values{"csrf": {csrf}, "name": {"Pitch"}})
-	if loc := resp.Header.Get("Location"); !strings.HasSuffix(loc, "path=%2FDocuments%2FPitch.slides.md") {
+	if loc := resp.Header.Get("Location"); !strings.HasSuffix(loc, "path=%2FDocuments%2FPitch.pptx") {
 		t.Errorf("new presentation at %q", loc)
 	}
 }

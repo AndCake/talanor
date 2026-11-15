@@ -1,16 +1,16 @@
-// Package slides is the Slides module: presentations written together as
-// Markdown (".slides.md" files). Slides are separated by a horizontal
-// line ("---"), and a paragraph starting with "Note:" begins a slide's
-// speaker notes. The files also work with Markdown slide tools like Marp
-// or reveal.js.
+// Package slides is the Slides module: collaborative presentations stored
+// as PowerPoint files (.pptx), with freely positioned text boxes and
+// pictures, backgrounds and speaker notes.
 package slides
 
 import (
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"strings"
 
 	"gonext/internal/collab"
+	"gonext/internal/modules/slides/pptx"
 	"gonext/internal/server"
 )
 
@@ -20,40 +20,65 @@ import (
 //go:embed assets
 var assets embed.FS
 
-func newDeck(title string) []byte {
-	title = strings.TrimSpace(title)
-	return []byte("# " + title + "\n\nSubtitle or your name\n\n---\n\n## First point\n\n* Something worth saying\n* Something else\n\nNote: Speaker notes go below a line starting with \"Note:\". Only you see them in the presenter view.\n")
-}
-
 // New returns the Slides module.
 func New() server.Module {
 	sub, _ := fs.Sub(assets, "assets")
 	return collab.NewEditorModule(collab.EditorConfig{
 		ID:          "slides",
 		Name:        "Slides",
-		Description: "Collaborative presentations written in Markdown",
+		Description: "Collaborative presentations (.pptx)",
 		Noun:        "presentation",
 		Folder:      "/Documents",
-		Exts:        []string{".slides.md"},
-		NewExt:      ".slides.md",
-		NewContent:  newDeck,
-		Intro:       "Presentations are Markdown files (name.slides.md): a horizontal line starts a new slide, and a paragraph beginning with \"Note:\" holds the speaker notes.",
-		Script:      "slides.js",
-		Style:       "slides.css",
-		Assets:      sub,
-		EditorBody: `{{if .CanWrite}}<div id="dc-toolbar" class="dc-toolbar" role="toolbar" aria-label="Formatting"></div>{{end}}
-<div class="sl-layout">
-<div class="dc-page"><div id="dc-editor"></div></div>
-<aside class="sl-side" aria-label="Slides">
-<div class="sl-tools">
-<button class="btn" type="button" id="sl-present" title="Present (Esc ends, S opens the presenter view)">Present</button>
-<button class="btn light" type="button" id="sl-presenter" title="Present with notes, next slide and timer in a second window">Presenter view</button>
-{{if .CanWrite}}<button class="btn light" type="button" id="sl-add">Add slide</button>{{end}}
-<span class="sp"></span><span id="sl-counter"></span>
+		Exts:        []string{".pptx"},
+		NewExt:      ".pptx",
+		NewContent: func(title string) []byte {
+			b, _ := pptx.Encode(pptx.New(title), nil)
+			return b
+		},
+		Decode: decode,
+		Encode: encode,
+		Images: true,
+		Intro:  "Presentations are PowerPoint files (.pptx), which PowerPoint, LibreOffice Impress, Keynote and Google Slides open too.",
+		Script: "slides.js",
+		Style:  "slides.css",
+		Assets: sub,
+		EditorBody: `<div id="sl-notice" class="sl-notice" hidden></div>
+<div id="sl-toolbar" class="sl-toolbar" role="toolbar" aria-label="Slide tools"></div>
+<div class="sl-main">
+<nav id="sl-sorter" class="sl-sorter" aria-label="Slides"></nav>
+<div class="sl-center">
+<div id="sl-stage" class="sl-stage"><div id="sl-canvas" class="sl-canvas"></div></div>
+<label class="sl-notes-label" for="sl-notes">Speaker notes</label>
+<textarea id="sl-notes" class="sl-notes" placeholder="Notes for the presenter"{{if not .CanWrite}} readonly{{end}}></textarea>
 </div>
-<div id="sl-stage"></div>
-<div id="sl-strip"></div>
-</aside>
 </div>`,
 	})
+}
+
+func decode(name string, data []byte, media collab.Media) (string, string, error) {
+	if len(data) == 0 {
+		data, _ = pptx.Encode(pptx.New(""), nil)
+	}
+	p, unsupported, err := pptx.Decode(data, media)
+	if err != nil {
+		return "", "", err
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return "", "", err
+	}
+	notice := ""
+	if len(unsupported) > 0 {
+		notice = "This presentation contains " + strings.Join(unsupported, ", ") +
+			", which this editor cannot keep. It is open read only; make an editable copy to work on it without them."
+	}
+	return string(b), notice, nil
+}
+
+func encode(name string, content []byte, media collab.Media) ([]byte, error) {
+	p, err := pptx.ParseJSON(content)
+	if err != nil {
+		return nil, err
+	}
+	return pptx.Encode(p, media)
 }

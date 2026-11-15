@@ -530,7 +530,7 @@ export function cropDialog(src, nw, nh, crop, done) {
 }
 
 /** A dialog to pick a picture from the user's files; calls pick(path). */
-function filePicker(api, file, pick) {
+export function filePicker(api, file, pick) {
   const list = el('div', { class: 'dc-picker' });
   const crumbs = el('div', { class: 'dc-picker-crumbs' });
   const body = el('div', {}, crumbs, list);

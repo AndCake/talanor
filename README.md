@@ -189,35 +189,19 @@ Documents, spreadsheets and presentations are created from the Files app
   keep (charts, pivot tables, macros, …) open read only, with a button to make
   an editable copy. `.csv` files open too (values and formulas only) and can
   be converted to `.xlsx`.
-- **Slides**: presentations written as Markdown (`name.slides.md`; a
-  horizontal line starts a new slide, a paragraph beginning with `Note:`
-  holds the speaker notes), with a live preview, full screen presenting and
-  a presenter window with notes, the next slide and a timer.
-- **Calendar**: a month view of all calendars, including the ones shared
-  with you (an agenda list on phones), with recurring events expanded. Add, edit, move and delete events (title,
-  time or all day, location, description, simple repetition) and delete a
-  single occurrence of a repeating event. Create, rename, recolor, hide and
-  delete calendars, share them with other users, import `.ics` files and
-  export calendars. Times are
-  shown in your time zone, which is taken from the browser on the first
-  visit and can be changed on the page.
-- **Contacts**: list with search and address book filter, contact details
-  with photos, an editor (name, organization, emails, phones, addresses,
-  websites, birthday, groups, notes), moving contacts between address
-  books, `.vcf` import and export, and managing address books.
-- **Tasks**: kanban boards on top of your task lists, see
-  [Tasks (kanban boards)](#tasks-kanban-boards).
-- **Passwords**: a password manager for the Passwords app's vault. It can
-  set up encryption, unlock with the master password, list, search, show,
-  copy, add, edit and delete entries, generate passwords, and change or
-  reset the master password. Decryption happens in the browser using
-  libsodium.js, which is embedded in the binary (see
-  `internal/server/webassets/LIBSODIUM-LICENSE.txt`). Neither the master
-  password nor any decrypted data reaches the server. The Murena backup key
-  entry is shown but protected against changes. The same page sets up the
-  [Bitwarden vault](#bitwarden) and lists or logs out its devices.
-- **Account**: change display name, email and login password, and see or
-  revoke the devices (app passwords) connected to the account.
+- **Slides**: presentations edited together, stored as `.pptx` (opens in
+  PowerPoint, LibreOffice Impress, Keynote, Google Slides). Text boxes and
+  pictures go anywhere on the slide: drag to move, handles to resize, a round
+  handle to rotate; double-click a text box to write in it (fonts, sizes,
+  colours, bold/italic/underline, alignment, bullets, numbering, indent).
+  Text boxes can have a fill and a border; pictures can be uploaded, pasted,
+  dropped or picked from Files, and cropped. Slides get a colour or a picture
+  as background, speaker notes, and can be added from simple layouts,
+  duplicated, reordered by dragging and deleted. Present full screen (F5),
+  with a presenter window (notes, next slide, timer), or print / save as PDF.
+  PowerPoint files with things the editor cannot keep (animations,
+  transitions, charts, tables, SmartArt, other shapes, master slide design
+  elements, …) open read only, with a button to make an editable copy.
 
 The calendar and contact editors change only the fields you edit: alarms,
 attendees, custom labels (e.g. from an iPhone), photos and any other

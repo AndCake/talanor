@@ -231,6 +231,46 @@ for (const x of [da, db, dc]) x.c.close();
   await dav('DELETE', docxPath);
 }
 
+// --- Presentation ---
+{
+  const { presentationToYDoc, yDocToPresentation } = await import('../slides/main.js');
+  const model = await import('../slides/model.js');
+  const res = await A.fetch('/index.php/apps/slides/');
+  const csrf = ((await res.text()).match(/name="csrf" value="([^"]+)"/) || [])[1];
+  const created = await A.fetch('/index.php/apps/slides/', {
+    method: 'POST', body: new URLSearchParams({ csrf, name: 'e2e-' + stamp }),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  const pptxPath = decodeURIComponent((created.headers.get('location') || '').split('path=')[1] || '').replace(/\+/g, ' ');
+  check('pptx: new presentation created', pptxPath.endsWith('.pptx'), pptxPath);
+  const ser = (d) => JSON.stringify(yDocToPresentation(d));
+  const pa = await open(A, 'slides', pptxPath, (c) => presentationToYDoc(c), ser);
+  const pb = await open(B, 'slides', pptxPath, (c) => presentationToYDoc(c), ser);
+  const first = model.slideIds(pa.c.doc)[0];
+  pa.c.doc.transact(() => model.addElement(pa.c.doc, first, {
+    type: 'text', x: 10, y: 20, w: 300, h: 50,
+    text: { type: 'doc', content: [{ type: 'paragraph', attrs: { align: null, level: 0, list: null }, content: [{ type: 'text', text: 'Box from A' }] }] },
+  }, 9));
+  pb.c.doc.transact(() => model.notesText(pb.c.doc, first).insert(0, 'Notes from B'));
+  await until('pptx merged', () => ser(pa.c.doc) === ser(pb.c.doc) && ser(pa.c.doc).includes('Box from A') && ser(pa.c.doc).includes('Notes from B'))
+    .then(() => check('pptx: concurrent edits merged identically', true))
+    .catch(() => check('pptx: concurrent edits merged identically', false));
+  await until('pptx saved', () => pa.statuses.includes('saved') || pb.statuses.includes('saved'), 8000).catch(() => {});
+  await new Promise((r) => setTimeout(r, 300));
+  pa.c.close();
+  pb.c.close();
+  const url = new URL('/remote.php/webdav' + pptxPath.split('/').map(encodeURIComponent).join('/'), base);
+  const auth = { Authorization: 'Basic ' + btoa(user + ':' + pass) };
+  const bytes = await (await nativeFetch(url, { headers: auth })).arrayBuffer();
+  check('pptx: the saved file is a PowerPoint file', new Uint8Array(bytes)[0] === 0x50);
+  await nativeFetch(url, { method: 'PUT', body: bytes, headers: auth });
+  let seeded = '';
+  const pc = await open(C, 'slides', pptxPath, (c) => ((seeded = c), presentationToYDoc(c)), ser);
+  check('pptx: both edits are in the file', seeded.includes('Box from A') && seeded.includes('Notes from B'), seeded.slice(0, 300));
+  pc.c.close();
+  await dav('DELETE', pptxPath);
+}
+
 await dav('DELETE', csvPath);
 await dav('DELETE', mdPath);
 console.log(failures ? `${failures} check(s) failed` : 'all checks passed');
