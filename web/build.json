@@ -1,0 +1,16 @@
+{
+  "bundles": [
+    {
+      "in": "docs/entry.js",
+      "out": "internal/modules/docs/assets/docs.js"
+    },
+    {
+      "in": "sheets/entry.js",
+      "out": "internal/modules/sheets/assets/sheets.js"
+    },
+    {
+      "in": "slides/entry.js",
+      "out": "internal/modules/slides/assets/slides.js"
+    }
+  ]
+}

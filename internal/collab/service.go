@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,7 +28,9 @@ type Service struct {
 	Hub    *Hub
 	Host   *server.Host
 	Source string   // module id, used as event source of the module's own writes
-	Exts   []string // file extensions the module edits (".md")
+	Exts   []string // file name endings the module edits (".md")
+	// Exclude are endings handled by another module (".slides.md").
+	Exclude []string
 	// Validate checks content before it is written (optional).
 	Validate func(content []byte) error
 }
@@ -39,7 +40,7 @@ type Service struct {
 func NewService(h *server.Host, source, table string, exts []string) (*Service, error) {
 	sv := &Service{Hub: New(h.DB(), table), Host: h, Source: source, Exts: exts}
 	h.Events().Subscribe(server.EventFileWritten, func(ev server.Event) {
-		if ev.Source == source || !sv.handles(ev.Path) {
+		if ev.Source == source || !sv.Handles(ev.Path) {
 			return
 		}
 		if err := sv.Hub.Reset(ev.FileID); err != nil {
@@ -63,10 +64,15 @@ func NewService(h *server.Host, source, table string, exts []string) (*Service, 
 	return sv, nil
 }
 
-func (sv *Service) handles(name string) bool {
-	ext := strings.ToLower(path.Ext(name))
+func (sv *Service) Handles(name string) bool {
+	lower := strings.ToLower(name)
+	for _, e := range sv.Exclude {
+		if strings.HasSuffix(lower, e) {
+			return false
+		}
+	}
 	for _, e := range sv.Exts {
-		if e == ext {
+		if strings.HasSuffix(lower, e) {
 			return true
 		}
 	}
@@ -90,7 +96,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func (sv *Service) file(sess *server.Session, id int64) (*server.FileRef, *server.Files, error) {
 	fs := sv.Host.Files(sess.User)
 	ref, err := fs.ByID(id)
-	if err != nil || ref == nil || !sv.handles(ref.Name) {
+	if err != nil || ref == nil || !sv.Handles(ref.Name) {
 		return nil, nil, server.ErrFileNotFound
 	}
 	return ref, fs, nil

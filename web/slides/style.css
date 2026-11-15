@@ -1,0 +1,52 @@
+/* Slides: editor on the left, preview on the right */
+.sl-layout{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,44%);min-height:0}
+.sl-layout .dc-page{padding:20px 16px 80px;overflow:auto;height:calc(100vh - 52px - 51px - 47px)}
+.sl-layout #dc-editor{max-width:720px}
+.sl-layout .dc-doc{padding:32px 40px;font-size:15px}
+.sl-layout .dc-doc hr{border:0;border-top:2px dashed var(--c);margin:26px -40px;position:relative;overflow:visible}
+.sl-layout .dc-doc hr::after{content:"new slide";position:absolute;right:8px;top:-9px;font-size:11px;color:var(--c);background:var(--card);padding:0 6px}
+.sl-side{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0;height:calc(100vh - 52px - 51px - 47px)}
+.sl-tools{display:flex;align-items:center;gap:8px;padding:10px 14px;flex-wrap:wrap}
+.sl-tools .sp{flex:1}
+#sl-counter{font-size:13px;color:var(--muted)}
+#sl-stage{flex:0 0 auto;height:44%;min-height:180px;display:flex;align-items:center;justify-content:center;padding:0 14px}
+#sl-strip{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(186px,1fr));gap:12px;padding:14px;align-content:start;border-top:1px solid var(--line)}
+.sl-thumb{background:none;border:2px solid transparent;border-radius:6px;padding:0;cursor:pointer;position:relative;justify-self:center}
+.sl-thumb.on{border-color:var(--c)}
+.sl-thumb>span{position:absolute;left:-1px;top:-1px;z-index:1;font-size:11px;background:var(--fg);color:var(--bg);padding:0 5px;border-radius:5px 0 5px 0}
+.sl-box{position:relative;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.25);border-radius:3px;background:#fff;flex:none}
+
+/* The slide itself: always 1280x720, scaled into its box */
+.sl-slide{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;box-sizing:border-box;padding:64px 88px;background:#fff;color:#1f2328;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:34px;line-height:1.4;overflow:hidden;text-align:left}
+.sl-slide h1{font-size:68px;margin:0 0 28px;line-height:1.15;color:#0b4f75}
+.sl-slide h2{font-size:54px;margin:0 0 30px;line-height:1.2;color:#0b4f75}
+.sl-slide h3{font-size:42px;margin:0 0 20px}
+.sl-slide p{margin:0 0 20px}
+.sl-slide ul,.sl-slide ol{margin:0 0 20px;padding-left:48px}
+.sl-slide li{margin:0 0 10px}
+.sl-slide li>p{margin:0}
+.sl-slide blockquote{margin:0 0 20px;padding-left:28px;border-left:6px solid #0082c9;color:#555}
+.sl-slide code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em;background:#f0f3f6;padding:2px 8px;border-radius:6px}
+.sl-slide pre{background:#f0f3f6;padding:24px 28px;border-radius:10px;font-size:26px;line-height:1.4;overflow:hidden}
+.sl-slide pre code{background:none;padding:0;font-size:inherit}
+.sl-slide img{max-width:100%;max-height:520px}
+.sl-slide a{color:#0082c9}
+.sl-slide.title{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:linear-gradient(135deg,#0082c9,#0b4f75);color:#fff}
+.sl-slide.title h1{color:#fff;font-size:82px}
+.sl-slide.title p{font-size:38px;opacity:.9}
+
+/* Presenting */
+.sl-present{position:fixed;inset:0;z-index:1000;background:#000;display:flex;align-items:center;justify-content:center;cursor:pointer;outline:none}
+.sl-present .sl-box{box-shadow:none;border-radius:0}
+.sl-presenter-body{margin:0;background:#16181c;color:#e8e8e8;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.sl-pv{display:flex;gap:24px;padding:20px;height:100vh;box-sizing:border-box}
+.sl-pv-main{flex:1;display:flex;align-items:center;justify-content:center}
+.sl-pv-side{width:34%;max-width:360px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.sl-pv-bar{display:flex;justify-content:space-between;align-items:baseline}
+.sl-pv-time{font-size:32px;font-variant-numeric:tabular-nums}
+.sl-pv-label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#9da3ab;margin-top:8px}
+.sl-pv-notes{flex:1;overflow:auto;font-size:20px;line-height:1.5;white-space:pre-wrap}
+.sl-pv-btns{display:flex;gap:8px}
+.sl-pv-btns button{flex:1;padding:12px;font-size:16px;border-radius:8px;border:0;background:#0082c9;color:#fff;cursor:pointer}
+@media (max-width:900px){.sl-layout{grid-template-columns:minmax(0,1fr)}.sl-side{display:none}}

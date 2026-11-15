@@ -167,6 +167,16 @@ Open the server address in a browser and log in with your account password.
   drop), create folders, rename, move, copy, delete, and leave shares. Right
   click a file for its menu; select several to move, download or delete them
   together.
+- **Documents**: write Markdown documents together in a rich text editor
+  (headings, lists, links, code, quotes), with everyone's cursor visible and
+  changes saved automatically. Documents are ordinary `.md` files.
+- **Sheets**: spreadsheets with formulas (SUM, AVERAGE, IF, VLOOKUP,
+  SUMIF, …), edited together live. They are stored as `.csv` files, with
+  formulas kept as `=…` text that other spreadsheet programs understand.
+- **Slides**: presentations written as Markdown (`name.slides.md`; a
+  horizontal line starts a new slide, a paragraph beginning with `Note:`
+  holds the speaker notes), with a live preview, full screen presenting and
+  a presenter window with notes, the next slide and a timer.
 - **Calendar**: a month view of all calendars, including the ones shared
   with you (an agenda list on phones), with recurring events expanded. Add, edit, move and delete events (title,
   time or all day, location, description, simple repetition) and delete a
@@ -544,11 +554,26 @@ minutes (`-rescan`).
   Tasks are synced but not shown on the web.
 - Users are managed from the command line.
 
+## Modules
+
+Apart from the core (accounts, WebDAV, CalDAV/CardDAV and the sync apps),
+the apps are modules that can be switched off:
+
+```sh
+gonext module list
+gonext module disable passwords   # applied at the next start
+```
+
 ## Development
 
 ```sh
 go test ./...
 ```
+
+The editors' JavaScript lives in `web/` and is bundled into
+`internal/modules/*/assets/` (committed) by a pure-Go tool, so Node.js is not
+needed: `go -C tools/jsbuild run . build`. JavaScript tests run with Deno:
+`cd web && deno test --no-check --allow-env`.
 
 The tests in `internal/server/server_test.go` exercise the HTTP API end to
 end: login flows, WebDAV, chunked uploads, search, previews, the Notes API,

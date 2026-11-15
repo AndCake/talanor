@@ -41,6 +41,7 @@ export function colorFor(name) {
  *   onStatus(status, detail)            "connecting" | "online" | "offline" | "saving" | "saved" | "unsaved" | "error"
  *   onReset(kind)                       "reset" (changed elsewhere) | "deleted" | "stale"
  *   onPeers(list)                       [{clientID, name, color, ...state}]
+ *   fetch, EventSource                  optional replacements (tests)
  */
 export class Collab {
   constructor(options) {
@@ -92,7 +93,8 @@ export class Collab {
 
   connect() {
     this.status('connecting');
-    const es = new EventSource(this.url('events?file=' + this.o.file + '&client=' + this.client));
+    const ES = this.o.EventSource || EventSource;
+    const es = new ES(this.url('events?file=' + this.o.file + '&client=' + this.client));
     this.es = es;
     es.addEventListener('init', (e) => this.onInit(JSON.parse(e.data)));
     es.addEventListener('update', (e) => {
@@ -116,7 +118,7 @@ export class Collab {
     es.addEventListener('deleted', () => this.reset('deleted'));
     es.onerror = () => {
       if (this.closed) return;
-      if (es.readyState === EventSource.CLOSED) {
+      if (es.readyState === ES.CLOSED) {
         // The server refused the stream (logged out, file gone): retry slowly.
         this.status('offline');
         setTimeout(() => !this.closed && this.connect(), 5000);
@@ -184,7 +186,7 @@ export class Collab {
 
   async post(name, body, keepalive) {
     try {
-      const res = await fetch(this.url(name), {
+      const res = await (this.o.fetch || fetch)(this.url(name), {
         method: 'POST',
         credentials: 'same-origin',
         keepalive: !!keepalive,

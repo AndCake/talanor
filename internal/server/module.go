@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -15,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,7 +64,7 @@ type NavItem struct {
 // FileAction lets a module open files from the Files app ("Open in Documents").
 type FileAction struct {
 	Label string
-	Exts  []string // lower case, with dot: ".md"
+	Exts  []string // file name endings, lower case: ".md", ".slides.md" (the longest match wins)
 	// Default makes clicking the file name open it with this action
 	// instead of the preview.
 	Default bool
@@ -216,21 +219,24 @@ func (s *Server) runJobs(ctx context.Context) {
 	}
 }
 
-// fileActionFor returns the action that opens name by default, if any.
+// fileActionFor returns the action for a file name; the longest matching
+// ending wins (".slides.md" before ".md").
 func (s *Server) fileActionFor(name string, defaultOnly bool) *FileAction {
-	ext := strings.ToLower(path.Ext(name))
+	lower := strings.ToLower(name)
+	var best *FileAction
+	bestLen := 0
 	for i := range s.fileActions {
 		a := &s.fileActions[i]
 		if defaultOnly && !a.Default {
 			continue
 		}
 		for _, e := range a.Exts {
-			if e == ext {
-				return a
+			if strings.HasSuffix(lower, e) && len(e) > bestLen {
+				best, bestLen = a, len(e)
 			}
 		}
 	}
-	return nil
+	return best
 }
 
 // createNewFile handles the Files app's "New …" entries.
@@ -243,34 +249,15 @@ func (s *Server) createNewFile(v *view, dir string, typ int, name string) (strin
 	if name == "" {
 		name = nt.Name
 	}
-	if !strings.EqualFold(path.Ext(name), nt.Ext) {
+	if !strings.HasSuffix(strings.ToLower(name), strings.ToLower(nt.Ext)) {
 		name += nt.Ext
 	}
-	if !validName(name) || strings.Contains(name, "/") {
-		return "", errors.New("invalid name")
+	ref, err := (&Files{s: s, v: v}).Create("/"+dir, name, nt.Content, false)
+	if err != nil {
+		return "", err
 	}
-	parent, err := v.stat(dir)
-	if err != nil || parent == nil || !parent.fi.IsDir || parent.perms&permCreate == 0 {
-		return "", errors.New("not allowed to create files here")
-	}
-	if n, _ := v.stat(joinRel(dir, name)); n != nil {
-		ext := path.Ext(name)
-		base := strings.TrimSuffix(name, ext)
-		for i := 2; ; i++ {
-			cand := fmt.Sprintf("%s %d%s", base, i, ext)
-			if n, _ := v.stat(joinRel(dir, cand)); n == nil {
-				name = cand
-				break
-			}
-		}
-	}
-	vp := joinRel(dir, name)
-	t := v.resolve(vp)
-	if _, _, err := s.storeFile(t.owner, t.rel, strings.NewReader(string(nt.Content)), uploadOpts{expected: -1}); err != nil {
-		return "", errors.New("could not create the file")
-	}
-	if a := s.fileActionFor(name, false); a != nil {
-		return s.prefix + "/index.php" + a.URL("/"+vp), nil
+	if a := s.fileActionFor(ref.Name, false); a != nil {
+		return s.prefix + "/index.php" + a.URL(ref.Path), nil
 	}
 	return s.filesURL(dir, "", ""), nil
 }
@@ -461,8 +448,28 @@ func serveStatic(w http.ResponseWriter, r *http.Request, name string, data []byt
 		return
 	}
 	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if len(data) > 1024 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		gz, ok := gzipCache.Load(etag)
+		if !ok {
+			var buf bytes.Buffer
+			zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+			zw.Write(data)
+			zw.Close()
+			gz, _ = gzipCache.LoadOrStore(etag, buf.Bytes())
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(gz.([]byte))))
+		if r.Method != http.MethodHead {
+			w.Write(gz.([]byte))
+		}
+		return
+	}
 	w.Write(data)
 }
+
+// gzipCache keeps compressed static assets by ETag.
+var gzipCache sync.Map
 
 // --- files ---
 
@@ -563,6 +570,80 @@ func (f *Files) Write(ref *FileRef, data []byte, source string) (*FileRef, error
 		return nil, ErrFileNotFound
 	}
 	return f.ref(n), nil
+}
+
+// Create stores a new file in dir ("/Documents"). If the name is taken, a
+// number is added ("Notes 2.md"). With mkdir, missing folders are created.
+func (f *Files) Create(dir, name string, data []byte, mkdir bool) (*FileRef, error) {
+	rel, ok := cleanRel(dir)
+	if !ok {
+		return nil, errors.New("invalid folder")
+	}
+	name = strings.TrimSpace(name)
+	if !validName(name) || strings.Contains(name, "/") {
+		return nil, errors.New("invalid name")
+	}
+	var parent *node
+	var err error
+	if mkdir {
+		parent, err = f.s.mkdirAll(f.v, rel)
+	} else {
+		parent, err = f.v.stat(rel)
+	}
+	if err != nil || parent == nil || !parent.fi.IsDir || parent.perms&permCreate == 0 {
+		return nil, errors.New("not allowed to create files here")
+	}
+	if n, _ := f.v.stat(joinRel(rel, name)); n != nil {
+		ext := path.Ext(name)
+		base := strings.TrimSuffix(name, ext)
+		for i := 2; ; i++ {
+			cand := fmt.Sprintf("%s %d%s", base, i, ext)
+			if n, _ := f.v.stat(joinRel(rel, cand)); n == nil {
+				name = cand
+				break
+			}
+		}
+	}
+	vp := joinRel(rel, name)
+	t := f.v.resolve(vp)
+	if _, _, err := f.s.storeFile(t.owner, t.rel, strings.NewReader(string(data)), uploadOpts{expected: int64(len(data))}); err != nil {
+		if errors.Is(err, errQuota) {
+			return nil, errors.New("not enough storage space")
+		}
+		return nil, errors.New("could not create the file")
+	}
+	return f.Stat("/" + vp)
+}
+
+// Recent lists the user's own files with one of the extensions, newest first.
+func (f *Files) Recent(exts []string, limit int) ([]*FileRef, error) {
+	if len(exts) == 0 || f.v.user == nil {
+		return nil, nil
+	}
+	conds := make([]string, len(exts))
+	args := []any{f.v.user.ID}
+	for i, e := range exts {
+		conds[i] = "lower(name) LIKE ?"
+		args = append(args, "%"+strings.ToLower(e))
+	}
+	args = append(args, limit)
+	rows, err := f.s.db.Query(`SELECT `+fileCols+` FROM files WHERE user_id=? AND is_dir=0 AND (`+strings.Join(conds, " OR ")+`)
+		ORDER BY mtime DESC LIMIT ?`, args...)
+	files, err := collectFiles(rows, err)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileRef, 0, len(files))
+	for _, fi := range files {
+		out = append(out, f.ref(f.v.nodeFor(fi, fi.Path)))
+	}
+	return out, nil
+}
+
+// DownloadURL is the address that downloads a file (vpath as seen by the user).
+func (h *Host) DownloadURL(vpath string) string {
+	rel, _ := cleanRel(vpath)
+	return h.s.prefix + "/remote.php/webdav/" + encodePath(rel)
 }
 
 // FilesURL links to a folder in the Files app.

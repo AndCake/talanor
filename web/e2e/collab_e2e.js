@@ -1,0 +1,199 @@
+// End-to-end check of real-time collaboration against a running server:
+// two simulated browsers (the real client code from web/collab) edit the
+// same spreadsheet and the same document, and the saved files are checked
+// over WebDAV.
+//
+//   deno run --allow-net --allow-env e2e/collab_e2e.js http://127.0.0.1:8080 user password
+//
+// It creates /Documents/e2e-*.csv and e2e-*.md in the user's files.
+
+const [base, user, pass] = Deno.args;
+if (!pass) {
+  console.error('usage: collab_e2e.js <server url> <user> <password>');
+  Deno.exit(2);
+}
+
+const nativeFetch = globalThis.fetch;
+
+// --- a minimal browser for the client code: cookies, EventSource, window ---
+
+function browser() {
+  let cookie = '';
+  const f = async (url, init = {}) => {
+    const headers = new Headers(init.headers || {});
+    if (cookie) headers.set('Cookie', cookie);
+    const res = await nativeFetch(new URL(url, base), { ...init, headers, redirect: 'manual' });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return res;
+  };
+  class SSE {
+    constructor(url) {
+      this.listeners = {};
+      this.readyState = 0;
+      this.ctrl = new AbortController();
+      this.run(url);
+    }
+    addEventListener(type, fn) {
+      (this.listeners[type] ||= []).push(fn);
+    }
+    async run(url) {
+      const res = await f(url, { signal: this.ctrl.signal });
+      this.readyState = 1;
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            let type = 'message', data = '';
+            for (const line of block.split('\n')) {
+              if (line.startsWith('event: ')) type = line.slice(7);
+              else if (line.startsWith('data: ')) data += line.slice(6);
+            }
+            if (data) for (const fn of this.listeners[type] || []) fn({ data });
+          }
+        }
+      } catch { /* closed */ }
+    }
+    close() {
+      this.readyState = 2;
+      this.ctrl.abort();
+    }
+  }
+  SSE.CLOSED = 2;
+  return { fetch: f, EventSource: SSE };
+}
+
+const noop = { addEventListener() {} };
+globalThis.window = noop;
+globalThis.document = { addEventListener() {}, getElementById: () => null, documentElement: { style: {} }, visibilityState: 'visible' };
+
+const { Collab, Y } = await import('../collab/client.js');
+const { csvToYDoc, yDocToCSV } = await import('../sheets/main.js');
+const { markdownToYDoc, yDocToMarkdown } = await import('../docs/editor.js');
+
+async function login(b) {
+  const res = await b.fetch('/index.php/login', {
+    method: 'POST',
+    body: new URLSearchParams({ user, password: pass }),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  if (res.status !== 303) throw new Error('login failed: ' + res.status);
+}
+
+async function dav(method, path, body) {
+  const res = await nativeFetch(new URL('/remote.php/webdav' + path, base), {
+    method, body, headers: { Authorization: 'Basic ' + btoa(user + ':' + pass) },
+  });
+  const text = await res.text();
+  if (res.status >= 300) throw new Error(method + ' ' + path + ': ' + res.status);
+  return text;
+}
+
+async function open(b, app, path, seed, serialize) {
+  const res = await b.fetch('/index.php/apps/' + app + '/edit?path=' + encodeURIComponent(path));
+  const html = await res.text();
+  const attr = (n) => (html.match(new RegExp(n + '="([^"]*)"')) || [])[1];
+  if (!attr('data-file')) throw new Error('no editor page for ' + path + ' (' + res.status + ')');
+  const statuses = [];
+  let ready;
+  const readyP = new Promise((r) => (ready = r));
+  const c = new Collab({
+    api: attr('data-api'), file: +attr('data-file'), csrf: attr('data-csrf'),
+    user: { name: user, color: '#123456' }, seed, serialize,
+    onStatus: (s) => statuses.push(s),
+    onReady: ready,
+    onReset: (k) => statuses.push('reset:' + k),
+    fetch: b.fetch, EventSource: b.EventSource,
+  });
+  await readyP;
+  return { c, statuses };
+}
+
+const until = async (what, fn, ms = 5000) => {
+  const t0 = Date.now();
+  while (!(await fn())) {
+    if (Date.now() - t0 > ms) throw new Error('timeout: ' + what);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
+
+let failures = 0;
+const check = (name, ok, detail) => {
+  console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || !detail ? '' : '\n     ' + detail));
+  if (!ok) failures++;
+};
+
+const A = browser(), B = browser();
+
+const stamp = Date.now();
+
+// --- Sheets ---
+await login(A);
+await login(B);
+const csvPath = `/Documents/e2e-${stamp}.csv`;
+await dav('PUT', csvPath, 'Item,Qty\nApples,3\n');
+
+const sa = await open(A, 'sheets', csvPath, csvToYDoc, yDocToCSV);
+const sb = await open(B, 'sheets', csvPath, csvToYDoc, yDocToCSV);
+check('sheet: both see the file', sa.c.doc.getMap('cells').get('1:1') === '3' && sb.c.doc.getMap('cells').get('0:0') === 'Item');
+
+// Concurrent edits in different cells.
+sa.c.doc.getMap('cells').set('2:0', 'Pears');
+sb.c.doc.getMap('cells').set('2:1', '=B2*2');
+await until('sheet edits merged', () =>
+  sa.c.doc.getMap('cells').get('2:1') === '=B2*2' && sb.c.doc.getMap('cells').get('2:0') === 'Pears');
+check('sheet: concurrent edits merged', true);
+
+await until('sheet saved', async () => (await dav('GET', csvPath)) === 'Item,Qty\nApples,3\nPears,=B2*2\n', 8000)
+  .then(() => check('sheet: CSV saved with both edits', true))
+  .catch(async (e) => check('sheet: CSV saved with both edits', false, JSON.stringify(await dav('GET', csvPath))));
+
+// A change from outside (e.g. the desktop client) resets the editors.
+await dav('PUT', csvPath, 'Changed,elsewhere\n');
+await until('reset', () => sa.statuses.includes('reset:reset') && sb.statuses.includes('reset:reset'))
+  .then(() => check('sheet: external change resets editors', true))
+  .catch(() => check('sheet: external change resets editors', false, sa.statuses.join(',')));
+sa.c.close();
+sb.c.close();
+
+// --- Documents ---
+const mdPath = `/Documents/e2e-${stamp}.md`;
+await dav('PUT', mdPath, '# Title\n\nFirst paragraph.\n');
+const da = await open(A, 'docs', mdPath, markdownToYDoc, yDocToMarkdown);
+const db = await open(B, 'docs', mdPath, markdownToYDoc, yDocToMarkdown);
+const para = (text) => {
+  const p = new Y.XmlElement('paragraph');
+  p.insert(0, [new Y.XmlText(text)]);
+  return p;
+};
+da.c.doc.getXmlFragment('prosemirror').push([para('From A.')]);
+db.c.doc.getXmlFragment('prosemirror').push([para('From B.')]);
+await until('doc merged', () => {
+  const ma = yDocToMarkdown(da.c.doc), mb = yDocToMarkdown(db.c.doc);
+  return ma === mb && ma.includes('From A.') && ma.includes('From B.');
+}).then(() => check('doc: concurrent paragraphs merged identically', true))
+  .catch(() => check('doc: concurrent paragraphs merged identically', false, yDocToMarkdown(da.c.doc) + ' / ' + yDocToMarkdown(db.c.doc)));
+await until('doc saved', async () => {
+  const md = await dav('GET', mdPath);
+  return md.startsWith('# Title\n\nFirst paragraph.\n') && md.includes('From A.') && md.includes('From B.');
+}, 8000).then(() => check('doc: Markdown saved with both edits', true))
+  .catch(async () => check('doc: Markdown saved with both edits', false, JSON.stringify(await dav('GET', mdPath))));
+
+// A third editor joining later catches up from the server.
+const C = browser();
+await login(C);
+const dc = await open(C, 'docs', mdPath, markdownToYDoc, yDocToMarkdown);
+check('doc: late joiner gets the merged document', yDocToMarkdown(dc.c.doc) === yDocToMarkdown(da.c.doc));
+for (const x of [da, db, dc]) x.c.close();
+
+await dav('DELETE', csvPath);
+await dav('DELETE', mdPath);
+console.log(failures ? `${failures} check(s) failed` : 'all checks passed');
+Deno.exit(failures ? 1 : 0);

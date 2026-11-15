@@ -8,13 +8,16 @@ import (
 	"os"
 	"strings"
 
+	"gonext/internal/modules/docs"
+	"gonext/internal/modules/sheets"
+	"gonext/internal/modules/slides"
 	"gonext/internal/server"
 )
 
 // extraModules are the modules that are not part of the server package.
 // Add new modules here.
 func extraModules() []server.Module {
-	return []server.Module{}
+	return []server.Module{docs.New(), sheets.New(), slides.New()}
 }
 
 func moduleCmd(sub string, args []string) {

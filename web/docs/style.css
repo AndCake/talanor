@@ -1,0 +1,37 @@
+/* Documents */
+.dc-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:6px 12px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:51px;z-index:4}
+.dc-toolbar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dc-toolbar button{background:transparent;border:0;border-radius:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer}
+.dc-toolbar button:hover:not(:disabled){background:var(--hover)}
+.dc-toolbar button.on{background:var(--line);color:var(--c)}
+.dc-toolbar button:disabled{opacity:.35;cursor:default}
+.dc-toolbar select{padding:5px 8px;font-size:14px;margin:0 4px}
+.dc-sep{width:1px;height:22px;background:var(--line);margin:0 6px}
+.dc-page{flex:1;padding:24px 16px 80px}
+#dc-editor{max-width:816px;margin:0 auto;background:var(--card);border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.12);min-height:70vh}
+.cb-app:not(.ready) #dc-editor{opacity:.5}
+.dc-doc{padding:56px 72px;outline:none;font-size:16px;line-height:1.6;white-space:pre-wrap;word-wrap:break-word}
+.dc-doc>:first-child{margin-top:0}
+.dc-doc h1{font-size:30px;margin:28px 0 12px;line-height:1.25}
+.dc-doc h2{font-size:23px;margin:24px 0 10px;line-height:1.3}
+.dc-doc h3{font-size:19px;margin:20px 0 8px}
+.dc-doc h4,.dc-doc h5,.dc-doc h6{font-size:16px;margin:16px 0 6px}
+.dc-doc p{margin:0 0 10px}
+.dc-doc a{color:var(--c)}
+.dc-doc blockquote{margin:0 0 10px;padding:2px 0 2px 16px;border-left:3px solid var(--line);color:var(--muted)}
+.dc-doc code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--hover);padding:1px 4px;border-radius:4px}
+.dc-doc pre{background:var(--hover);padding:12px 14px;border-radius:6px;overflow-x:auto;white-space:pre}
+.dc-doc pre code{background:none;padding:0}
+.dc-doc ul,.dc-doc ol{padding-left:28px;margin:0 0 10px}
+.dc-doc li>p{margin:0 0 4px}
+.dc-doc hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.dc-doc img{max-width:100%}
+.dc-doc .ProseMirror-selectednode{outline:2px solid var(--c)}
+.ProseMirror-gapcursor{display:none;pointer-events:none;position:absolute}
+.ProseMirror-gapcursor:after{content:"";display:block;position:absolute;top:-2px;width:20px;border-top:1px solid var(--fg);animation:dc-blink 1.1s steps(2,start) infinite}
+.ProseMirror-focused .ProseMirror-gapcursor{display:block}
+@keyframes dc-blink{to{visibility:hidden}}
+/* Other people's cursors (y-prosemirror) */
+.ProseMirror-yjs-cursor{position:relative;margin-left:-1px;margin-right:-1px;border-left:1px solid;border-right:1px solid;word-break:normal;pointer-events:none}
+.ProseMirror-yjs-cursor>div{position:absolute;top:-1.15em;left:-1px;font-size:11px;line-height:normal;font-weight:600;color:#fff;padding:0 4px;border-radius:3px 3px 3px 0;white-space:nowrap;user-select:none}
+@media (max-width:720px){.dc-doc{padding:24px 18px}.dc-page{padding:0 0 60px}#dc-editor{border-radius:0;box-shadow:none}.dc-toolbar{top:51px}}

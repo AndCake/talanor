@@ -480,10 +480,7 @@ func writeLicenses(web, metafile, out string) error {
 	var buf strings.Builder
 	buf.WriteString("Third-party software included in this bundle.\n")
 	for _, dir := range sortedKeys(pkgs) {
-		abs := dir
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(filepath.Dir(web), filepath.FromSlash(dir))
-		}
+		abs := filepath.FromSlash(dir) // esbuild reports paths relative to the working directory
 		var pj struct {
 			Name, Version string
 			License       any
