@@ -45,7 +45,7 @@ func New() server.Module {
 func isXLSX(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".xlsx") }
 
 // decode gives the editor the workbook as JSON (.xlsx) or the text (.csv).
-func decode(name string, data []byte) (string, string, error) {
+func decode(name string, data []byte, _ collab.Media) (string, string, error) {
 	if !isXLSX(name) {
 		return string(data), "", nil
 	}
@@ -69,7 +69,7 @@ func decode(name string, data []byte) (string, string, error) {
 }
 
 // encode turns the editor's JSON workbook into an .xlsx file (CSV is saved as sent).
-func encode(name string, content []byte) ([]byte, error) {
+func encode(name string, content []byte, _ collab.Media) ([]byte, error) {
 	if !isXLSX(name) {
 		return content, nil
 	}

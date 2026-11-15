@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,9 +39,13 @@ type Service struct {
 	// Decode turns a file into what the editor seeds from (optional; by
 	// default the file content as is). A non-empty notice opens the file
 	// read only, e.g. because saving would lose features of the file.
-	Decode func(name string, data []byte) (content, notice string, err error)
-	// Encode turns the editor's saved content into the file (optional).
-	Encode func(name string, content []byte) ([]byte, error)
+	// Pictures found in the file go into media.
+	Decode func(name string, data []byte, media Media) (content, notice string, err error)
+	// Encode turns the editor's saved content into the file (optional),
+	// taking referenced pictures from media.
+	Encode func(name string, content []byte, media Media) ([]byte, error)
+	// Images enables the picture API (upload, import from Files, browse).
+	Images bool
 	// EditURL is the editor address of a file (for "save as").
 	EditURL func(vpath string) string
 
@@ -105,7 +110,7 @@ func (sv *Service) notice(ref *server.FileRef, fs *server.Files) string {
 	if err != nil {
 		return ""
 	}
-	_, n, err := sv.Decode(ref.Name, data)
+	_, n, err := sv.Decode(ref.Name, data, sv.Hub.Media(ref.ID))
 	if err != nil {
 		n = err.Error()
 	}
@@ -150,6 +155,10 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 			return
 		}
 		sv.serveEvents(w, r, sess)
+		return
+	}
+	if sv.Images && (rest == "media" || rest == "browse") {
+		sv.serveMedia(w, r, sess, rest)
 		return
 	}
 	if r.Method != http.MethodPost || !sess.CheckCSRF(r) {
@@ -242,7 +251,7 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 			}
 		}
 		if sv.Encode != nil {
-			if content, err = sv.Encode(ref.Name, content); err != nil {
+			if content, err = sv.Encode(ref.Name, content, sv.Hub.Media(ref.ID)); err != nil {
 				jsonError(w, http.StatusBadRequest, err.Error())
 				return
 			}
@@ -328,7 +337,7 @@ func (sv *Service) serveEvents(w http.ResponseWriter, r *http.Request, sess *ser
 		}
 		init.Content = string(b)
 		if sv.Decode != nil {
-			content, notice, err := sv.Decode(ref.Name, b)
+			content, notice, err := sv.Decode(ref.Name, b, sv.Hub.Media(ref.ID))
 			if err != nil {
 				jsonError(w, http.StatusUnprocessableEntity, err.Error())
 				return
@@ -386,7 +395,7 @@ func (sv *Service) saveAs(w http.ResponseWriter, ref *server.FileRef, fs *server
 	}
 	if sv.Encode != nil {
 		var err error
-		if data, err = sv.Encode(name, data); err != nil {
+		if data, err = sv.Encode(name, data, sv.Hub.Media(ref.ID)); err != nil {
 			jsonError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -400,4 +409,114 @@ func (sv *Service) saveAs(w http.ResponseWriter, ref *server.FileRef, fs *server
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"url": sv.Host.URL(sv.EditURL(newRef.Path)), "path": newRef.Path})
+}
+
+// --- pictures ---
+
+func (sv *Service) serveMedia(w http.ResponseWriter, r *http.Request, sess *server.Session, rest string) {
+	id, _ := strconv.ParseInt(r.URL.Query().Get("file"), 10, 64)
+	ref, fs, err := sv.file(sess, id)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, "The file does not exist (anymore).")
+		return
+	}
+	media := sv.Hub.Media(ref.ID)
+	if r.Method == http.MethodGet && rest == "media" {
+		mime, data, err := media.Get(r.URL.Query().Get("id"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", mime)
+		h.Set("Cache-Control", "private, max-age=31536000, immutable") // ids are content hashes
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'")
+		w.Write(data)
+		return
+	}
+	if r.Method == http.MethodGet && rest == "browse" {
+		sv.browse(w, fs, r.URL.Query().Get("dir"))
+		return
+	}
+	if r.Method != http.MethodPost || rest != "media" || !sess.CheckCSRF(r) {
+		jsonError(w, http.StatusForbidden, "Invalid request.")
+		return
+	}
+	if !ref.CanWrite || sv.notice(ref, fs) != "" {
+		jsonError(w, http.StatusForbidden, "You may only read this file.")
+		return
+	}
+	var data []byte
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		// {"path": "/Photos/x.jpg"}: copy a picture from the user's files.
+		var in struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
+			jsonError(w, http.StatusBadRequest, "Invalid request.")
+			return
+		}
+		if _, data, err = fs.ReadPath(in.Path, MaxImage); err != nil {
+			jsonError(w, http.StatusNotFound, "The picture could not be read.")
+			return
+		}
+	} else {
+		data, err = io.ReadAll(io.LimitReader(r.Body, MaxImage+1))
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, "The upload failed.")
+			return
+		}
+	}
+	img, err := NormalizeImage(data)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	mid, err := media.Put(img.Mime, img.Data)
+	if err != nil {
+		sv.hubError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": mid, "src": "media:" + mid, "width": img.Width, "height": img.Height})
+}
+
+var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true}
+
+// browse lists folders and pictures for the "insert from Files" dialog.
+func (sv *Service) browse(w http.ResponseWriter, fs *server.Files, dir string) {
+	if dir == "" {
+		dir = "/"
+	}
+	list, err := fs.List(dir)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, "The folder does not exist.")
+		return
+	}
+	type entry struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Size int64  `json:"size,omitempty"`
+		ID   int64  `json:"id,omitempty"`
+	}
+	folders, images := []entry{}, []entry{}
+	for _, f := range list {
+		if strings.HasPrefix(f.Name, ".") {
+			continue
+		}
+		switch {
+		case f.IsDir:
+			folders = append(folders, entry{Name: f.Name, Path: f.Path})
+		case imageExts[strings.ToLower(path.Ext(f.Name))] && f.Size <= MaxImage:
+			images = append(images, entry{Name: f.Name, Path: f.Path, Size: f.Size, ID: f.ID})
+		}
+	}
+	sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].Name) < strings.ToLower(folders[j].Name) })
+	sort.Slice(images, func(i, j int) bool { return strings.ToLower(images[i].Name) < strings.ToLower(images[j].Name) })
+	clean := "/" + strings.Trim(path.Clean("/"+dir), "/")
+	parent := ""
+	if clean != "/" {
+		parent = path.Dir(clean)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dir": clean, "parent": parent, "folders": folders, "images": images})
 }

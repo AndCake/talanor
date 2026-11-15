@@ -343,6 +343,7 @@ func (h *Hub) resetLocked(fileID int64, typ string) error {
 	if _, err := h.db.Exec(`DELETE FROM `+h.t("updates")+` WHERE file_id=?`, fileID); err != nil {
 		return err
 	}
+	h.dropMedia(fileID) // the file is the source again; its pictures come back from it
 	if typ == "deleted" {
 		_, err = h.db.Exec(`DELETE FROM `+h.t("rooms")+` WHERE file_id=?`, fileID)
 	} else {
@@ -370,24 +371,34 @@ func (h *Hub) Delete(fileID int64) error {
 func (h *Hub) Prune(idle time.Duration) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	rows, err := h.db.Query(`SELECT file_id FROM `+h.t("rooms")+` r WHERE saved_seq>=seq AND updated<?
-		AND EXISTS (SELECT 1 FROM `+h.t("updates")+` u WHERE u.file_id=r.file_id)`, h.now().Add(-idle).Unix())
+	rows, err := h.db.Query(`SELECT file_id, EXISTS (SELECT 1 FROM `+h.t("updates")+` u WHERE u.file_id=r.file_id)
+		FROM `+h.t("rooms")+` r WHERE saved_seq>=seq AND updated<?`, h.now().Add(-idle).Unix())
 	if err != nil {
 		return 0, err
 	}
 	var ids []int64
+	var idle2 []int64 // never edited (e.g. opened read only): only their pictures go
 	for rows.Next() {
 		var id int64
-		if rows.Scan(&id) == nil && h.rooms[id] == nil {
-			ids = append(ids, id)
+		var hasUpdates bool
+		if rows.Scan(&id, &hasUpdates) == nil && h.rooms[id] == nil {
+			if hasUpdates {
+				ids = append(ids, id)
+			} else {
+				idle2 = append(idle2, id)
+			}
 		}
 	}
 	rows.Close()
+	for _, id := range idle2 {
+		h.dropMedia(id)
+	}
 	// The room row stays with a new epoch, so an editor that comes back
 	// from a long sleep cannot push into the freshly seeded document.
 	for _, id := range ids {
 		h.db.Exec(`DELETE FROM `+h.t("updates")+` WHERE file_id=?`, id)
 		h.db.Exec(`UPDATE `+h.t("rooms")+` SET epoch=epoch+1 WHERE file_id=?`, id)
+		h.dropMedia(id)
 	}
 	return len(ids), nil
 }

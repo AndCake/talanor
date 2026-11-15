@@ -5,7 +5,7 @@
 // with an optional presenter window (notes, next slide, timer).
 import { DOMSerializer, Fragment } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
-import { schema } from 'prosemirror-markdown';
+import { schema } from '../docs/schema.js';
 import { mountEditor } from '../docs/editor.js';
 
 const NOTE_RE = /^notes?:\s*/i;
@@ -260,6 +260,8 @@ function start() {
   addEventListener('resize', schedule);
 
   mountEditor({
+    noConvert: true,
+    noPrint: true,
     onChange: (v) => {
       view = v;
       schedule();

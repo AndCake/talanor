@@ -36,8 +36,10 @@ type EditorConfig struct {
 	EditorBody string
 	// Decode / Encode convert between files and what the editor works
 	// with (see Service). NewContent returns file content (already encoded).
-	Decode func(name string, data []byte) (content, notice string, err error)
-	Encode func(name string, content []byte) ([]byte, error)
+	Decode func(name string, data []byte, media Media) (content, notice string, err error)
+	Encode func(name string, content []byte, media Media) ([]byte, error)
+	// Images enables the picture API (see Service.Images).
+	Images bool
 	// CSP of the editor page; the default allows only same-origin scripts.
 	CSP string
 }
@@ -75,7 +77,7 @@ func (m *editorModule) EditURL(vpath string) string {
 
 func (m *editorModule) Init(h *server.Host) error {
 	m.h = h
-	if err := h.Migrate(Schema(m.cfg.ID)); err != nil {
+	if err := h.Migrate(Schema(m.cfg.ID), MediaSchema(m.cfg.ID)); err != nil {
 		return err
 	}
 	svc, err := NewService(h, m.cfg.ID, m.cfg.ID, m.cfg.Exts)
@@ -83,7 +85,7 @@ func (m *editorModule) Init(h *server.Host) error {
 		return err
 	}
 	svc.Exclude = m.cfg.Exclude
-	svc.Decode, svc.Encode, svc.EditURL = m.cfg.Decode, m.cfg.Encode, m.EditURL
+	svc.Decode, svc.Encode, svc.EditURL, svc.Images = m.cfg.Decode, m.cfg.Encode, m.EditURL, m.cfg.Images
 	m.svc = svc
 	base := m.base()
 	// No app bar entry: files are created and opened from the Files app.
@@ -191,7 +193,7 @@ func (m *editorModule) handleIndex(w http.ResponseWriter, r *http.Request) {
 	m.h.RenderPage(w, sess, http.StatusOK, page)
 }
 
-const editorTop = `<div id="ed-app" class="cb-app" data-api="{{.API}}" data-file="{{.File}}" data-csrf="{{.CSRF}}" data-user="{{.User}}">
+const editorTop = `<div id="ed-app" class="cb-app" data-api="{{.API}}" data-file="{{.File}}" data-csrf="{{.CSRF}}" data-user="{{.User}}" data-prefix="{{.Prefix}}">
 <div class="cb-top">
 <a class="cb-back" href="{{.Back}}" title="Back to the folder" aria-label="Back to the folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
 <div class="cb-title"><b>{{.Name}}</b><span id="ed-status" class="cb-status">Connecting…</span></div>
@@ -231,6 +233,7 @@ func (m *editorModule) handleEdit(w http.ResponseWriter, r *http.Request) {
 		"API": m.h.URL(m.base() + "api/"), "File": ref.ID, "CSRF": sess.CSRF, "User": sess.User.DisplayName,
 		"Name": name, "Back": m.h.FilesURL(path.Dir(ref.Path)), "Download": m.h.DownloadURL(ref.Path),
 		"Script": m.h.URL(m.base() + "assets/" + m.cfg.Script), "CanWrite": ref.CanWrite,
+		"Prefix": strings.TrimSuffix(m.h.URL(""), "/index.php"),
 	}); err != nil {
 		m.h.Logf("editor template: %v", err)
 	}

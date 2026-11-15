@@ -1,9 +1,14 @@
 package docs
 
 import (
+	"archive/zip"
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -160,20 +165,20 @@ func TestDocumentsEndToEnd(t *testing.T) {
 	if csrf == nil {
 		t.Fatal("no csrf token")
 	}
-	// Create a document: it lands in /Documents and opens the editor.
-	resp, err := e.c.PostForm(e.ts.URL+"/index.php/apps/docs/", url.Values{"csrf": {csrf[1]}, "name": {"Plan"}})
+	// A new document is a .docx in /Documents.
+	resp, err := e.c.PostForm(e.ts.URL+"/index.php/apps/docs/", url.Values{"csrf": {csrf[1]}, "name": {"Report"}})
 	if err != nil || resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: %v %v", err, resp.Status)
 	}
-	loc := resp.Header.Get("Location")
-	if !strings.Contains(loc, "/apps/docs/edit?path=%2FDocuments%2FPlan.md") {
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "/apps/docs/edit?path=%2FDocuments%2FReport.docx") {
 		t.Fatalf("location %q", loc)
 	}
-	if _, b := e.dav("GET", "/Documents/Plan.md", ""); b != "# Plan\n\n" {
-		t.Fatalf("new file: %q", b)
+	if _, b := e.dav("GET", "/Documents/Report.docx", ""); !strings.HasPrefix(b, "PK") {
+		t.Fatalf("new file is not a .docx")
 	}
-	u, _ := url.Parse(loc)
-	_, page := e.get(u.RequestURI())
+	// Markdown files are edited too.
+	e.dav("PUT", "/Documents/Plan.md", "# Plan\n\n")
+	_, page := e.get("/index.php/apps/docs/edit?path=/Documents/Plan.md")
 	file := reAttr("data-file").FindStringSubmatch(page)[1]
 	fileID, _ := strconv.Atoi(file)
 	token := reAttr("data-csrf").FindStringSubmatch(page)[1]
@@ -245,11 +250,11 @@ func TestNewDocumentFromFiles(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("new: %v %v", err, resp.Status)
 	}
-	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "edit?path=%2FUntitled+document.md") {
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "edit?path=%2FUntitled+document.docx") {
 		t.Fatalf("location %q", loc)
 	}
 	resp, _ = e.c.PostForm(e.ts.URL+"/index.php/apps/files/new", url.Values{"csrf": {csrf}, "dir": {"/"}, "type": {"0"}})
-	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "Untitled+document+2.md") {
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "Untitled+document+2.docx") {
 		t.Fatalf("second location %q", loc)
 	}
 }
@@ -265,5 +270,117 @@ func TestModuleCanBeDisabled(t *testing.T) {
 	// A fresh server on the same data directory starts without the module.
 	if !e.s.ModuleEnabled("docs") {
 		t.Fatal("change applied before restart")
+	}
+}
+
+func pngData(w, h int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(0, 0, color.RGBA{0, 128, 255, 255})
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	return b.Bytes()
+}
+
+func (e *env) raw(method, p, ctype string, body []byte, token string) (int, []byte) {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.ts.URL+p, bytes.NewReader(body))
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	if token != "" {
+		req.Header.Set("requesttoken", token)
+	}
+	resp, err := e.c.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+func TestDocxWithPictures(t *testing.T) {
+	e := newEnv(t, New())
+	// A picture in the user's files, and a new document.
+	e.dav("MKCOL", "/Photos", "")
+	e.dav("PUT", "/Photos/blue.png", string(pngData(40, 20)))
+	_, body := e.get("/index.php/apps/docs/")
+	csrf := reAttr("name=\"csrf\" value").FindStringSubmatch(body)[1]
+	e.c.PostForm(e.ts.URL+"/index.php/apps/docs/", url.Values{"csrf": {csrf}, "name": {"Pics"}})
+	_, page := e.get("/index.php/apps/docs/edit?path=/Documents/Pics.docx")
+	file := reAttr("data-file").FindStringSubmatch(page)[1]
+	fileID, _ := strconv.Atoi(file)
+	token := reAttr("data-csrf").FindStringSubmatch(page)[1]
+	api := "/index.php/apps/docs/api/"
+
+	st := e.events(file)
+	init := st.next(t, "init")
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(init["content"].(string)), &doc); err != nil || !strings.Contains(init["content"].(string), `"text":"Pics"`) {
+		t.Fatalf("init: %v %v", err, init["content"])
+	}
+	st.close()
+
+	// Browse, upload from the computer, copy from the files.
+	code, b := e.raw("GET", api+"browse?file="+file+"&dir=/Photos", "", nil, "")
+	if code != 200 || !strings.Contains(string(b), `"name":"blue.png"`) {
+		t.Fatalf("browse: %d %s", code, b)
+	}
+	code, b = e.raw("POST", api+"media?file="+file, "image/png", pngData(30, 10), token)
+	var up map[string]any
+	json.Unmarshal(b, &up)
+	if code != 200 || up["width"] != 30.0 || !strings.HasPrefix(up["src"].(string), "media:") {
+		t.Fatalf("upload: %d %s", code, b)
+	}
+	code, b = e.raw("POST", api+"media?file="+file, "application/json", []byte(`{"path":"/Photos/blue.png"}`), token)
+	var imp map[string]any
+	json.Unmarshal(b, &imp)
+	if code != 200 || imp["width"] != 40.0 {
+		t.Fatalf("import: %d %s", code, b)
+	}
+	if code, _ := e.raw("POST", api+"media?file="+file, "image/png", pngData(3, 3), ""); code != 403 {
+		t.Fatalf("upload without token: %d", code)
+	}
+	if code, _ := e.raw("POST", api+"media?file="+file, "image/svg+xml", []byte("<svg/>"), token); code != 400 {
+		t.Fatalf("svg upload: %d", code)
+	}
+	if code, b := e.raw("GET", api+"media?file="+file+"&id="+up["id"].(string), "", nil, ""); code != 200 || !bytes.Equal(b, pngData(30, 10)) {
+		t.Fatalf("get media: %d", code)
+	}
+
+	// Save a document with both pictures (one cropped): they end up in the .docx.
+	b64 := base64.StdEncoding.EncodeToString
+	e.api(token, "push", map[string]any{"file": fileID, "epoch": init["epoch"], "seed": true, "updates": []string{b64([]byte("x"))}})
+	content := `{"page":{"width":11906,"height":16838,"margins":[1418,1418,1134,1418]},"doc":{"type":"doc","content":[{"type":"paragraph","content":[` +
+		`{"type":"image","attrs":{"src":"` + up["src"].(string) + `","alt":"up","width":60,"height":20}},` +
+		`{"type":"image","attrs":{"src":"` + imp["src"].(string) + `","alt":"blue","width":40,"height":20,"crop":{"l":0.25,"t":0,"r":0,"b":0}}}]}]}}`
+	if code, out := e.api(token, "save", map[string]any{"file": fileID, "epoch": init["epoch"], "seq": 1, "state": b64([]byte("S")), "content": content}); code != 200 || out["saved"] != true {
+		t.Fatalf("save: %d %v", code, out)
+	}
+	_, saved := e.dav("GET", "/Documents/Pics.docx", "")
+	z, err := zip.NewReader(strings.NewReader(saved), int64(len(saved)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pics := 0
+	for _, f := range z.File {
+		if strings.HasPrefix(f.Name, "word/media/") {
+			pics++
+		}
+	}
+	if pics != 2 {
+		t.Fatalf("pictures in the file: %d", pics)
+	}
+	// Edited elsewhere: the file is read again, pictures come back from it.
+	e.dav("PUT", "/Documents/Pics.docx", saved)
+	st2 := e.events(file)
+	init2 := st2.next(t, "init")
+	c := init2["content"].(string)
+	if !strings.Contains(c, `"crop":{"b":0,"l":0.25,"r":0,"t":0}`) || strings.Count(c, `"src":"media:`) != 2 {
+		t.Fatalf("reopened: %s", c)
+	}
+	src := regexp.MustCompile(`"src":"media:([0-9a-f]+)"`).FindStringSubmatch(c)[1]
+	if code, _ := e.raw("GET", api+"media?file="+file+"&id="+src, "", nil, ""); code != 200 {
+		t.Fatalf("picture after reopening: %d", code)
 	}
 }

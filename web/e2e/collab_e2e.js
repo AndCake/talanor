@@ -76,7 +76,7 @@ globalThis.document = { addEventListener() {}, getElementById: () => null, docum
 
 const { Collab, Y } = await import('../collab/client.js');
 const { csvToYDoc, yDocToCSV } = await import('../sheets/main.js');
-const { markdownToYDoc, yDocToMarkdown } = await import('../docs/editor.js');
+const { markdownToYDoc, yDocToMarkdown, docxToYDoc, yDocToDocx } = await import('../docs/editor.js');
 
 async function login(b) {
   const res = await b.fetch('/index.php/login', {
@@ -192,6 +192,44 @@ await login(C);
 const dc = await open(C, 'docs', mdPath, markdownToYDoc, yDocToMarkdown);
 check('doc: late joiner gets the merged document', yDocToMarkdown(dc.c.doc) === yDocToMarkdown(da.c.doc));
 for (const x of [da, db, dc]) x.c.close();
+
+// --- Word document ---
+{
+  const res = await A.fetch('/index.php/apps/docs/');
+  const csrf = ((await res.text()).match(/name="csrf" value="([^"]+)"/) || [])[1];
+  const created = await A.fetch('/index.php/apps/docs/', {
+    method: 'POST', body: new URLSearchParams({ csrf, name: 'e2e-' + stamp }),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  const loc = decodeURIComponent((created.headers.get('location') || '').split('path=')[1] || '').replace(/\+/g, ' ');
+  check('docx: new document created', loc.endsWith('.docx'), loc);
+  const docxPath = loc;
+  const xa = await open(A, 'docs', docxPath, (c) => docxToYDoc(c), (d) => yDocToDocx(d));
+  const xb = await open(B, 'docs', docxPath, (c) => docxToYDoc(c), (d) => yDocToDocx(d));
+  xa.c.doc.getXmlFragment('prosemirror').push([para('Word from A.')]);
+  xb.c.doc.getXmlFragment('prosemirror').push([para('Word from B.')]);
+  await until('docx merged', () => {
+    const a = yDocToDocx(xa.c.doc), b = yDocToDocx(xb.c.doc);
+    return a === b && a.includes('Word from A.') && a.includes('Word from B.');
+  }).then(() => check('docx: concurrent edits merged identically', true))
+    .catch(() => check('docx: concurrent edits merged identically', false));
+  await until('docx saved', () => xa.statuses.includes('saved') || xb.statuses.includes('saved'), 8000).catch(() => {});
+  await new Promise((r) => setTimeout(r, 300));
+  xa.c.close();
+  xb.c.close();
+  // Put the saved file back: the server reads the .docx again and a new
+  // editor starts from what was written into the file.
+  const bytes = await (await nativeFetch(new URL('/remote.php/webdav' + docxPath.split('/').map(encodeURIComponent).join('/'), base), {
+    headers: { Authorization: 'Basic ' + btoa(user + ':' + pass) } })).arrayBuffer();
+  check('docx: the saved file is a Word document', new Uint8Array(bytes)[0] === 0x50 && new Uint8Array(bytes)[1] === 0x4b);
+  await nativeFetch(new URL('/remote.php/webdav' + docxPath.split('/').map(encodeURIComponent).join('/'), base), {
+    method: 'PUT', body: bytes, headers: { Authorization: 'Basic ' + btoa(user + ':' + pass) } });
+  let seeded = '';
+  const xc = await open(C, 'docs', docxPath, (c) => ((seeded = c), docxToYDoc(c)), (d) => yDocToDocx(d));
+  check('docx: both edits are in the file', seeded.includes('Word from A.') && seeded.includes('Word from B.'), seeded.slice(0, 300));
+  xc.c.close();
+  await dav('DELETE', docxPath);
+}
 
 await dav('DELETE', csvPath);
 await dav('DELETE', mdPath);

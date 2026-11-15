@@ -170,9 +170,17 @@ Open the server address in a browser and log in with your account password.
 Documents, spreadsheets and presentations are created from the Files app
 ("New") and open from there.
 
-- **Documents**: write Markdown documents together in a rich text editor
-  (headings, lists, links, code, quotes), with everyone's cursor visible and
-  changes saved automatically. Documents are ordinary `.md` files.
+- **Documents**: write Word documents (`.docx`, which Word, LibreOffice and
+  Pages open too) together, with everyone's cursor visible and changes saved
+  automatically: headings, fonts and sizes, bold/italic/underline, colours
+  and highlighting, alignment, lists, quotes, links, tables (merged cells,
+  header rows, column widths), page breaks and pictures. Pictures can be
+  uploaded, pasted, dropped or picked from your files, resized by dragging and
+  cropped. "PDF" prints the document or saves it as PDF with its page size
+  and margins. Word files with things the editor cannot keep (tracked
+  changes, comments, headers and footers, text boxes, footnotes, …) open read
+  only, with a button to make an editable copy. Markdown files (`.md`) open too,
+  with simple formatting, and can be converted to `.docx`.
 - **Sheets**: spreadsheets edited together live, stored as `.xlsx` (opens in
   Excel, LibreOffice, Numbers): several sheets, formulas (SUM, AVERAGE, IF,
   VLOOKUP, SUMIF, references to other sheets, …), number and date formats,

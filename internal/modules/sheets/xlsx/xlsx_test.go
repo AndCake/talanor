@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"reflect"
 	"strings"
 	"testing"
@@ -239,5 +240,27 @@ func TestRejectsGarbageAndLimits(t *testing.T) {
 	}
 	if _, err := Encode(&Workbook{Sheets: []*Sheet{big}}); err == nil {
 		t.Fatal("too many cells accepted")
+	}
+}
+
+func TestWellFormed(t *testing.T) {
+	data, err := Encode(&Workbook{Sheets: []*Sheet{{Name: "A&B <x>", Cells: map[string]string{"0:0": `a "q" & <b>`, "0:1": `=IF(A1<>"",1,0)`},
+		Styles: map[string]*Style{"0:0": {NumFmt: `#,##0 "€"`, Bold: true}}, Merges: []string{"1:0:1:2"}, FreezeRows: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, _ := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	for _, f := range z.File {
+		rc, _ := f.Open()
+		d := xml.NewDecoder(rc)
+		for {
+			if _, err := d.Token(); err != nil {
+				if err.Error() != "EOF" {
+					t.Errorf("%s: %v", f.Name, err)
+				}
+				break
+			}
+		}
+		rc.Close()
 	}
 }

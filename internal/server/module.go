@@ -484,6 +484,7 @@ type FileRef struct {
 	Etag     string
 	Mime     string
 	CanWrite bool
+	IsDir    bool
 }
 
 // Files gives a module access to the files a user can see.
@@ -502,7 +503,7 @@ var (
 
 func (f *Files) ref(n *node) *FileRef {
 	return &FileRef{ID: n.fi.ID, OwnerID: n.owner.ID, Path: "/" + n.vpath, Name: n.name(), Size: n.fi.Size,
-		Mtime: n.fi.Mtime, Etag: n.fi.Etag, Mime: n.fi.Mime, CanWrite: n.perms&permUpdate != 0}
+		Mtime: n.fi.Mtime, Etag: n.fi.Etag, Mime: n.fi.Mime, CanWrite: n.perms&permUpdate != 0, IsDir: n.fi.IsDir}
 }
 
 // Stat looks up a file by its path ("/Documents/Plan.md").
@@ -549,6 +550,41 @@ func (f *Files) Read(ref *FileRef, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("file is larger than %d bytes", limit)
 	}
 	return b, nil
+}
+
+// List returns the contents of a folder ("/" for the top), including
+// folders shared with the user.
+func (f *Files) List(dir string) ([]*FileRef, error) {
+	rel, ok := cleanRel(dir)
+	if !ok {
+		return nil, ErrFileNotFound
+	}
+	n, err := f.v.stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if n == nil || !n.fi.IsDir {
+		return nil, ErrFileNotFound
+	}
+	children, err := f.v.list(n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileRef, 0, len(children))
+	for _, c := range children {
+		out = append(out, f.ref(c))
+	}
+	return out, nil
+}
+
+// ReadPath reads a file by its path, if the user can see it.
+func (f *Files) ReadPath(vpath string, limit int64) (*FileRef, []byte, error) {
+	ref, err := f.Stat(vpath)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := f.Read(ref, limit)
+	return ref, b, err
 }
 
 // Write replaces the content of an existing file. source is reported in the
