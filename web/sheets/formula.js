@@ -53,7 +53,14 @@ export function parseAddr(s) {
 
 // --- tokenizer ---
 
-const REF_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/;
+const REF_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(!])/;
+// Sheet2!A1, 'My sheet'!$B$2
+const SHEET_REF_RE = /^(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/;
+
+/** Quotes a sheet name for use in a formula when needed. */
+export function sheetPrefix(name) {
+  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) ? name + '!' : "'" + name.replace(/'/g, "''") + "'!";
+}
 
 export function tokenize(src) {
   const toks = [];
@@ -85,6 +92,11 @@ export function tokenize(src) {
       }
       toks.push({ t: 'str', v, s: i, e: j + 1 });
       i = j + 1;
+    } else if ((m = SHEET_REF_RE.exec(rest))) {
+      const sheet = m[1] != null ? m[1].replace(/''/g, "'") : m[2];
+      const prefix = m[0].slice(0, m[0].indexOf('!', m[1] != null ? m[1].length + 2 : 0) + 1);
+      toks.push({ t: 'ref', sheet, prefix, absC: !!m[3], col: m[4].toUpperCase(), absR: !!m[5], row: +m[6], s: i, e: i + m[0].length });
+      i += m[0].length;
     } else if ((m = REF_RE.exec(rest))) {
       toks.push({ t: 'ref', absC: !!m[1], col: m[2].toUpperCase(), absR: !!m[3], row: +m[4], s: i, e: i + m[0].length });
       i += m[0].length;
@@ -181,7 +193,8 @@ export function parse(src) {
       p++;
       const b = primary();
       if (a.t !== 'ref' || b.t !== 'ref') throw ERR.parse;
-      return { t: 'range', r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+      if (b.sheet && b.sheet !== a.sheet) throw ERR.parse;
+      return { t: 'range', sheet: a.sheet, r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
     }
     return a;
   }
@@ -192,7 +205,7 @@ export function parse(src) {
       case 'num': return { t: 'num', v: tk.v };
       case 'str': return { t: 'str', v: tk.v };
       case 'err': return { t: 'err', v: tk.v };
-      case 'ref': return { t: 'ref', r: tk.row - 1, c: colIndex(tk.col) };
+      case 'ref': return { t: 'ref', sheet: tk.sheet, r: tk.row - 1, c: colIndex(tk.col) };
       case 'id': {
         if (isOp('(')) {
           p++;
@@ -584,16 +597,29 @@ export const FUNCTIONS = Object.keys(FN).sort();
 
 // --- evaluation ---
 
+let sheetIds = 0;
+
 /**
  * A sheet computes cell values from raw cell contents.
  * getRaw(r, c) returns the raw string of a cell or undefined.
+ * opts.resolve(name) returns another Sheet for references like Sheet2!A1;
+ * sheets of one workbook share opts.busy for cycle detection.
  */
 export class Sheet {
-  constructor(getRaw) {
+  constructor(getRaw, opts = {}) {
     this.getRaw = getRaw;
+    this.resolve = opts.resolve || (() => null);
     this.cache = new Map();
     this.asts = new Map(); // raw formula text -> AST or FErr
-    this.busy = new Set();
+    this.busy = opts.busy || new Set();
+    this.uid = ++sheetIds;
+  }
+
+  target(name) {
+    if (!name) return this;
+    const s = this.resolve(name);
+    if (!s) throw ERR.ref;
+    return s;
   }
 
   invalidate() {
@@ -603,16 +629,17 @@ export class Sheet {
   value(r, c) {
     const key = r + ':' + c;
     if (this.cache.has(key)) return this.cache.get(key);
-    if (this.busy.has(key)) return ERR.cycle;
+    const busyKey = this.uid + '/' + key;
+    if (this.busy.has(busyKey)) return ERR.cycle;
     const raw = this.getRaw(r, c);
     let v;
     if (raw == null || raw === '') v = null;
     else if (raw[0] === '=' && raw.length > 1) {
-      this.busy.add(key);
+      this.busy.add(busyKey);
       try {
         v = this.formula(raw.slice(1));
       } finally {
-        this.busy.delete(key);
+        this.busy.delete(busyKey);
       }
     } else v = parseLiteral(raw);
     this.cache.set(key, v);
@@ -653,16 +680,17 @@ export class Sheet {
       case 'err':
         throw n.v;
       case 'ref': {
-        const v = this.value(n.r, n.c);
+        const v = this.target(n.sheet).value(n.r, n.c);
         if (v instanceof FErr) throw v;
         return v;
       }
       case 'range': {
         if ((n.r2 - n.r1 + 1) * (n.c2 - n.c1 + 1) > 1e6) throw ERR.ref;
+        const sh = this.target(n.sheet);
         const rows = [];
         for (let r = n.r1; r <= n.r2; r++) {
           const row = [];
-          for (let c = n.c1; c <= n.c2; c++) row.push(this.value(r, c));
+          for (let c = n.c1; c <= n.c2; c++) row.push(sh.value(r, c));
           rows.push(row);
         }
         return new Range(rows);
@@ -731,18 +759,28 @@ export class Sheet {
  * Rewrites references in a formula (without "=") after `count` rows
  * (axis "r") or columns (axis "c") were inserted at index `at` (count > 0)
  * or deleted starting at `at` (count < 0). References to deleted cells
- * become #REF!.
+ * become #REF!. opts.sheet names the changed sheet; opts.same tells whether
+ * the formula lives on it (default true): then references without a sheet
+ * name move too, otherwise only references naming the sheet.
  */
-export function shiftFormula(src, axis, at, count) {
+export function shiftFormula(src, axis, at, count, opts = {}) {
+  const same = opts.same !== false;
+  const onSheet = (tk) => (tk.sheet ? !!opts.sheet && tk.sheet.toLowerCase() === opts.sheet.toLowerCase() : same);
   let toks;
   try {
     toks = tokenize(src);
   } catch {
     return src;
   }
+  // The end of a range like Data!B2:B9 belongs to the same sheet as its start.
+  toks.forEach((tk, i) => {
+    if (tk.t === 'ref' && !tk.sheet && i >= 2 && toks[i - 1].t === 'op' && toks[i - 1].v === ':' && toks[i - 2].sheet) {
+      tk.sheet = toks[i - 2].sheet;
+    }
+  });
   let out = '', last = 0;
   for (const tk of toks) {
-    if (tk.t !== 'ref') continue;
+    if (tk.t !== 'ref' || !onSheet(tk)) continue;
     let r = tk.row - 1, c = colIndex(tk.col);
     let idx = axis === 'r' ? r : c;
     let gone = false;
@@ -758,7 +796,7 @@ export function shiftFormula(src, axis, at, count) {
     else {
       if (axis === 'r') r = idx;
       else c = idx;
-      out += (tk.absC ? '$' : '') + colName(c) + (tk.absR ? '$' : '') + (r + 1);
+      out += (tk.prefix || '') + (tk.absC ? '$' : '') + colName(c) + (tk.absR ? '$' : '') + (r + 1);
     }
     last = tk.e;
   }
@@ -783,7 +821,24 @@ export function moveFormula(src, dr, dc) {
     const r = tk.absR ? tk.row - 1 : tk.row - 1 + dr;
     const c = tk.absC ? colIndex(tk.col) : colIndex(tk.col) + dc;
     out += src.slice(last, tk.s);
-    out += r < 0 || c < 0 ? '#REF!' : (tk.absC ? '$' : '') + colName(c) + (tk.absR ? '$' : '') + (r + 1);
+    out += r < 0 || c < 0 ? '#REF!' : (tk.prefix || '') + (tk.absC ? '$' : '') + colName(c) + (tk.absR ? '$' : '') + (r + 1);
+    last = tk.e;
+  }
+  return out + src.slice(last);
+}
+
+/** Updates references to a renamed sheet. */
+export function renameSheetRefs(src, oldName, newName) {
+  let toks;
+  try {
+    toks = tokenize(src);
+  } catch {
+    return src;
+  }
+  let out = '', last = 0;
+  for (const tk of toks) {
+    if (tk.t !== 'ref' || !tk.sheet || tk.sheet.toLowerCase() !== oldName.toLowerCase()) continue;
+    out += src.slice(last, tk.s) + sheetPrefix(newName) + src.slice(tk.s + tk.prefix.length, tk.e);
     last = tk.e;
   }
   return out + src.slice(last);

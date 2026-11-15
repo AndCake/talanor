@@ -1,13 +1,16 @@
 // Package sheets is the Sheets module: collaborative spreadsheets stored as
-// CSV files. Formulas are kept in the CSV as "=SUM(A1:A3)" text, which
-// other spreadsheet programs evaluate when they open the file.
+// .xlsx files (with formatting, several sheets, merged cells, …), and plain
+// .csv files (values and formulas only, kept as "=SUM(A1:A3)" text).
 package sheets
 
 import (
 	"embed"
+	"encoding/json"
 	"io/fs"
+	"strings"
 
 	"gonext/internal/collab"
+	"gonext/internal/modules/sheets/xlsx"
 	"gonext/internal/server"
 )
 
@@ -23,33 +26,76 @@ func New() server.Module {
 	return collab.NewEditorModule(collab.EditorConfig{
 		ID:          "sheets",
 		Name:        "Sheets",
-		Description: "Collaborative spreadsheets (CSV files with formulas)",
+		Description: "Collaborative spreadsheets (.xlsx and .csv files)",
 		Noun:        "spreadsheet",
 		Folder:      "/Documents",
-		Exts:        []string{".csv"},
-		NewExt:      ".csv",
-		NewContent:  func(string) []byte { return nil },
-		NavOrder:    55,
-		Intro:       "Spreadsheets are CSV files in your files; formulas are kept as =… text, which other spreadsheet programs understand.",
+		Exts:        []string{".xlsx", ".csv"},
+		NewExt:      ".xlsx",
+		NewContent:  func(string) []byte { b, _ := xlsx.Encode(xlsx.Empty()); return b },
+		Decode:      decode,
+		Encode:      encode,
+		Intro:       "Spreadsheets are .xlsx files, which Excel, LibreOffice and other spreadsheet programs open too. CSV files open here as well (values and formulas only).",
 		Script:      "sheets.js",
 		Style:       "sheets.css",
 		Assets:      sub,
-		EditorBody: `<div class="sh-bar">
+		EditorBody:  editorBody,
+	})
+}
+
+func isXLSX(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".xlsx") }
+
+// decode gives the editor the workbook as JSON (.xlsx) or the text (.csv).
+func decode(name string, data []byte) (string, string, error) {
+	if !isXLSX(name) {
+		return string(data), "", nil
+	}
+	if len(data) == 0 {
+		data, _ = xlsx.Encode(xlsx.Empty())
+	}
+	wb, unsupported, err := xlsx.Decode(data)
+	if err != nil {
+		return "", "", err
+	}
+	b, err := json.Marshal(wb)
+	if err != nil {
+		return "", "", err
+	}
+	notice := ""
+	if len(unsupported) > 0 {
+		notice = "This file contains " + strings.Join(unsupported, ", ") +
+			", which this editor cannot keep. It is open read only; make an editable copy to work on it without them."
+	}
+	return string(b), notice, nil
+}
+
+// encode turns the editor's JSON workbook into an .xlsx file (CSV is saved as sent).
+func encode(name string, content []byte) ([]byte, error) {
+	if !isXLSX(name) {
+		return content, nil
+	}
+	wb, err := xlsx.DecodeJSON(content)
+	if err != nil {
+		return nil, err
+	}
+	return xlsx.Encode(wb)
+}
+
+// editorBody is the spreadsheet below the common top bar; the toolbar and
+// sheet tabs are built by the script.
+const editorBody = `<div id="sh-notice" class="sh-notice" hidden></div>
+<div id="sh-tools" class="sh-tools" role="toolbar" aria-label="Formatting"></div>
+<div class="sh-bar">
 <input id="sh-addr" class="sh-addr" aria-label="Cell" spellcheck="false" autocomplete="off">
 <span class="sh-fx" aria-hidden="true">fx</span>
 <input id="sh-formula" class="sh-formula" aria-label="Cell content" spellcheck="false" autocomplete="off" list="sh-functions"{{if not .CanWrite}} readonly{{end}}>
 <datalist id="sh-functions"></datalist>
-{{if .CanWrite}}<button type="button" id="sh-undo" class="sh-btn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-<button type="button" id="sh-redo" class="sh-btn" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>{{end}}
 </div>
 <div class="sh-scroll" tabindex="0" aria-label="Spreadsheet">
 <div class="sh-wrap">
-<table class="sh-grid"><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table>
+<table class="sh-grid"></table>
 <div class="sh-sel" hidden></div><div class="sh-active"></div><div class="sh-peers"></div>
 <textarea class="sh-input" hidden spellcheck="false" aria-label="Edit cell"></textarea>
 </div>
 </div>
-<div class="sh-menu" role="menu" hidden></div>
-<p class="sh-help muted">Type to fill a cell, Enter to edit, = to start a formula. Right-click a row or column header to insert or delete. Copy and paste work with other spreadsheets.</p>`,
-	})
-}
+<div id="sh-tabs" class="sh-tabs" aria-label="Sheets"></div>
+<div class="sh-menu" role="menu" hidden></div>`

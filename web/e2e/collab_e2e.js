@@ -142,13 +142,13 @@ await dav('PUT', csvPath, 'Item,Qty\nApples,3\n');
 
 const sa = await open(A, 'sheets', csvPath, csvToYDoc, yDocToCSV);
 const sb = await open(B, 'sheets', csvPath, csvToYDoc, yDocToCSV);
-check('sheet: both see the file', sa.c.doc.getMap('cells').get('1:1') === '3' && sb.c.doc.getMap('cells').get('0:0') === 'Item');
+check('sheet: both see the file', sa.c.doc.getMap('cells/s1').get('1:1') === '3' && sb.c.doc.getMap('cells/s1').get('0:0') === 'Item');
 
 // Concurrent edits in different cells.
-sa.c.doc.getMap('cells').set('2:0', 'Pears');
-sb.c.doc.getMap('cells').set('2:1', '=B2*2');
+sa.c.doc.getMap('cells/s1').set('2:0', 'Pears');
+sb.c.doc.getMap('cells/s1').set('2:1', '=B2*2');
 await until('sheet edits merged', () =>
-  sa.c.doc.getMap('cells').get('2:1') === '=B2*2' && sb.c.doc.getMap('cells').get('2:0') === 'Pears');
+  sa.c.doc.getMap('cells/s1').get('2:1') === '=B2*2' && sb.c.doc.getMap('cells/s1').get('2:0') === 'Pears');
 check('sheet: concurrent edits merged', true);
 
 await until('sheet saved', async () => (await dav('GET', csvPath)) === 'Item,Qty\nApples,3\nPears,=B2*2\n', 8000)

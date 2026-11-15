@@ -151,9 +151,9 @@ var reAttr = func(name string) *regexp.Regexp { return regexp.MustCompile(name +
 func TestDocumentsEndToEnd(t *testing.T) {
 	e := newEnv(t, New())
 
-	// App bar entry and the index page.
+	// The index page (no app bar entry).
 	_, body := e.get("/index.php/apps/docs/")
-	if !strings.Contains(body, `>Documents</a>`) || !strings.Contains(body, "No documents yet") {
+	if strings.Contains(body, `/apps/docs/"`) || !strings.Contains(body, "No documents yet") {
 		t.Fatalf("index:\n%s", body)
 	}
 	csrf := reAttr("name=\"csrf\" value").FindStringSubmatch(body)

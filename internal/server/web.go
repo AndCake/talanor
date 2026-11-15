@@ -89,6 +89,12 @@ func (s *Server) requireWebSession(w http.ResponseWriter, r *http.Request) *webS
 var webFuncs = template.FuncMap{
 	"size": humanSize,
 	"date": func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04") },
+	"initial": func(name string) string {
+		for _, r := range strings.TrimSpace(name) {
+			return strings.ToUpper(string(r))
+		}
+		return "?"
+	},
 }
 
 const webLayout = `{{define "top"}}<!doctype html>
@@ -105,6 +111,9 @@ header b{font-size:17px;margin-right:8px}
 header a{color:#fff;text-decoration:none;opacity:.85;font-size:15px}
 header a.on,header a:hover{opacity:1;font-weight:600}
 header .sp{flex:1}
+header a.me{display:flex;align-items:center;gap:8px;opacity:.9;padding:4px 8px 4px 4px;border-radius:18px;font-weight:400}
+header a.me:hover,header a.me.on{opacity:1;background:rgba(255,255,255,.15);font-weight:400}
+header .me-av{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
 header nav{display:flex;gap:18px;align-items:center}
 header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
@@ -193,12 +202,12 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
+@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header .me-name{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 </style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <nav aria-label="Apps">{{range .NavItems}}<a href="{{$.Prefix}}/index.php{{.Path}}" {{if eq $.Nav .ID}}class="on"{{end}}>{{.Title}}</a>
-{{end}}<a href="{{.Prefix}}/index.php/settings/user" {{if eq .Nav "account"}}class="on"{{end}}>Account</a></nav>
-<span class="sp"></span><span class="muted hide-sm" style="color:#fff;opacity:.8">{{.User.DisplayName}}</span>
+{{end}}</nav>
+<span class="sp"></span><a class="me{{if eq .Nav "account"}} on{{end}}" href="{{.Prefix}}/index.php/settings/user" title="Your account and settings"><span class="me-av" aria-hidden="true">{{initial .User.DisplayName}}</span><span class="me-name">{{.User.DisplayName}}</span></a>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
 <main{{if .Full}} class="full"{{else if .Wide}} class="wide"{{end}}>

@@ -167,12 +167,20 @@ Open the server address in a browser and log in with your account password.
   drop), create folders, rename, move, copy, delete, and leave shares. Right
   click a file for its menu; select several to move, download or delete them
   together.
+Documents, spreadsheets and presentations are created from the Files app
+("New") and open from there.
+
 - **Documents**: write Markdown documents together in a rich text editor
   (headings, lists, links, code, quotes), with everyone's cursor visible and
   changes saved automatically. Documents are ordinary `.md` files.
-- **Sheets**: spreadsheets with formulas (SUM, AVERAGE, IF, VLOOKUP,
-  SUMIF, …), edited together live. They are stored as `.csv` files, with
-  formulas kept as `=…` text that other spreadsheet programs understand.
+- **Sheets**: spreadsheets edited together live, stored as `.xlsx` (opens in
+  Excel, LibreOffice, Numbers): several sheets, formulas (SUM, AVERAGE, IF,
+  VLOOKUP, SUMIF, references to other sheets, …), number and date formats,
+  fonts, colours, borders, alignment, merged cells, frozen rows and columns,
+  column widths and row heights. Excel files with things the editor cannot
+  keep (charts, pivot tables, macros, …) open read only, with a button to make
+  an editable copy. `.csv` files open too (values and formulas only) and can
+  be converted to `.xlsx`.
 - **Slides**: presentations written as Markdown (`name.slides.md`; a
   horizontal line starts a new slide, a paragraph beginning with `Note:`
   holds the speaker notes), with a live preview, full screen presenting and

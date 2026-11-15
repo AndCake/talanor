@@ -30,7 +30,6 @@ func New() server.Module {
 		Exclude:     []string{".slides.md"},
 		NewExt:      ".md",
 		NewContent:  func(title string) []byte { return []byte("# " + title + "\n\n") },
-		NavOrder:    50,
 		Intro:       "Documents are Markdown files in your files, so they also open in any other editor.",
 		Script:      "docs.js",
 		Style:       "docs.css",

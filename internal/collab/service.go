@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gonext/internal/server"
@@ -33,6 +35,16 @@ type Service struct {
 	Exclude []string
 	// Validate checks content before it is written (optional).
 	Validate func(content []byte) error
+	// Decode turns a file into what the editor seeds from (optional; by
+	// default the file content as is). A non-empty notice opens the file
+	// read only, e.g. because saving would lose features of the file.
+	Decode func(name string, data []byte) (content, notice string, err error)
+	// Encode turns the editor's saved content into the file (optional).
+	Encode func(name string, content []byte) ([]byte, error)
+	// EditURL is the editor address of a file (for "save as").
+	EditURL func(vpath string) string
+
+	notices sync.Map // file id -> noticeEntry
 }
 
 // NewService wires a hub into a module. The module must have created the
@@ -77,6 +89,28 @@ func (sv *Service) Handles(name string) bool {
 		}
 	}
 	return false
+}
+
+type noticeEntry struct{ etag, notice string }
+
+// notice tells why a file must stay read only ("" when it can be edited).
+func (sv *Service) notice(ref *server.FileRef, fs *server.Files) string {
+	if sv.Decode == nil {
+		return ""
+	}
+	if e, ok := sv.notices.Load(ref.ID); ok && e.(noticeEntry).etag == ref.Etag {
+		return e.(noticeEntry).notice
+	}
+	data, err := fs.Read(ref, MaxContent)
+	if err != nil {
+		return ""
+	}
+	_, n, err := sv.Decode(ref.Name, data)
+	if err != nil {
+		n = err.Error()
+	}
+	sv.notices.Store(ref.ID, noticeEntry{ref.Etag, n})
+	return n
 }
 
 var validClient = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
@@ -132,6 +166,7 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 		Data    string   `json:"data"`
 		State   string   `json:"state"`
 		Content *string  `json:"content"`
+		Name    string   `json:"name"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 3*MaxContent)).Decode(&in); err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid request.")
@@ -155,9 +190,15 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 		}
 		sv.Hub.Awareness(ref.ID, in.Client, data)
 		writeJSON(w, http.StatusOK, map[string]any{})
+	case "saveas":
+		sv.saveAs(w, ref, fs, in.Name, in.Content)
 	case "push":
 		if !ref.CanWrite {
 			jsonError(w, http.StatusForbidden, "You may only read this file.")
+			return
+		}
+		if n := sv.notice(ref, fs); n != "" {
+			jsonError(w, http.StatusForbidden, n)
 			return
 		}
 		updates := make([][]byte, 0, len(in.Updates))
@@ -180,6 +221,10 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 			jsonError(w, http.StatusForbidden, "You may only read this file.")
 			return
 		}
+		if n := sv.notice(ref, fs); n != "" {
+			jsonError(w, http.StatusForbidden, n)
+			return
+		}
 		state, err := decodeB64(in.State)
 		if err != nil || in.Content == nil {
 			jsonError(w, http.StatusBadRequest, "Invalid request.")
@@ -196,12 +241,21 @@ func (sv *Service) ServeAPI(w http.ResponseWriter, r *http.Request, rest string)
 				return
 			}
 		}
+		if sv.Encode != nil {
+			if content, err = sv.Encode(ref.Name, content); err != nil {
+				jsonError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		var newRef *server.FileRef
 		saved, err := sv.Hub.Save(ref.ID, in.Epoch, in.Seq, state, func() error {
 			var err error
 			newRef, err = fs.Write(ref, content, sv.Source)
 			return err
 		})
+		if newRef != nil {
+			sv.notices.Store(ref.ID, noticeEntry{newRef.Etag, ""})
+		}
 		if err != nil {
 			sv.hubError(w, err)
 			return
@@ -237,6 +291,7 @@ type Init struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
 	CanWrite bool   `json:"canWrite"`
+	Notice   string `json:"notice,omitempty"`  // why the file is read only
 	Content  string `json:"content,omitempty"` // the file, when the room needs seeding
 	Seeded   bool   `json:"seeded"`
 }
@@ -272,6 +327,18 @@ func (sv *Service) serveEvents(w http.ResponseWriter, r *http.Request, sess *ser
 			return
 		}
 		init.Content = string(b)
+		if sv.Decode != nil {
+			content, notice, err := sv.Decode(ref.Name, b)
+			if err != nil {
+				jsonError(w, http.StatusUnprocessableEntity, err.Error())
+				return
+			}
+			init.Content = content
+			sv.notices.Store(ref.ID, noticeEntry{ref.Etag, notice})
+			if notice != "" {
+				init.Notice, init.CanWrite = notice, false
+			}
+		}
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -301,4 +368,36 @@ func (sv *Service) serveEvents(w http.ResponseWriter, r *http.Request, sess *ser
 			flusher.Flush()
 		}
 	}
+}
+
+// saveAs stores the editor's content as a new file next to the original
+// (or in /Documents when that folder is read only) and returns its editor
+// address. Used for "make an editable copy" and "convert to .xlsx".
+func (sv *Service) saveAs(w http.ResponseWriter, ref *server.FileRef, fs *server.Files, name string, content *string) {
+	name = path.Base(strings.TrimSpace(name))
+	if content == nil || sv.EditURL == nil || name == "" || name == "." || name == "/" || !sv.Handles(name) {
+		jsonError(w, http.StatusBadRequest, "Invalid request.")
+		return
+	}
+	data := []byte(*content)
+	if len(data) > MaxContent {
+		jsonError(w, http.StatusRequestEntityTooLarge, "The document is too large.")
+		return
+	}
+	if sv.Encode != nil {
+		var err error
+		if data, err = sv.Encode(name, data); err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	newRef, err := fs.Create(path.Dir(ref.Path), name, data, false)
+	if err != nil {
+		newRef, err = fs.Create("/Documents", name, data, true)
+	}
+	if err != nil {
+		jsonError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"url": sv.Host.URL(sv.EditURL(newRef.Path)), "path": newRef.Path})
 }

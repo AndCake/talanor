@@ -78,3 +78,23 @@ Deno.test('csv survives the round trip through Yjs', async () => {
   assertEquals(yDocToCSV(csvToYDoc(csv)), 'Item;Price;Total\nApples;1.5;=B2*2\n');
   assertEquals(yDocToCSV(csvToYDoc('')), '');
 });
+
+Deno.test('references to other sheets', async () => {
+  const { Sheet, display, shiftFormula, renameSheetRefs } = await import('./formula.js');
+  const data = { Data: { '0:0': '5', '1:0': '7' }, Calc: { '0:0': "=Data!A1*2+SUM(Data!A1:A2)", '1:0': "='Data'!A2", '2:0': '=Nope!A1', '3:0': '=Calc!A4' } };
+  const busy = new Set();
+  const sheets = {};
+  for (const name of Object.keys(data)) {
+    sheets[name] = new Sheet((r, c) => data[name][r + ':' + c], { busy, resolve: (n) => sheets[Object.keys(sheets).find((k) => k.toLowerCase() === n.toLowerCase())] });
+  }
+  assertEquals([0, 1, 2, 3].map((r) => display(sheets.Calc.value(r, 0))), ['22', '7', '#REF!', '#CYCLE!']);
+  // Inserting a row on Data moves references to Data only.
+  assertEquals(shiftFormula('Data!A2+A2', 'r', 1, 1, { sheet: 'Data', same: false }), 'Data!A3+A2');
+  assertEquals(shiftFormula("'Data'!A2+A2", 'r', 1, 1, { sheet: 'Data', same: true }), "'Data'!A3+A3");
+  assertEquals(renameSheetRefs("Data!A1+'data'!B2+A1", 'Data', 'My data'), "'My data'!A1+'My data'!B2+A1");
+});
+
+Deno.test('ranges on other sheets shift as a whole', async () => {
+  const { shiftFormula } = await import('./formula.js');
+  assertEquals(shiftFormula('SUM(Data!B2:B3)+B2', 'r', 1, 1, { sheet: 'Data', same: false }), 'SUM(Data!B3:B4)+B2');
+});

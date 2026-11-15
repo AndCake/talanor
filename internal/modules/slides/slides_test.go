@@ -62,10 +62,15 @@ func TestEditorsTogether(t *testing.T) {
 	_, files := get("/index.php/apps/files/?dir=/")
 	for _, want := range []string{
 		`/apps/slides/edit?path=%2FTalk.slides.md`, `/apps/docs/edit?path=%2FNotes.md`, `/apps/sheets/edit?path=%2FBudget.csv`,
-		"New document", "New spreadsheet", "New presentation", ">Documents</a>", ">Sheets</a>", ">Slides</a>",
+		"New document", "New spreadsheet", "New presentation",
 	} {
 		if !strings.Contains(files, want) {
 			t.Errorf("files page lacks %q", want)
+		}
+	}
+	for _, tab := range []string{`/apps/docs/"`, `/apps/sheets/"`, `/apps/slides/"`} {
+		if strings.Contains(files, tab) {
+			t.Errorf("app bar has %s", tab)
 		}
 	}
 	if strings.Contains(files, `/apps/docs/edit?path=%2FTalk.slides.md`) {

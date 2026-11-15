@@ -35,7 +35,7 @@ export function colorFor(name) {
  *   file      file id
  *   csrf      request token
  *   user      {name, color}
- *   seed(content: string): Y.Doc        builds a document from the file
+ *   seed(content, init): Y.Doc          builds a document from the file
  *   serialize(doc: Y.Doc): string       renders the file to save
  *   onReady(info)                       first sync done (info: init event)
  *   onStatus(status, detail)            "connecting" | "online" | "offline" | "saving" | "saved" | "unsaved" | "error"
@@ -154,7 +154,7 @@ export class Collab {
     }
     this.lastSeq = init.seq;
     if (!init.seeded) {
-      const seeded = this.o.seed(init.content || '');
+      const seeded = this.o.seed(init.content || '', init);
       const update = Y.encodeStateAsUpdate(seeded);
       if (this.canWrite) {
         const res = await this.post('push', { epoch: this.epoch, seed: true, updates: [toB64(update)] });

@@ -37,7 +37,6 @@ func New() server.Module {
 		Exts:        []string{".slides.md"},
 		NewExt:      ".slides.md",
 		NewContent:  newDeck,
-		NavOrder:    57,
 		Intro:       "Presentations are Markdown files (name.slides.md): a horizontal line starts a new slide, and a paragraph beginning with \"Note:\" holds the speaker notes.",
 		Script:      "slides.js",
 		Style:       "slides.css",

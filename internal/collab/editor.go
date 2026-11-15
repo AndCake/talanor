@@ -15,8 +15,8 @@ import (
 
 // EditorConfig describes a module that edits one kind of file together:
 // Documents, Sheets, Slides. The module gets an index page listing the
-// files, a "New" button, an editor page, the collaboration API, an app bar
-// entry and the Files integration (open with, new file).
+// files, an editor page, the collaboration API and the Files integration
+// ("open with" and the "New" menu). It has no app bar entry.
 type EditorConfig struct {
 	ID          string // module id and table prefix ("docs")
 	Name        string // "Documents"
@@ -27,14 +27,17 @@ type EditorConfig struct {
 	Exclude     []string                  // endings that belong to another module (".slides.md")
 	NewExt      string                    // extension of new files (".md")
 	NewContent  func(title string) []byte // content of a new file
-	NavOrder    int
-	Intro       string // shown on the index page
-	Script      string // bundle in Assets ("docs.js")
-	Style       string // stylesheet in Assets ("docs.css")
-	Assets      fs.FS  // contains Script and Style at the top level
+	Intro       string                    // shown on the index page
+	Script      string                    // bundle in Assets ("docs.js")
+	Style       string                    // stylesheet in Assets ("docs.css")
+	Assets      fs.FS                     // contains Script and Style at the top level
 	// EditorBody is the editor page below the common top bar. It is
 	// executed as a template with the fields of editorData.
 	EditorBody string
+	// Decode / Encode convert between files and what the editor works
+	// with (see Service). NewContent returns file content (already encoded).
+	Decode func(name string, data []byte) (content, notice string, err error)
+	Encode func(name string, content []byte) ([]byte, error)
 	// CSP of the editor page; the default allows only same-origin scripts.
 	CSP string
 }
@@ -80,9 +83,11 @@ func (m *editorModule) Init(h *server.Host) error {
 		return err
 	}
 	svc.Exclude = m.cfg.Exclude
+	svc.Decode, svc.Encode, svc.EditURL = m.cfg.Decode, m.cfg.Encode, m.EditURL
 	m.svc = svc
 	base := m.base()
-	h.AddNav(server.NavItem{Title: m.cfg.Name, Path: base, Order: m.cfg.NavOrder})
+	// No app bar entry: files are created and opened from the Files app.
+	// The index page (base) still lists them for direct links.
 	h.Handle(strings.TrimSuffix(base, "/"), func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.URL(base), http.StatusMovedPermanently)
 	})

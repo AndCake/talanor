@@ -1,3 +1,5 @@
 import '../collab/chrome.css';
 import './style.css';
-import './main.js';
+import { mountSheets } from './main.js';
+
+mountSheets();

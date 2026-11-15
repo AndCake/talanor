@@ -15,5 +15,8 @@
     "prosemirror-inputrules": "^1.6.0",
     "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
   }
 }

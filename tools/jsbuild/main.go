@@ -79,6 +79,8 @@ func main() {
 
 type depsFile struct {
 	Dependencies map[string]string `json:"dependencies"`
+	// DevDependencies are only used by the tests (never imported by a bundle).
+	DevDependencies map[string]string `json:"devDependencies"`
 }
 
 type lockEntry struct {
@@ -194,9 +196,11 @@ func lock(web string) error {
 	lf := lockFile{Packages: map[string]*lockEntry{}}
 	type job struct{ parent, name, spec string }
 	var queue []job
-	names := sortedKeys(deps.Dependencies)
-	for _, n := range names {
+	for _, n := range sortedKeys(deps.Dependencies) {
 		queue = append(queue, job{"", n, deps.Dependencies[n]})
+	}
+	for _, n := range sortedKeys(deps.DevDependencies) {
+		queue = append(queue, job{"", n, deps.DevDependencies[n]})
 	}
 	// Breadth first, so shallow dependencies get the top-level slots.
 	for len(queue) > 0 {

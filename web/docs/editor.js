@@ -8,11 +8,15 @@ import { inputRules, wrappingInputRule, textblockTypeInputRule, smartQuotes, emD
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { schema, defaultMarkdownParser, defaultMarkdownSerializer } from 'prosemirror-markdown';
-import { ySyncPlugin, yCursorPlugin, yUndoPlugin, undo, redo, prosemirrorToYDoc, yDocToProsemirror } from 'y-prosemirror';
+import { ySyncPlugin, yCursorPlugin, yUndoPlugin, undoCommand as undo, redoCommand as redo, prosemirrorToYDoc, yDocToProsemirror, initProseMirrorDoc } from 'y-prosemirror';
 import { Collab, colorFor } from '../collab/client.js';
 import { statusText, renderPeers } from '../collab/ui.js';
 
 const FRAGMENT = 'prosemirror';
+
+// Note: y-prosemirror's plain `undo`/`redo` ignore the dispatch argument and
+// always act; the toolbar probes every command with dispatch = null after
+// each change, so only the *Command variants (imported as undo/redo) are safe.
 
 export function parseMarkdown(text) {
   return defaultMarkdownParser.parse(text) || schema.topNodeType.createAndFill();
@@ -227,8 +231,14 @@ function buildToolbar(bar, view) {
       select = document.createElement('select');
       select.title = it.title;
       select.setAttribute('aria-label', it.title);
-      styles.forEach((st, i) => select.add(new Option(st.label, String(i))));
-      select.add(new Option('—', '-1'));
+      const option = (label, value) => {
+        const o = document.createElement('option');
+        o.textContent = label;
+        o.value = value;
+        return o;
+      };
+      styles.forEach((st, i) => select.append(option(st.label, String(i))));
+      select.append(option('—', '-1'));
       select.options[select.options.length - 1].hidden = true;
       select.addEventListener('change', () => {
         const st = styles[+select.value];
@@ -263,6 +273,40 @@ function buildToolbar(bar, view) {
 }
 
 // --- page ---
+
+/**
+ * Creates the editor view for the shared document in ydoc. opts:
+ * canWrite, toolbar (element or null), onChange(view, tr).
+ */
+export function createView(host, ydoc, awareness, opts = {}) {
+  const type = ydoc.getXmlFragment(FRAGMENT);
+  // Start from the shared document with its node mapping, so the sync
+  // plugin does not have to re-render (and dispatch) while the view is
+  // still being constructed.
+  const { doc, mapping } = initProseMirrorDoc(type, schema);
+  const plugins = [ySyncPlugin(type, { mapping })];
+  if (awareness) plugins.push(yCursorPlugin(awareness));
+  plugins.push(yUndoPlugin(), buildInputRules(), keymap(buildKeymap()), keymap(baseKeymap), dropCursor(), gapCursor());
+  let updateBar = () => {};
+  const view = new EditorView(host, {
+    state: EditorState.create({ schema, doc, plugins }),
+    editable: () => !!opts.canWrite,
+    attributes: { class: 'dc-doc', spellcheck: 'true', 'aria-label': 'Document' },
+    // Plugins may dispatch during construction, before `view` is
+    // assigned: always use the view ProseMirror passes as `this`.
+    dispatchTransaction(tr) {
+      this.updateState(this.state.apply(tr));
+      updateBar(this.state);
+      if (opts.onChange) opts.onChange(this, tr);
+    },
+  });
+  if (opts.toolbar) {
+    updateBar = buildToolbar(opts.toolbar, view);
+    updateBar(view.state);
+  }
+  if (opts.onChange) opts.onChange(view, null);
+  return view;
+}
 
 /**
  * Starts the collaborative editor on the page (#ed-app, #dc-editor,
@@ -304,39 +348,11 @@ export function mountEditor(options = {}) {
       setTimeout(() => location.reload(), 1200);
     },
     onReady: (init) => {
-      const type = collab.doc.getXmlFragment(FRAGMENT);
-      const state = EditorState.create({
-        schema,
-        plugins: [
-          ySyncPlugin(type),
-          yCursorPlugin(collab.awareness),
-          yUndoPlugin(),
-          buildInputRules(),
-          keymap(buildKeymap()),
-          keymap(baseKeymap),
-          dropCursor(),
-          gapCursor(),
-        ],
+      view = createView(host, collab.doc, collab.awareness, {
+        canWrite: init.canWrite, toolbar: init.canWrite ? bar : null, onChange: options.onChange,
       });
-      let updateBar = () => {};
-      view = new EditorView(host, {
-        state,
-        editable: () => init.canWrite,
-        attributes: { class: 'dc-doc', spellcheck: 'true', 'aria-label': 'Document' },
-        dispatchTransaction(tr) {
-          view.updateState(view.state.apply(tr));
-          updateBar(view.state);
-          if (options.onChange) options.onChange(view, tr);
-        },
-      });
-      if (options.onChange) options.onChange(view, null);
-      if (init.canWrite) {
-        updateBar = buildToolbar(bar, view);
-        updateBar(view.state);
-        view.focus();
-      } else {
-        if (bar) bar.hidden = true;
-      }
+      if (!init.canWrite && bar) bar.hidden = true;
+      if (init.canWrite) view.focus();
       root.classList.add('ready');
     },
   });
