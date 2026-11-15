@@ -194,6 +194,7 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <form method="post" class="stack" action="{{.Action}}">
 <label>New password<input type="password" name="new" autocomplete="new-password" minlength="8" required autofocus></label>
 <label>Repeat new password<input type="password" name="repeat" autocomplete="new-password" minlength="8" required></label>
+<label><input type="checkbox" name="logout_all" value="1" checked> Log out all devices and browsers (recommended if someone else may know your password; apps have to log in again)</label>
 <button class="btn" type="submit">Set password</button>
 </form>
 {{else}}
@@ -208,26 +209,81 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="profile">
 <label>Display name<input type="text" name="display" value="{{.User.DisplayName}}" required></label>
-<label>Email (used for password resets and calendar invitations)<input type="text" name="email" value="{{.User.Email}}" autocomplete="email"></label>
+<label>Email (used for password resets, device notifications and calendar invitations)<input type="text" name="email" value="{{.User.Email}}" autocomplete="email"></label>
 <button class="btn" type="submit">Save</button>
 </form></div>
 <div class="card" style="max-width:520px"><h2>Change password</h2>
-<p class="muted">Devices connected with the app login (app passwords) stay connected. Apps you set up with your account password directly, like DAVx⁵ or the Murena account, need the new password.</p>
+<p class="muted">Devices connected with the app login (app passwords) stay connected unless you log them out below. Apps you set up with your account password directly, like DAVx⁵ or the Murena account, need the new password.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="password">
 <label>Current password<input type="password" name="old" autocomplete="current-password" required></label>
 <label>New password<input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
 <label>Repeat new password<input type="password" name="repeat" autocomplete="new-password" minlength="8" required></label>
+<label><input type="checkbox" name="logout_all" value="1"> Also log out all devices and other browsers (recommended if someone else may know your password)</label>
 <button class="btn" type="submit">Change password</button>
 </form></div>
-<div class="card"><h2>Devices</h2>
+
+<div class="card" style="max-width:620px" id="2fa"><h2>Two-factor authentication</h2>
+{{if .BackupCodes}}
+<p><b>Your backup codes.</b> Store them somewhere safe: each code can be used once instead of a code from the app, e.g. when you lose your phone. They are shown only now.</p>
+<pre style="font-size:15px;columns:2;background:var(--bg);padding:12px;border-radius:8px">{{range .BackupCodes}}{{.}}
+{{end}}</pre>
+{{end}}
+{{if .TOTPEnabled}}
+<p>Two-factor authentication is <b>on</b>. Logging in on the web and connecting a new app ask for a code from your authenticator app. {{.BackupLeft}} backup codes left.</p>
+<p class="muted">Apps that use HTTP basic auth (like DAVx⁵) must use an app password (see below); the account password alone no longer works for them.</p>
+<details><summary>New backup codes or turn off</summary>
+<form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user#2fa" style="margin-top:10px">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
+<label>Code from the app (or a backup code)<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+<div class="row"><button class="btn light" name="action" value="totp-backup">Create new backup codes</button>
+<button class="btn danger" name="action" value="totp-disable">Turn off two-factor authentication</button></div>
+</form></details>
+{{else if .TOTPSecret}}
+<p>1. Scan this code with an authenticator app (e.g. Aegis, FreeOTP, Google Authenticator, 1Password), or enter the key by hand.</p>
+{{if .TOTPQR}}<p><img src="{{.TOTPQR}}" alt="QR code for the authenticator app" width="200" height="200" style="image-rendering:pixelated;background:#fff;padding:6px;border-radius:8px"></p>{{end}}
+<p class="muted">Key: <code style="font-size:14px">{{.TOTPSecret}}</code> · <a href="{{.TOTPURI}}">open in an app on this device</a></p>
+{{if .BasicPWUsed}}<div class="err">An app logged in with your account password on {{date .BasicPWUsed}} (for example DAVx⁵ or the Murena account). With two-factor authentication on, it stops working: create an app password below and use it in that app instead.</div>{{end}}
+<p>2. Enter the 6-digit code the app shows, and your password.</p>
+<form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user#2fa">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="totp-enable">
+<label>Code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="btn" type="submit">Turn on</button>
+</form>
+{{else}}
+<p class="muted">Protect your account with a second step: after the password, logins ask for a code from an authenticator app on your phone. Connected apps keep working.</p>
+<form method="post" action="{{.Prefix}}/index.php/settings/user#2fa">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="totp-start">
+<button class="btn" type="submit">Set up two-factor authentication</button>
+</form>
+{{end}}
+</div>
+
+<div class="card" id="devices"><h2>Devices</h2>
 <p class="muted">Apps that logged in with the login page get their own app password. Revoke a device to log it out.</p>
+{{if .NewAppPassword}}<div class="msg">App password for <b>{{.NewAppName}}</b> — enter it in the app together with the user name <b>{{.User.Username}}</b>. It is shown only now:<br><code style="font-size:15px;user-select:all">{{.NewAppPassword}}</code></div>{{end}}
 <table>
 {{range .Devices}}
 <tr><td class="n"><b>{{.Name}}</b><div class="muted">Added {{date .Created}}{{if .LastUsed}} · last used {{date .LastUsed}}{{end}}</div></td>
-<td class="r"><form method="post" action="{{$.Prefix}}/index.php/settings/user"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="btn small danger">Revoke</button></form></td></tr>
+<td class="r"><form method="post" action="{{$.Prefix}}/index.php/settings/user#devices"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="btn small danger">Revoke</button></form></td></tr>
 {{else}}<tr><td class="muted">No connected devices.</td></tr>{{end}}
-</table></div>
+</table>
+<details style="margin-top:12px"><summary>Create an app password (for apps without the login page, like DAVx⁵ with "user name and password")</summary>
+<form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user#devices" style="margin-top:10px">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="apppw-create">
+<label>Name of the app or device<input type="text" name="name" maxlength="100" required></label>
+<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="btn" type="submit">Create app password</button>
+</form></details>
+<details style="margin-top:12px"><summary>Log out everywhere</summary>
+<p class="muted">Logs out all apps and devices (they have to log in again), Bitwarden clients and all other browsers.</p>
+<form method="post" action="{{.Prefix}}/index.php/settings/user#devices">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="logout-all">
+<button class="btn danger" type="submit">Log out all devices</button>
+</form></details>
+</div>
 {{template "bottom" .}}{{end}}
 `))
 
@@ -242,6 +298,14 @@ type accountPage struct {
 	MailEnabled, Sent bool
 	ResetUser, Action string
 	Devices           []device
+	// two-factor authentication
+	TOTPEnabled                bool
+	TOTPSecret                 string
+	TOTPQR, TOTPURI            template.URL // data: and otpauth: URLs generated here
+	BackupCodes                []string
+	BackupLeft                 int
+	BasicPWUsed                int64
+	NewAppPassword, NewAppName string
 }
 
 func (s *Server) renderAccount(w http.ResponseWriter, status int, name string, p accountPage) {
@@ -261,7 +325,9 @@ func (s *Server) renderAccount(w http.ResponseWriter, status int, name string, p
 
 // handleForgot serves /index.php/login/forgot.
 func (s *Server) handleForgot(w http.ResponseWriter, r *http.Request) {
-	page := accountPage{webPage: webPage{Title: "Reset password"}, MailEnabled: s.cfg.SMTP.enabled()}
+	// Reset links are only emailed with a configured server address: one
+	// derived from the request could be pointed at another site.
+	page := accountPage{webPage: webPage{Title: "Reset password"}, MailEnabled: s.cfg.SMTP.enabled() && s.cfg.BaseURL != ""}
 	if r.Method != http.MethodPost || !page.MailEnabled {
 		s.renderAccount(w, http.StatusOK, "forgot", page)
 		return
@@ -283,7 +349,7 @@ func (s *Server) handleForgot(w http.ResponseWriter, r *http.Request) {
 	if recent == 0 {
 		token, err := s.createResetToken(u, resetLinkTTLEmail)
 		if err == nil {
-			link := s.baseURL(r) + s.prefix + "/index.php/login/reset/" + token
+			link := s.cfg.BaseURL + "/index.php/login/reset/" + token
 			body := fmt.Sprintf("Hello %s,\n\nsomeone (hopefully you) asked to reset the password of your account %q on %s.\n\n"+
 				"Open this link to choose a new password (valid for one hour):\n%s\n\nIf you did not ask for this, you can ignore this email.\n",
 				u.DisplayName, u.Username, s.cfg.Name, link)
@@ -327,6 +393,9 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request, token strin
 	}
 	s.db.Exec(`DELETE FROM password_resets WHERE user_id=?`, u.ID)
 	s.db.Exec(`DELETE FROM web_sessions WHERE user_id=?`, u.ID)
+	if r.FormValue("logout_all") != "" {
+		s.logoutEverywhere(u.ID, "")
+	}
 	http.Redirect(w, r, s.prefix+"/index.php/login?msg="+url.QueryEscape("Your password was changed. You can log in now."), http.StatusSeeOther)
 }
 
@@ -339,10 +408,28 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 	u := ws.user
 	page := accountPage{webPage: s.newWebPage(ws, "Account", "account")}
 	status := http.StatusOK
+	showSetup := false
 	if r.Method == http.MethodPost {
 		if !ws.csrfOK(r) {
 			http.Error(w, "invalid request", http.StatusForbidden)
 			return
+		}
+		cookie := ""
+		if c, err := r.Cookie(webCookieName); err == nil {
+			cookie = c.Value
+		}
+		// confirm checks the account password (and with 2FA on, a code).
+		confirm := func(pwField string, needCode bool) error {
+			if _, err := s.checkCredentials(r, u.Username, r.FormValue(pwField), false); err != nil {
+				if err == errThrottled {
+					return err
+				}
+				return errors.New("the current password is wrong")
+			}
+			if needCode && !s.checkSecondFactor(u.ID, r.FormValue("code")) {
+				return errors.New("the code is wrong")
+			}
+			return nil
 		}
 		var err error
 		switch r.FormValue("action") {
@@ -359,17 +446,18 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 			}
 		case "password":
 			newPw := r.FormValue("new")
-			if _, ok := s.checkCredentials(u.Username, r.FormValue("old"), false); !ok {
-				time.Sleep(time.Second)
-				err = errors.New("the current password is wrong")
+			if err = confirm("old", false); err != nil {
 			} else if newPw != r.FormValue("repeat") {
 				err = errors.New("the new passwords do not match")
 			} else if err = validLoginPassword(newPw); err == nil {
 				if err = s.SetPassword(u.Username, newPw); err == nil {
 					// Log out other browser sessions.
-					c, _ := r.Cookie(webCookieName)
-					s.db.Exec(`DELETE FROM web_sessions WHERE user_id=? AND token_hash != ?`, u.ID, sha256Hex(c.Value))
+					s.db.Exec(`DELETE FROM web_sessions WHERE user_id=? AND token_hash != ?`, u.ID, sha256Hex(cookie))
 					page.Msg = "Your password was changed."
+					if r.FormValue("logout_all") != "" {
+						s.logoutEverywhere(u.ID, cookie)
+						page.Msg = "Your password was changed and all devices were logged out."
+					}
 				}
 			}
 		case "revoke":
@@ -378,13 +466,73 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 				s.clearAuthCache()
 				page.Msg = "The device was logged out."
 			}
+		case "logout-all":
+			s.logoutEverywhere(u.ID, cookie)
+			page.Msg = "All devices and other browsers were logged out."
+		case "apppw-create":
+			name := strings.TrimSpace(r.FormValue("name"))
+			if name == "" {
+				err = errors.New("please enter a name for the app password")
+			} else if err = confirm("password", false); err == nil {
+				var tok string
+				if tok, err = s.createAppPassword(u, name); err == nil {
+					page.NewAppPassword, page.NewAppName = tok, name
+				}
+			}
+		case "totp-start":
+			if s.totpEnabled(u.ID) {
+				err = errors.New("two-factor authentication is already on")
+			} else if _, err = s.totpBegin(u.ID); err == nil {
+				showSetup = true
+			}
+		case "totp-enable":
+			showSetup = true
+			if t, _ := s.totpState(u.ID); t == nil || t.Enabled {
+				err = errors.New("please start the setup again")
+				showSetup = false
+			} else if err = confirm("password", false); err == nil {
+				if !s.checkSecondFactor(u.ID, r.FormValue("code")) {
+					err = errors.New("the code is wrong; check that the time on your phone is correct")
+				} else if page.BackupCodes, err = s.totpEnable(u.ID); err == nil {
+					showSetup = false
+					page.Msg = "Two-factor authentication is on."
+				}
+			}
+		case "totp-backup":
+			if err = confirm("password", true); err == nil {
+				if page.BackupCodes, err = s.newBackupCodes(u.ID); err == nil {
+					page.Msg = "New backup codes were created; the old ones no longer work."
+				}
+			}
+		case "totp-disable":
+			if err = confirm("password", true); err == nil {
+				if err = s.DisableTOTP(u.Username); err == nil {
+					page.Msg = "Two-factor authentication is off."
+				}
+			}
 		default:
 			err = errors.New("unknown action")
 		}
 		if err != nil {
+			if err == errThrottled {
+				err = errors.New("too many wrong passwords; please wait a while and try again")
+			}
 			page.Err = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 			status = http.StatusBadRequest
 		}
+	}
+	if t, _ := s.totpState(u.ID); t != nil {
+		page.TOTPEnabled = t.Enabled
+		if !t.Enabled && showSetup {
+			page.TOTPSecret = t.Secret
+			uri := s.totpURI(u, t.Secret)
+			page.TOTPURI = template.URL(uri)
+			page.TOTPQR = template.URL(qrDataURI(uri))
+		}
+		page.BackupLeft = s.backupCodesLeft(u.ID)
+	}
+	if v, err := strconv.ParseInt(s.userSetting(u.ID, settingBasicPW, "0"), 10, 64); err == nil && time.Since(time.Unix(v, 0)) < 60*24*time.Hour {
+		page.BasicPWUsed = v
 	}
 	rows, err := s.db.Query(`SELECT id, name, created, last_used FROM app_passwords WHERE user_id=? ORDER BY created DESC`, u.ID)
 	if err == nil {

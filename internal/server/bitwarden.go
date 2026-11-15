@@ -580,7 +580,7 @@ func (s *Server) bwCreateUser(uid int64, email, hash, hint string, kdf bwKdf, ak
 }
 
 func (u *bwUser) checkPassword(hash string) bool {
-	return hash != "" && bcrypt.CompareHashAndPassword([]byte(u.MasterHash), []byte(hash)) == nil
+	return hash != "" && bcryptMatch(u.MasterHash, hash)
 }
 
 func (s *Server) bwToken(w http.ResponseWriter, r *http.Request) {
@@ -599,12 +599,22 @@ func (s *Server) bwToken(w http.ResponseWriter, r *http.Request) {
 	}
 	switch form("grant_type", "grantType") {
 	case "password":
+		att, err := s.beginAttempt(r, acctKey("bw", normEmail(form("username"))))
+		if err != nil {
+			bwGrantErr(w, "invalid_grant", "Too many failed login attempts. Please try again later.")
+			return
+		}
 		u, err := s.bwUserByEmail(form("username"))
-		if err != nil || !u.checkPassword(form("password")) {
-			time.Sleep(time.Second)
+		if err != nil {
+			bcryptMatch("", form("password")) // same timing as a wrong password
 			bwGrantErr(w, "invalid_username_or_password", "Username or password is incorrect. Try again")
 			return
 		}
+		if !u.checkPassword(form("password")) {
+			bwGrantErr(w, "invalid_username_or_password", "Username or password is incorrect. Try again")
+			return
+		}
+		att.done(true)
 		ident := form("device_identifier", "deviceIdentifier")
 		if ident == "" || len(ident) > 64 {
 			bwGrantErr(w, "invalid_request", "device_identifier cannot be blank")

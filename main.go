@@ -31,13 +31,16 @@ func usage() {
 
 Usage:
   gonext serve  [-listen :8080] [-data ./data] [-base-url https://cloud.example.com] [-tls-cert file -tls-key file]
+                [-trusted-proxies 127.0.0.1,10.0.0.0/8,... | none] [-disk-reserve bytes]
                 [-smtp-host host -smtp-port 587 -smtp-user user -smtp-from "Cloud <cloud@example.com>"]
   gonext user add    [-data dir] [-display "Name"] [-email addr] [-password pw | -reset-link] <username>
   gonext user reset-link [-data dir] [-base-url URL] <username>
   gonext user passwd [-data dir] [-password pw] <username>
   gonext user quota  [-data dir] <username> <bytes|-1>
   gonext user del    [-data dir] [-purge] <username>
+  gonext user 2fa-off [-data dir] <username>      (turn off two-factor authentication)
   gonext user list   [-data dir]
+  gonext module list|enable|disable [-data dir] [<module>]   (takes effect at the next start)
   gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
   gonext version
 
@@ -45,6 +48,13 @@ The data directory defaults to $GONEXT_DATA or ./data. The SMTP password is
 read from $GONEXT_SMTP_PASSWORD.
 `)
 	os.Exit(2)
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }
 
 func defaultDataDir() string {
@@ -65,6 +75,11 @@ func main() {
 		fmt.Println("gonext", version)
 	case "import-nextcloud":
 		importNextcloud(os.Args[2:])
+	case "module", "modules":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		moduleCmd(os.Args[2], os.Args[3:])
 	case "user":
 		if len(os.Args) < 3 {
 			usage()
@@ -88,9 +103,20 @@ func serve(args []string) {
 	smtpPort := fs.Int("smtp-port", 587, "SMTP port (465 = TLS, otherwise STARTTLS)")
 	smtpUser := fs.String("smtp-user", os.Getenv("GONEXT_SMTP_USER"), "SMTP user name")
 	smtpFrom := fs.String("smtp-from", os.Getenv("GONEXT_SMTP_FROM"), "sender address, e.g. \"Cloud <cloud@example.com>\"")
+	proxies := fs.String("trusted-proxies", envOr("GONEXT_TRUSTED_PROXIES", server.DefaultTrustedProxies),
+		"reverse proxies (addresses or networks, comma separated, or \"none\") whose X-Forwarded-* headers are trusted")
+	diskReserve := fs.Int64("disk-reserve", 256<<20, "free disk space (bytes) uploads must leave on the data disk (-1 = no check)")
 	fs.Parse(args)
+	trusted, err := server.ParseTrustedProxies(*proxies)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *baseURL == "" {
+		log.Printf("note: -base-url is not set; the server address is taken from each request, and password reset emails are off")
+	}
 
-	srv, err := server.New(server.Config{DataDir: *data, BaseURL: *baseURL, Name: *name, RescanInterval: *rescan,
+	srv, err := server.New(server.Config{DataDir: *data, BaseURL: *baseURL, Name: *name, RescanInterval: *rescan, TrustedProxies: trusted,
+		Modules: extraModules(), DiskReserve: *diskReserve,
 		SMTP: server.SMTPConfig{Host: *smtpHost, Port: *smtpPort, User: *smtpUser, Password: os.Getenv("GONEXT_SMTP_PASSWORD"), From: *smtpFrom}})
 	if err != nil {
 		log.Fatal(err)
@@ -216,6 +242,12 @@ func userCmd(sub string, args []string) {
 			log.Fatal(err)
 		}
 		fmt.Println("quota updated")
+	case "2fa-off":
+		need(1)
+		if err := srv.DisableTOTP(fs.Arg(0)); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("two-factor authentication turned off")
 	case "del":
 		need(1)
 		if err := srv.DeleteUser(fs.Arg(0), *purge); err != nil {

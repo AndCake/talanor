@@ -29,12 +29,30 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `disk_unix.go` / `disk_windows.go` | Platform-specific disk operations |
 | `vfs.go` | Virtual file system abstraction |
 | `dirmtime.go` | Directory mtime tracking |
+| `security.go` | Trusted proxies / client IP, brute force limiter, bcrypt concurrency cap, quota + disk write limits, default security headers |
+| `module.go` | Module system: `Module`/`Host` API (routes, app bar, migrations, jobs, file access, page rendering, Files "open with"/"new" integration), `gonext module` state |
+| `events.go` | Synchronous event bus (`file.written`, `file.deleted`, `file.moved`, `user.created`, `user.deleted`, module topics) |
+| `builtin_modules.go` | Files, Calendar, Contacts, Tasks, Notes, Passwords, Photos registered as modules |
+| `totp.go` | Two-factor authentication (TOTP, backup codes, QR code) and logins waiting for a second factor or device grant |
+
+### Modules
+
+Everything beyond the core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares) is a **module** (`server.Module`). A module registers routes, an app bar entry, its own tables (`Host.Migrate`, versioned per module), background jobs, event subscriptions, and Files integration through the `*server.Host` it gets in `Init`. Modules never touch each other's tables; they communicate through the event bus. Modules can be switched off (`gonext module disable <id>`, stored in the `config` table, applied at the next start); `files` is required.
+
+- Built-in modules live in `internal/server/builtin_modules.go` (they wrap existing handlers).
+- Other modules live in `internal/modules/<id>/` and are listed in `modules.go` (`extraModules`).
+- Route lookup: the core `switch` in `server.go` first, then exact module routes, then the longest module prefix.
+
+**Collaborative editors** (`internal/collab`): Documents (`docs`, `.docx` and `.md`), Sheets (`sheets`, `.xlsx` and `.csv`) and Slides (`slides`, `.pptx`) are built with `collab.NewEditorModule`. The browser keeps the document in a Yjs CRDT; the server is a content-agnostic relay (`collab.Hub`): it numbers and stores updates per file id, streams them with Server-Sent Events, lets the first editor seed an empty room from the file, and on save stores the full CRDT state plus the rendered file (written with the module id as event source). A `file.written` event from any other source resets the room (new epoch, editors reload); deleted files drop it; idle saved rooms are pruned hourly. Files stay ordinary files. An editor module can convert files (`EditorConfig.Decode`/`Encode`): Sheets turns `.xlsx` into a JSON workbook for the browser and back (`internal/modules/sheets/xlsx`), Documents turns `.docx` into ProseMirror JSON in the schema of `web/docs/schema.js` and back (`internal/modules/docs/docx`), Slides turns `.pptx` into a presentation model (slides, backgrounds, notes, positioned text boxes and pictures; text in the schema of `web/slides/schema.js`) and back (`internal/modules/slides/pptx`, resolving placeholders, master text styles, theme colours and groups); all pure Go. Pictures live in a per-file media store while editing (`<module>_media`, `collab.Media`, API `media`/`browse` when `EditorConfig.Images`), referenced as `media:<id>`, and are embedded into the file on save. A file with features the editor cannot keep (charts, pivot tables, macros, …) opens **read only** with "Make an editable copy" (`saveas` API); never silently drop content of user files. Office formats are the main formats (`.xlsx`, `.docx`, `.pptx`), plain formats (`.csv`, `.md`) the simple mode; PDF comes from the browser's print dialog. The editors have no app bar entries: files are created and opened from the Files app.
+
+**Front end** (`web/`): editor sources (`web/collab`, `web/docs`, `web/sheets`, `web/slides`) are bundled by `tools/jsbuild`, a separate Go module that resolves npm packages itself (`web/deps.json` → `web/deps.lock.json`, integrity-checked tarballs into `web/node_modules`) and bundles with esbuild's Go API. The bundles (plus CSS and a `.LICENSES.txt` per bundle) are committed under `internal/modules/*/assets/`, so `go build` needs nothing else. **No Node.js/npm**: use the Go tool for building and Deno for JS tests.
 
 ### Data Storage
 
 - **SQLite** (`data/gonext.db`) — All metadata, users, app passwords, calendars, contacts, shares, login flows, direct links, password resets
 - **File system** — User files stored under `data/users/<name>/files/…`
 - **Notes** — Markdown files in `data/users/<name>/Notes/`
+- **Collaboration state** — `<module>_rooms` / `<module>_updates` tables (CRDT update logs); the files themselves stay ordinary files
 
 ### Key Design Decisions
 
@@ -44,7 +62,9 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 
 3. **App password model** — Mobile apps receive a random 72-character app password per device. The server stores only the SHA-256 hash; the password itself is never stored.
 
-4. **Login flow v2** — Uses tokens with a 20-minute TTL. The server derives the public URL from `X-Forwarded-Proto` / `X-Forwarded-Host` when `BaseURL` is not set.
+4. **Login flow v2** — Uses tokens with a 20-minute TTL. The user confirms the device on a "Grant access" page (after the 2FA code, if enabled). The server derives the public URL from `X-Forwarded-Proto` / `X-Forwarded-Host` when `BaseURL` is not set, but only from trusted proxies (`-trusted-proxies`). Emailed links always use `BaseURL`.
+
+7. **Credential checks go through `checkCredentials` / `beginAttempt`** — never compare passwords directly: these apply the brute force limiter (per client and per account) and the 2FA rule (with 2FA on, Basic auth needs an app password). File writes go through `storeFile`, which enforces quota and disk reserve.
 
 5. **Background maintenance** — The server runs periodic tasks:
    - Initial scan on startup
@@ -57,6 +77,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 
 ```sh
 go test ./...
+go tool govulncheck ./...   # known vulnerabilities (also run by build.sh)
 ```
 
 Key test files:
@@ -74,6 +95,17 @@ Key test files:
 - `webpim_test.go` — Web PIM operations
 - `webdupes_test.go` — Duplicate handling
 - `dirmtime_test.go` — Directory mtime
+- `security_test.go` — Trusted proxies, security headers, direct links, brute force throttling, quotas, 2FA, logout everywhere
+- `internal/collab/hub_test.go` — Relay: seeding, numbering, saves/compaction, resets, pruning, slow clients
+- `internal/modules/docs/docs_test.go` — Documents end to end (SSE, push, save, external change, delete, Files integration)
+- `internal/modules/slides/slides_test.go` — Documents/Sheets/Slides together (file type routing, lists, assets)
+
+Front end (Deno, after `go -C tools/jsbuild run . fetch`):
+
+```sh
+cd web && deno test --no-check --allow-env                 # formulas, CSV, Markdown/Yjs round trips, slide splitting
+deno run --no-check --allow-net --allow-env e2e/collab_e2e.js http://127.0.0.1:8080 alice password   # two live clients against a running server
+```
 
 ### Scripts
 
@@ -87,6 +119,8 @@ Located in `scripts/`:
 
 ```sh
 # Build
+go -C tools/jsbuild run . build   # only after changing web/ (rebuilds the committed bundles)
+go -C tools/jsbuild run . lock    # after changing web/deps.json
 go build -o gonext .
 ./build.sh                    # Cross-compile for multiple platforms
 
@@ -94,11 +128,16 @@ go build -o gonext .
 ./gonext serve -listen :8080 -data ./data
 ./gonext serve -base-url https://cloud.example.com -data ./data
 
+# Modules
+./gonext module list
+./gonext module disable notes      # takes effect at the next start
+
 # User management
 ./gonext user add -display "Alice" -email alice@example.com alice
 ./gonext user quota alice 10737418240   # 10 GB
 ./gonext user list
 ./gonext user del alice -purge
+./gonext user 2fa-off alice             # recover an account after losing the 2FA phone
 
 # Import from Nextcloud
 ./gonext import-nextcloud nextcloud-dav.json

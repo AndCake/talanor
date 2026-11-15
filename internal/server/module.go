@@ -1,0 +1,688 @@
+package server
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Modules are the optional parts of the server (Calendar, Contacts,
+// Documents, …). Each one registers its routes, navigation entry, database
+// tables, background jobs and event subscriptions through a Host during
+// Init. Modules only talk to the core through the Host and to each other
+// through the event bus, so any of them can be switched off:
+//
+//	gonext module disable notes
+//
+// The core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares) is always on.
+
+// Module is a pluggable part of the server.
+type Module interface {
+	Info() ModuleInfo
+	// Init registers everything the module provides. It runs once at
+	// startup, only when the module is enabled.
+	Init(h *Host) error
+}
+
+// ModuleInfo describes a module.
+type ModuleInfo struct {
+	ID          string // stable identifier used in the configuration ("docs")
+	Name        string // shown to users ("Documents")
+	Description string
+	Required    bool // cannot be disabled
+}
+
+// ModuleState is a module and whether it is enabled.
+type ModuleState struct {
+	ModuleInfo
+	Enabled bool
+}
+
+// NavItem is an entry in the web interface's app bar.
+type NavItem struct {
+	Title string
+	Path  string // below /index.php, e.g. "/apps/docs/"
+	Order int    // smaller comes first; built-in apps use 10, 20, …
+	ID    string // highlighted when a page's Nav equals it (defaults to the module id)
+}
+
+// FileAction lets a module open files from the Files app ("Open in Documents").
+type FileAction struct {
+	Label string
+	Exts  []string // file name endings, lower case: ".md", ".slides.md" (the longest match wins)
+	// Default makes clicking the file name open it with this action
+	// instead of the preview.
+	Default bool
+	// URL returns the address that opens the file, given its path as seen
+	// by the user ("/Documents/Plan.md"), relative to /index.php.
+	URL func(vpath string) string
+}
+
+// NewFileType adds an entry to the Files app's "New" menu. The file is
+// created with Content and then opened with the first matching FileAction.
+type NewFileType struct {
+	Label   string // "Document"
+	Name    string // default file name without extension ("Untitled document")
+	Ext     string // ".md"
+	Content []byte
+}
+
+// RouteFunc handles a request below a registered prefix; rest is the part
+// of the path after the prefix.
+type RouteFunc func(w http.ResponseWriter, r *http.Request, rest string)
+
+type prefixRoute struct {
+	prefix string
+	h      RouteFunc
+}
+
+type moduleJob struct {
+	name     string
+	interval time.Duration
+	run      func(ctx context.Context)
+}
+
+const modulesDisabledKey = "modules.disabled"
+
+// initModules runs Init of every enabled module.
+func (s *Server) initModules(mods []Module) error {
+	s.exact = map[string]http.HandlerFunc{}
+	disabled := s.disabledModules()
+	seen := map[string]bool{}
+	for _, m := range mods {
+		info := m.Info()
+		if info.ID == "" || seen[info.ID] {
+			return fmt.Errorf("module %q: missing or duplicate id", info.ID)
+		}
+		seen[info.ID] = true
+		on := info.Required || !disabled[info.ID]
+		s.modules = append(s.modules, ModuleState{ModuleInfo: info, Enabled: on})
+		if !on {
+			continue
+		}
+		if err := m.Init(&Host{s: s, info: info}); err != nil {
+			return fmt.Errorf("module %s: %w", info.ID, err)
+		}
+	}
+	// Longest prefix first, so /apps/files/js/ wins over /apps/files/.
+	sort.SliceStable(s.prefixes, func(i, j int) bool { return len(s.prefixes[i].prefix) > len(s.prefixes[j].prefix) })
+	sort.SliceStable(s.nav, func(i, j int) bool { return s.nav[i].Order < s.nav[j].Order })
+	return nil
+}
+
+func (s *Server) disabledModules() map[string]bool {
+	var v string
+	s.db.QueryRow(`SELECT value FROM config WHERE key=?`, modulesDisabledKey).Scan(&v)
+	out := map[string]bool{}
+	for _, id := range strings.Split(v, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// Modules lists all known modules and whether they are enabled.
+func (s *Server) Modules() []ModuleState { return append([]ModuleState(nil), s.modules...) }
+
+// SetModuleEnabled enables or disables a module. It takes effect at the next start.
+func (s *Server) SetModuleEnabled(id string, on bool) error {
+	var found *ModuleState
+	for i := range s.modules {
+		if s.modules[i].ID == id {
+			found = &s.modules[i]
+		}
+	}
+	if found == nil {
+		return fmt.Errorf("unknown module %q", id)
+	}
+	if found.Required && !on {
+		return fmt.Errorf("module %q cannot be disabled", id)
+	}
+	disabled := s.disabledModules()
+	if on {
+		delete(disabled, id)
+	} else {
+		disabled[id] = true
+	}
+	ids := make([]string, 0, len(disabled))
+	for k := range disabled {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	_, err := s.db.Exec(`INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		modulesDisabledKey, strings.Join(ids, ","))
+	return err
+}
+
+// ModuleEnabled tells whether a module is running.
+func (s *Server) ModuleEnabled(id string) bool {
+	for _, m := range s.modules {
+		if m.ID == id {
+			return m.Enabled
+		}
+	}
+	return false
+}
+
+// routeModule dispatches a request to the module routes.
+func (s *Server) routeModule(w http.ResponseWriter, r *http.Request, p string) bool {
+	if h, ok := s.exact[p]; ok {
+		h(w, r)
+		return true
+	}
+	for _, pr := range s.prefixes {
+		if strings.HasPrefix(p, pr.prefix) {
+			pr.h(w, r, p[len(pr.prefix):])
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) runJobs(ctx context.Context) {
+	for _, j := range s.jobs {
+		go func(j moduleJob) {
+			t := time.NewTicker(j.interval)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					func() {
+						defer func() {
+							if rec := recover(); rec != nil {
+								s.log.Printf("job %s panicked: %v", j.name, rec)
+							}
+						}()
+						j.run(ctx)
+					}()
+				}
+			}
+		}(j)
+	}
+}
+
+// fileActionFor returns the action for a file name; the longest matching
+// ending wins (".slides.md" before ".md").
+func (s *Server) fileActionFor(name string, defaultOnly bool) *FileAction {
+	lower := strings.ToLower(name)
+	var best *FileAction
+	bestLen := 0
+	for i := range s.fileActions {
+		a := &s.fileActions[i]
+		if defaultOnly && !a.Default {
+			continue
+		}
+		for _, e := range a.Exts {
+			if strings.HasSuffix(lower, e) && len(e) > bestLen {
+				best, bestLen = a, len(e)
+			}
+		}
+	}
+	return best
+}
+
+// createNewFile handles the Files app's "New …" entries.
+func (s *Server) createNewFile(v *view, dir string, typ int, name string) (string, error) {
+	if typ < 0 || typ >= len(s.newFileTypes) {
+		return "", errors.New("unknown file type")
+	}
+	nt := s.newFileTypes[typ]
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = nt.Name
+	}
+	if !strings.HasSuffix(strings.ToLower(name), strings.ToLower(nt.Ext)) {
+		name += nt.Ext
+	}
+	ref, err := (&Files{s: s, v: v}).Create("/"+dir, name, nt.Content, false)
+	if err != nil {
+		return "", err
+	}
+	if a := s.fileActionFor(ref.Name, false); a != nil {
+		return s.prefix + "/index.php" + a.URL(ref.Path), nil
+	}
+	return s.filesURL(dir, "", ""), nil
+}
+
+// --- Host: what a module may use ---
+
+// Host is a module's handle on the server.
+type Host struct {
+	s    *Server
+	info ModuleInfo
+}
+
+// Handle registers a handler for an exact path below /index.php (or the
+// server root), e.g. "/apps/docs/".
+func (h *Host) Handle(p string, fn http.HandlerFunc) {
+	if _, dup := h.s.exact[p]; dup {
+		panic("route registered twice: " + p)
+	}
+	h.s.exact[p] = fn
+}
+
+// HandlePrefix registers a handler for all paths starting with prefix.
+func (h *Host) HandlePrefix(prefix string, fn RouteFunc) {
+	h.s.prefixes = append(h.s.prefixes, prefixRoute{prefix, fn})
+}
+
+// AddNav adds an entry to the app bar.
+func (h *Host) AddNav(n NavItem) {
+	if n.ID == "" {
+		n.ID = h.info.ID
+	}
+	h.s.nav = append(h.s.nav, n)
+}
+
+// AddFileAction lets the Files app open files with this module.
+func (h *Host) AddFileAction(a FileAction) { h.s.fileActions = append(h.s.fileActions, a) }
+
+// AddNewFileType adds an entry to the Files app's "New" menu.
+func (h *Host) AddNewFileType(t NewFileType) { h.s.newFileTypes = append(h.s.newFileTypes, t) }
+
+// Every runs fn periodically while the server runs.
+func (h *Host) Every(interval time.Duration, fn func(ctx context.Context)) {
+	h.s.jobs = append(h.s.jobs, moduleJob{name: h.info.ID, interval: interval, run: fn})
+}
+
+// Events is the server's event bus.
+func (h *Host) Events() *EventBus { return h.s.events }
+
+// DB is the shared SQLite database. Modules keep their own tables, created
+// with Migrate; tables referencing users(id) ON DELETE CASCADE are cleaned
+// up with the user.
+func (h *Host) DB() *sql.DB { return h.s.db }
+
+// Migrate applies the not yet applied steps, in order. Steps are only ever
+// appended to; the number applied is stored per module.
+func (h *Host) Migrate(steps ...string) error {
+	key := "schema." + h.info.ID
+	var cur int
+	var v string
+	if h.s.db.QueryRow(`SELECT value FROM config WHERE key=?`, key).Scan(&v) == nil {
+		cur, _ = strconv.Atoi(v)
+	}
+	for i := cur; i < len(steps); i++ {
+		tx, err := h.s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(steps[i]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+			key, strconv.Itoa(i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Logf writes to the server log, prefixed with the module id.
+func (h *Host) Logf(format string, args ...any) {
+	h.s.log.Printf(h.info.ID+": "+format, args...)
+}
+
+// URL returns the absolute path (including any base path) of p below /index.php.
+func (h *Host) URL(p string) string { return h.s.prefix + "/index.php" + p }
+
+// BaseURL is the externally visible server address for r.
+func (h *Host) BaseURL(r *http.Request) string { return h.s.baseURL(r) }
+
+// UserByID looks up a user.
+func (h *Host) UserByID(id int64) (*User, error) { return h.s.userByID(id) }
+
+// --- web sessions and pages ---
+
+// Session is a logged in web user.
+type Session struct {
+	User *User
+	CSRF string
+	ws   *webSession
+}
+
+// CheckCSRF validates the request token of a state changing request, sent
+// as form field "csrf" or header "requesttoken".
+func (sess *Session) CheckCSRF(r *http.Request) bool {
+	if t := r.Header.Get("requesttoken"); t != "" {
+		return subtle.ConstantTimeCompare([]byte(t), []byte(sess.CSRF)) == 1
+	}
+	return sess.ws.csrfOK(r)
+}
+
+// Session returns the web session of r, or nil.
+func (h *Host) Session(r *http.Request) *Session {
+	ws := h.s.webSessionFromRequest(r)
+	if ws == nil {
+		return nil
+	}
+	return &Session{User: ws.user, CSRF: ws.csrf, ws: ws}
+}
+
+// RequireSession returns the web session or redirects to the login page.
+func (h *Host) RequireSession(w http.ResponseWriter, r *http.Request) *Session {
+	ws := h.s.requireWebSession(w, r)
+	if ws == nil {
+		return nil
+	}
+	return &Session{User: ws.user, CSRF: ws.csrf, ws: ws}
+}
+
+// Page is a page rendered inside the common layout (app bar, styles).
+type Page struct {
+	Title string
+	Nav   string        // highlighted app bar entry (defaults to the module id)
+	Head  template.HTML // extra tags for <head> (stylesheets, scripts)
+	Body  template.HTML
+	Wide  bool // wider content area
+	Full  bool // content uses the whole window width
+	Msg   string
+	Err   string
+	// CSP, when set, is sent as Content-Security-Policy.
+	CSP string
+}
+
+// RenderPage writes p inside the layout.
+func (h *Host) RenderPage(w http.ResponseWriter, sess *Session, status int, p Page) {
+	if p.Nav == "" {
+		p.Nav = h.info.ID
+	}
+	wp := webPage{Title: p.Title, Nav: p.Nav, Msg: p.Msg, Err: p.Err, Wide: p.Wide, Full: p.Full, Head: p.Head, Body: p.Body}
+	if sess != nil {
+		wp.User, wp.CSRF = sess.User, sess.CSRF
+	}
+	if p.CSP != "" {
+		w.Header().Set("Content-Security-Policy", p.CSP)
+	}
+	h.s.renderWeb(w, status, "page", wp)
+}
+
+// ServeAsset serves embedded static data (JavaScript, CSS) with an ETag.
+func (h *Host) ServeAsset(w http.ResponseWriter, r *http.Request, name string, data []byte) {
+	serveStatic(w, r, name, data)
+}
+
+func serveStatic(w http.ResponseWriter, r *http.Request, name string, data []byte) {
+	ct := "application/octet-stream"
+	switch path.Ext(name) {
+	case ".js", ".mjs":
+		ct = "text/javascript; charset=utf-8"
+	case ".css":
+		ct = "text/css; charset=utf-8"
+	case ".txt":
+		ct = "text/plain; charset=utf-8"
+	case ".svg":
+		ct = "image/svg+xml"
+	case ".json":
+		ct = "application/json"
+	}
+	etag := md5Hex(data)[:16]
+	w.Header().Set("ETag", `"`+etag+`"`)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if len(data) > 1024 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		gz, ok := gzipCache.Load(etag)
+		if !ok {
+			var buf bytes.Buffer
+			zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+			zw.Write(data)
+			zw.Close()
+			gz, _ = gzipCache.LoadOrStore(etag, buf.Bytes())
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(gz.([]byte))))
+		if r.Method != http.MethodHead {
+			w.Write(gz.([]byte))
+		}
+		return
+	}
+	w.Write(data)
+}
+
+// gzipCache keeps compressed static assets by ETag.
+var gzipCache sync.Map
+
+// --- files ---
+
+// FileRef is a file as seen by a user (possibly inside a share).
+type FileRef struct {
+	ID       int64  // file id in the owner's storage; identifies the file for everyone it is shared with
+	OwnerID  int64  // owner of the storage
+	Path     string // path as seen by the user, with leading slash
+	Name     string
+	Size     int64
+	Mtime    int64
+	Etag     string
+	Mime     string
+	CanWrite bool
+	IsDir    bool
+}
+
+// Files gives a module access to the files a user can see.
+type Files struct {
+	s *Server
+	v *view
+}
+
+// Files returns the file access of u.
+func (h *Host) Files(u *User) *Files { return &Files{s: h.s, v: h.s.userView(u)} }
+
+var (
+	ErrFileNotFound = errors.New("file not found")
+	ErrForbidden    = errors.New("not allowed")
+)
+
+func (f *Files) ref(n *node) *FileRef {
+	return &FileRef{ID: n.fi.ID, OwnerID: n.owner.ID, Path: "/" + n.vpath, Name: n.name(), Size: n.fi.Size,
+		Mtime: n.fi.Mtime, Etag: n.fi.Etag, Mime: n.fi.Mime, CanWrite: n.perms&permUpdate != 0, IsDir: n.fi.IsDir}
+}
+
+// Stat looks up a file by its path ("/Documents/Plan.md").
+func (f *Files) Stat(vpath string) (*FileRef, error) {
+	rel, ok := cleanRel(vpath)
+	if !ok || rel == "" {
+		return nil, ErrFileNotFound
+	}
+	n, err := f.v.stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if n == nil || n.fi.IsDir {
+		return nil, ErrFileNotFound
+	}
+	return f.ref(n), nil
+}
+
+// ByID looks up a file by its id, if the user can see it.
+func (f *Files) ByID(id int64) (*FileRef, error) {
+	n, err := f.v.nodeByID(id)
+	if err != nil || n == nil || n.fi.IsDir {
+		return nil, ErrFileNotFound
+	}
+	return f.ref(n), nil
+}
+
+// Read returns the content of a file.
+func (f *Files) Read(ref *FileRef, limit int64) ([]byte, error) {
+	n, err := f.v.nodeByID(ref.ID)
+	if err != nil || n == nil {
+		return nil, ErrFileNotFound
+	}
+	fh, err := os.Open(f.s.absPath(n.owner, n.fi.Path))
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	b, err := io.ReadAll(io.LimitReader(fh, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("file is larger than %d bytes", limit)
+	}
+	return b, nil
+}
+
+// List returns the contents of a folder ("/" for the top), including
+// folders shared with the user.
+func (f *Files) List(dir string) ([]*FileRef, error) {
+	rel, ok := cleanRel(dir)
+	if !ok {
+		return nil, ErrFileNotFound
+	}
+	n, err := f.v.stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if n == nil || !n.fi.IsDir {
+		return nil, ErrFileNotFound
+	}
+	children, err := f.v.list(n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileRef, 0, len(children))
+	for _, c := range children {
+		out = append(out, f.ref(c))
+	}
+	return out, nil
+}
+
+// ReadPath reads a file by its path, if the user can see it.
+func (f *Files) ReadPath(vpath string, limit int64) (*FileRef, []byte, error) {
+	ref, err := f.Stat(vpath)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := f.Read(ref, limit)
+	return ref, b, err
+}
+
+// Write replaces the content of an existing file. source is reported in the
+// file.written event (use the module id to recognise your own writes).
+func (f *Files) Write(ref *FileRef, data []byte, source string) (*FileRef, error) {
+	n, err := f.v.nodeByID(ref.ID)
+	if err != nil || n == nil {
+		return nil, ErrFileNotFound
+	}
+	if n.perms&permUpdate == 0 {
+		return nil, ErrForbidden
+	}
+	if _, _, err := f.s.storeFile(n.owner, n.fi.Path, strings.NewReader(string(data)),
+		uploadOpts{expected: int64(len(data)), source: source}); err != nil {
+		return nil, err
+	}
+	n, err = f.v.nodeByID(ref.ID)
+	if err != nil || n == nil {
+		return nil, ErrFileNotFound
+	}
+	return f.ref(n), nil
+}
+
+// Create stores a new file in dir ("/Documents"). If the name is taken, a
+// number is added ("Notes 2.md"). With mkdir, missing folders are created.
+func (f *Files) Create(dir, name string, data []byte, mkdir bool) (*FileRef, error) {
+	rel, ok := cleanRel(dir)
+	if !ok {
+		return nil, errors.New("invalid folder")
+	}
+	name = strings.TrimSpace(name)
+	if !validName(name) || strings.Contains(name, "/") {
+		return nil, errors.New("invalid name")
+	}
+	var parent *node
+	var err error
+	if mkdir {
+		parent, err = f.s.mkdirAll(f.v, rel)
+	} else {
+		parent, err = f.v.stat(rel)
+	}
+	if err != nil || parent == nil || !parent.fi.IsDir || parent.perms&permCreate == 0 {
+		return nil, errors.New("not allowed to create files here")
+	}
+	if n, _ := f.v.stat(joinRel(rel, name)); n != nil {
+		ext := path.Ext(name)
+		base := strings.TrimSuffix(name, ext)
+		for i := 2; ; i++ {
+			cand := fmt.Sprintf("%s %d%s", base, i, ext)
+			if n, _ := f.v.stat(joinRel(rel, cand)); n == nil {
+				name = cand
+				break
+			}
+		}
+	}
+	vp := joinRel(rel, name)
+	t := f.v.resolve(vp)
+	if _, _, err := f.s.storeFile(t.owner, t.rel, strings.NewReader(string(data)), uploadOpts{expected: int64(len(data))}); err != nil {
+		if errors.Is(err, errQuota) {
+			return nil, errors.New("not enough storage space")
+		}
+		return nil, errors.New("could not create the file")
+	}
+	return f.Stat("/" + vp)
+}
+
+// Recent lists the user's own files with one of the extensions, newest first.
+func (f *Files) Recent(exts []string, limit int) ([]*FileRef, error) {
+	if len(exts) == 0 || f.v.user == nil {
+		return nil, nil
+	}
+	conds := make([]string, len(exts))
+	args := []any{f.v.user.ID}
+	for i, e := range exts {
+		conds[i] = "lower(name) LIKE ?"
+		args = append(args, "%"+strings.ToLower(e))
+	}
+	args = append(args, limit)
+	rows, err := f.s.db.Query(`SELECT `+fileCols+` FROM files WHERE user_id=? AND is_dir=0 AND (`+strings.Join(conds, " OR ")+`)
+		ORDER BY mtime DESC LIMIT ?`, args...)
+	files, err := collectFiles(rows, err)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileRef, 0, len(files))
+	for _, fi := range files {
+		out = append(out, f.ref(f.v.nodeFor(fi, fi.Path)))
+	}
+	return out, nil
+}
+
+// DownloadURL is the address that downloads a file (vpath as seen by the user).
+func (h *Host) DownloadURL(vpath string) string {
+	rel, _ := cleanRel(vpath)
+	return h.s.prefix + "/remote.php/webdav/" + encodePath(rel)
+}
+
+// FilesURL links to a folder in the Files app.
+func (h *Host) FilesURL(dir string) string {
+	return h.s.prefix + "/index.php/apps/files/?" + url.Values{"dir": {dir}}.Encode()
+}

@@ -483,6 +483,10 @@ func (s *Server) notesCreate(w http.ResponseWriter, r *http.Request, u *User, le
 		mtime = *in.Modified
 	}
 	fi, _, err := s.storeFile(u, rel, strings.NewReader(content), uploadOpts{expected: -1, mtime: mtime})
+	if errors.Is(err, errQuota) {
+		notesError(w, http.StatusInsufficientStorage, "Not enough storage space")
+		return
+	}
 	if err != nil {
 		notesError(w, http.StatusInternalServerError, "Could not save note")
 		return
@@ -518,6 +522,10 @@ func (s *Server) notesUpdate(w http.ResponseWriter, r *http.Request, u *User, id
 	rel := n.fi.Path
 	if in.Content != nil {
 		if _, _, err := s.storeFile(u, rel, strings.NewReader(*in.Content), uploadOpts{expected: -1}); err != nil {
+			if errors.Is(err, errQuota) {
+				notesError(w, http.StatusInsufficientStorage, "Not enough storage space")
+				return
+			}
 			notesError(w, http.StatusInternalServerError, "Could not save note")
 			return
 		}

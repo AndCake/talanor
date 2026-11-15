@@ -10,6 +10,7 @@
 #   OUT=dist                   output directory
 #   VERSION=1.2.3              version string embedded in the binary (default: git describe or date)
 #   ARCHIVE=1                  also create .tar.gz / .zip archives
+#   VULNCHECK=0                skip the govulncheck scan (needs network access)
 #
 # The SQLite driver is pure Go, so no C cross compiler is needed (CGO_ENABLED=0).
 
@@ -49,7 +50,7 @@ if [[ "${1:-}" == "--list" || "${1:-}" == "-l" ]]; then
   exit 0
 fi
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 fi
 
@@ -61,6 +62,24 @@ fi
 
 command -v go >/dev/null || { echo "error: go is not installed" >&2; exit 1; }
 mkdir -p "$OUT"
+
+# Known vulnerabilities in the code paths we use (Go standard library and
+# dependencies). govulncheck is pinned in go.mod as a tool. It exits with
+# 3 when vulnerable code is called; other failures (e.g. offline) only warn.
+if [[ "${VULNCHECK:-1}" != "0" ]]; then
+  echo "==> govulncheck"
+  set +e
+  go tool govulncheck ./...
+  rc=$?
+  set -e
+  if [[ $rc -eq 3 ]]; then
+    echo "error: govulncheck found vulnerabilities (set VULNCHECK=0 to build anyway)" >&2
+    exit 1
+  elif [[ $rc -ne 0 ]]; then
+    echo "warning: govulncheck could not run (exit $rc), continuing" >&2
+  fi
+  echo
+fi
 
 failed=()
 for t in "${selected[@]}"; do

@@ -340,6 +340,8 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, owner *User, 
 		w.Header().Set("OC-Checksum", fi.Checksum)
 	}
 	w.Header().Set("Content-Type", fi.Mime)
+	// User content must never run as a page of this site.
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
 	disp := "inline"
 	if attachment {
 		disp = "attachment"
@@ -484,10 +486,6 @@ func (s *Server) filesPut(w http.ResponseWriter, r *http.Request, v *view, vpath
 		davError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if t.owner.Quota >= 0 && opts.expected > s.quotaAvailable(t.owner) {
-		davError(w, http.StatusInsufficientStorage, "Insufficient storage")
-		return
-	}
 	fi, created, err := s.storeFile(t.owner, t.rel, r.Body, opts)
 	if !s.writeStoreError(w, err, vpath) {
 		return
@@ -512,6 +510,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error, vpath string)
 		davError(w, http.StatusConflict, "Parent folder does not exist")
 	case errors.Is(err, errIsDir):
 		davError(w, http.StatusConflict, "A folder with this name exists")
+	case errors.Is(err, errQuota):
+		davError(w, http.StatusInsufficientStorage, "Insufficient storage")
 	case errors.Is(err, errChecksum):
 		davError(w, http.StatusBadRequest, "The computed checksum does not match the one received from the client.")
 	default:

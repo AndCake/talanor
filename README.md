@@ -41,9 +41,19 @@ cloud.example.com {
 }
 ```
 
-The server derives its public URL from `X-Forwarded-Proto` / `X-Forwarded-Host`.
-To pin it, use `-base-url https://cloud.example.com`. A sub-path such as
+Set the public URL with `-base-url https://cloud.example.com` (recommended,
+and required for password reset emails). A sub-path such as
 `https://example.com/cloud` also works when the proxy forwards the full path.
+Without `-base-url`, the server derives its URL from each request.
+
+`X-Forwarded-For` / `-Host` / `-Proto` are only believed from trusted proxies:
+by default loopback and private networks (`127.0.0.0/8`, `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `::1`, `fc00::/7`). Change the list with
+`-trusted-proxies 192.0.2.10,10.1.0.0/16`, or `-trusted-proxies none` when
+the server is reachable directly. The proxy must send `X-Forwarded-For`
+(Caddy does by default; with nginx add
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), otherwise
+all clients look like the proxy to the login rate limit.
 
 ### Building for other platforms
 
@@ -55,7 +65,12 @@ no C toolchain is needed.
 ./build.sh arm64 armhf           # only these targets
 ./build.sh --list                # all targets (also ppc64le, s390x, windows-arm64, freebsd-arm64, …)
 ARCHIVE=1 VERSION=1.0.0 ./build.sh   # also create .tar.gz/.zip archives
+VULNCHECK=0 ./build.sh           # skip the vulnerability scan (e.g. offline)
 ```
+
+Before building, `build.sh` runs [govulncheck](https://go.dev/doc/security/vuln/)
+(pinned as a tool in `go.mod`; run it by hand with `go tool govulncheck ./...`)
+and stops if the code calls a function with a known vulnerability.
 
 Binaries land in `dist/` together with a `SHA256SUMS` file. `armhf` means
 ARMv7 (Raspberry Pi 2 and later on a 32-bit OS); `armv6` is for the Pi Zero
@@ -66,12 +81,14 @@ and Pi 1.
 ```
 gonext serve  [-listen :8080] [-data ./data] [-base-url URL] [-name GoNext]
               [-tls-cert F -tls-key F] [-rescan 15m]
+              [-trusted-proxies LIST|none] [-disk-reserve 268435456]
               [-smtp-host H -smtp-port 587 -smtp-user U -smtp-from "Name <addr>"]
 gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
 gonext user passwd [-password P] <user>
 gonext user reset-link [-base-url URL] <user>
 gonext user quota  <user> <bytes|-1>
 gonext user del    [-purge] <user>
+gonext user 2fa-off <user>         # turn off two-factor authentication (lost phone)
 gonext user list
 gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
 gonext version
@@ -150,31 +167,41 @@ Open the server address in a browser and log in with your account password.
   drop), create folders, rename, move, copy, delete, and leave shares. Right
   click a file for its menu; select several to move, download or delete them
   together.
-- **Calendar**: a month view of all calendars, including the ones shared
-  with you (an agenda list on phones), with recurring events expanded. Add, edit, move and delete events (title,
-  time or all day, location, description, simple repetition) and delete a
-  single occurrence of a repeating event. Create, rename, recolor, hide and
-  delete calendars, share them with other users, import `.ics` files and
-  export calendars. Times are
-  shown in your time zone, which is taken from the browser on the first
-  visit and can be changed on the page.
-- **Contacts**: list with search and address book filter, contact details
-  with photos, an editor (name, organization, emails, phones, addresses,
-  websites, birthday, groups, notes), moving contacts between address
-  books, `.vcf` import and export, and managing address books.
-- **Tasks**: kanban boards on top of your task lists, see
-  [Tasks (kanban boards)](#tasks-kanban-boards).
-- **Passwords**: a password manager for the Passwords app's vault. It can
-  set up encryption, unlock with the master password, list, search, show,
-  copy, add, edit and delete entries, generate passwords, and change or
-  reset the master password. Decryption happens in the browser using
-  libsodium.js, which is embedded in the binary (see
-  `internal/server/webassets/LIBSODIUM-LICENSE.txt`). Neither the master
-  password nor any decrypted data reaches the server. The Murena backup key
-  entry is shown but protected against changes. The same page sets up the
-  [Bitwarden vault](#bitwarden) and lists or logs out its devices.
-- **Account**: change display name, email and login password, and see or
-  revoke the devices (app passwords) connected to the account.
+Documents, spreadsheets and presentations are created from the Files app
+("New") and open from there.
+
+- **Documents**: write Word documents (`.docx`, which Word, LibreOffice and
+  Pages open too) together, with everyone's cursor visible and changes saved
+  automatically: headings, fonts and sizes, bold/italic/underline, colours
+  and highlighting, alignment, lists, quotes, links, tables (merged cells,
+  header rows, column widths), page breaks and pictures. Pictures can be
+  uploaded, pasted, dropped or picked from your files, resized by dragging and
+  cropped. "PDF" prints the document or saves it as PDF with its page size
+  and margins. Word files with things the editor cannot keep (tracked
+  changes, comments, headers and footers, text boxes, footnotes, …) open read
+  only, with a button to make an editable copy. Markdown files (`.md`) open too,
+  with simple formatting, and can be converted to `.docx`.
+- **Sheets**: spreadsheets edited together live, stored as `.xlsx` (opens in
+  Excel, LibreOffice, Numbers): several sheets, formulas (SUM, AVERAGE, IF,
+  VLOOKUP, SUMIF, references to other sheets, …), number and date formats,
+  fonts, colours, borders, alignment, merged cells, frozen rows and columns,
+  column widths and row heights. Excel files with things the editor cannot
+  keep (charts, pivot tables, macros, …) open read only, with a button to make
+  an editable copy. `.csv` files open too (values and formulas only) and can
+  be converted to `.xlsx`.
+- **Slides**: presentations edited together, stored as `.pptx` (opens in
+  PowerPoint, LibreOffice Impress, Keynote, Google Slides). Text boxes and
+  pictures go anywhere on the slide: drag to move, handles to resize, a round
+  handle to rotate; double-click a text box to write in it (fonts, sizes,
+  colours, bold/italic/underline, alignment, bullets, numbering, indent).
+  Text boxes can have a fill and a border; pictures can be uploaded, pasted,
+  dropped or picked from Files, and cropped. Slides get a colour or a picture
+  as background, speaker notes, and can be added from simple layouts,
+  duplicated, reordered by dragging and deleted. Present full screen (F5),
+  with a presenter window (notes, next slide, timer), or print / save as PDF.
+  PowerPoint files with things the editor cannot keep (animations,
+  transitions, charts, tables, SmartArt, other shapes, master slide design
+  elements, …) open read only, with a button to make an editable copy.
 
 The calendar and contact editors change only the fields you edit: alarms,
 attendees, custom labels (e.g. from an iPhone), photos and any other
@@ -191,7 +218,8 @@ Passwords page uses a strict Content-Security-Policy.
 ### Password resets
 
 "Forgot password?" on the login page sends a reset link by email when SMTP
-is configured:
+and `-base-url` are configured (the link always uses `-base-url`, never an
+address taken from the request):
 
 ```sh
 GONEXT_SMTP_PASSWORD=… ./gonext serve -smtp-host mail.example.com -smtp-port 587 \
@@ -208,7 +236,8 @@ moving users from another server, the administrator creates a link instead:
 
 `user add -reset-link` creates the account without a usable password, so
 the user picks their own. Reset links work once. Using one logs out all of
-the user's browser sessions, while app logins on devices keep working.
+the user's browser sessions. The reset page also offers (checked by
+default) to log out all devices: app passwords and Bitwarden clients.
 
 ## Tasks (kanban boards)
 
@@ -394,7 +423,46 @@ Older clients use login flow v1 (`/index.php/login/flow`, which redirects to
 `nc://login/…`). DAVx⁵, iOS accounts and scripts can also send the account
 password directly over Basic auth. Account passwords are stored as bcrypt
 hashes. Successful logins are cached for 5 minutes so bcrypt doesn't run on
-every request, and failed logins are slowed down.
+every request.
+
+For login flow v2 the user confirms the new device on a "Grant access" page
+that shows where the login was started, so a login link sent by someone
+else cannot silently connect their device. When SMTP is configured, users
+with an email address get a notice for every newly connected device.
+
+### Security
+
+- **Brute force protection.** Failed password checks (logins, share
+  passwords, Bitwarden, Passwords master password) are counted per client
+  address (IPv6 per /64) and per account, decaying with a 15 minute
+  half-life. After 5 failures an address waits 0.5 s, doubling up to 30 s,
+  and gets `429 Too Many Requests` once it has too many; accounts are only
+  slowed down (up to 10 s), never locked. App passwords are checked first and
+  are not throttled, so devices keep syncing. Unknown user names cost the
+  same time as wrong passwords.
+- **Two-factor authentication** (TOTP, optional per user) is set up on the
+  account page with any authenticator app, and comes with 10 single-use
+  backup codes. With it on, the web login and the app login flows ask for a
+  code, and HTTP Basic auth only accepts app passwords (as in Nextcloud).
+  Apps that log in with the account password (DAVx⁵ "user name and
+  password", the Murena account, iOS accounts) need an app password, which
+  the account page can create; it warns when such an app was seen recently.
+- **Logging out everywhere.** The account page can log out all apps,
+  Bitwarden clients and browsers, optionally together with a password change.
+- **User content cannot run as a page of this site.** Downloads are served
+  as attachments with a sandbox CSP; unauthenticated direct links (media
+  streaming) only show images, audio and video inline. The OCS API does not
+  accept the browser session cookie, so a script can never fetch an app
+  password with it.
+- **Storage limits.** Uploads (WebDAV, chunks, public upload links, web
+  uploads, notes, task attachments) stop at the user's quota, also without a
+  `Content-Length`, and always leave `-disk-reserve` bytes (256 MiB) free on
+  the data disk.
+- **Headers.** Every response sends `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin` and a basic
+  Content-Security-Policy; HSTS over HTTPS.
+- The database (`gonext.db`, holding hashes and tokens) is made readable by
+  its owner only.
 
 ## Sharing
 
@@ -486,11 +554,26 @@ minutes (`-rescan`).
   Tasks are synced but not shown on the web.
 - Users are managed from the command line.
 
+## Modules
+
+Apart from the core (accounts, WebDAV, CalDAV/CardDAV and the sync apps),
+the apps are modules that can be switched off:
+
+```sh
+gonext module list
+gonext module disable passwords   # applied at the next start
+```
+
 ## Development
 
 ```sh
 go test ./...
 ```
+
+The editors' JavaScript lives in `web/` and is bundled into
+`internal/modules/*/assets/` (committed) by a pure-Go tool, so Node.js is not
+needed: `go -C tools/jsbuild run . build`. JavaScript tests run with Deno:
+`cd web && deno test --no-check --allow-env`.
 
 The tests in `internal/server/server_test.go` exercise the HTTP API end to
 end: login flows, WebDAV, chunked uploads, search, previews, the Notes API,

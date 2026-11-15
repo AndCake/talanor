@@ -180,6 +180,10 @@ func (s *Server) taskAttachUpload(w http.ResponseWriter, r *http.Request, c *col
 	}
 	rel := joinRel(folder, freeFileName(ov, folder, name))
 	fi, _, err := s.storeFile(owner, rel, part, uploadOpts{expected: -1})
+	if errors.Is(err, errQuota) {
+		taskError(w, http.StatusInsufficientStorage, "not enough storage space left")
+		return
+	}
 	if err != nil {
 		s.log.Printf("task attachment %s: %v", rel, err)
 		taskError(w, http.StatusInternalServerError, "the upload failed")

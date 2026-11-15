@@ -148,6 +148,12 @@ func TestLoginFlowV2(t *testing.T) {
 	mustContain(t, b, "Nextcloud Android app", "<form")
 	e.expect("POST", flowPath, "user=alice&password=nope", form, 401)
 	b = e.expect("POST", flowPath, "user=alice&password=secret", form, 200)
+	// The user has to confirm the new device; the app is not connected yet.
+	mustContain(t, b, "Grant access", "Nextcloud Android app", "127.0.0.1")
+	e.expect("POST", "/index.php/login/v2/poll", "token="+start.Poll.Token, form, 404)
+	ch := regexp.MustCompile(`name="challenge" value="([A-Za-z0-9]+)"`).FindStringSubmatch(b)[1]
+	e.expect("POST", flowPath, "challenge=wrong&grant=1", form, 401)
+	b = e.expect("POST", flowPath, "challenge="+ch+"&grant=1", form, 200)
 	mustContain(t, b, "Account connected")
 
 	b = e.expect("POST", "/index.php/login/v2/poll", "token="+start.Poll.Token, form, 200)

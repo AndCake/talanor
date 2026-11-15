@@ -588,12 +588,17 @@ func (s *Server) handlePasswordsAPI(w http.ResponseWriter, r *http.Request, rout
 		}
 		keys := map[string]string{}
 		if challenge != nil {
+			att, err := s.beginAttempt(r, acctKey("pwmaster", u.Username))
+			if err != nil {
+				pwError(w, http.StatusTooManyRequests, "Too many failed attempts. Please try again later.")
+				return
+			}
 			solved := strings.ToLower(mStr(in, "challenge"))
 			if subtle.ConstantTimeCompare([]byte(sha256Hex(solved)), []byte(challenge.Verifier)) != 1 {
-				time.Sleep(time.Second)
 				pwError(w, http.StatusUnauthorized, "Password verification failed")
 				return
 			}
+			att.done(true)
 			keys[pwKeychainType] = challenge.Keychain
 		}
 		w.Header().Set("X-API-SESSION", s.pwSessions.create(u.ID))

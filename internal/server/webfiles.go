@@ -29,6 +29,12 @@ type filesPage struct {
 	Cols                                              []filesCol
 	Types                                             []filesChip
 	CanCreate, Searching, Truncated                   bool
+	NewTypes                                          []newTypeLink
+}
+
+type newTypeLink struct {
+	Label, Name string
+	Index       int
 }
 
 type filesCol struct {
@@ -42,7 +48,7 @@ type filesChip struct {
 
 type webEntry struct {
 	Name, Path, Dir, Href, Download, Thumb, Owner, ShareHref, Kind, Where, WhereHref string
-	Mime, View, Big                                                                  string
+	Mime, View, Big, Edit, EditLabel                                                 string
 	IsDir, Shared, SharedOut, CanRename, CanDelete                                   bool
 	Size, Mtime                                                                      int64
 }
@@ -223,6 +229,10 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 <div class="pop newdir"><form method="post" action="{{.Prefix}}/index.php/apps/files/">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{.Dir}}"><input type="hidden" name="action" value="mkdir"><input type="hidden" name="back" value="{{.Self}}">
 <input type="text" name="name" placeholder="Folder name" aria-label="Folder name" required><button class="btn" type="submit">Create</button></form></div></details>
+{{if .NewTypes}}<details class="dd"><summary class="btn light" title="New file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg><span class="lbl">New</span></summary>
+<div class="pop newdir">{{range .NewTypes}}<form method="post" action="{{$.Prefix}}/index.php/apps/files/new" style="margin:4px 0">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$.Dir}}"><input type="hidden" name="type" value="{{.Index}}">
+<input type="text" name="name" placeholder="{{.Name}}" aria-label="{{.Label}} name"><button class="btn" type="submit">New {{.Label}}</button></form>{{end}}</div></details>{{end}}
 <form id="fx-upload" class="dd" method="post" enctype="multipart/form-data" action="{{.UploadURL}}">
 <details class="dd"><summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg><span class="lbl">Upload</span></summary>
 <div class="pop">
@@ -256,13 +266,14 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 <tr class="fx-row" data-name="{{.Name}}" data-path="{{.Path}}" data-href="{{.Href}}"{{if not .IsDir}} data-mime="{{.Mime}}" data-view="{{.View}}" data-dl="{{.Download}}" data-big="{{.Big}}" data-size="{{.Size}}"{{end}}>
 <td class="ck js-only"><input type="checkbox" name="path" value="{{.Path}}" form="fx-bulk-del" aria-label="Select {{.Name}}"></td>
 <td class="ic">{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon k-{{.Kind}}">{{kicon .Kind}}</div>{{end}}</td>
-<td class="n"><a class="fx-name" href="{{.Href}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
+<td class="n"><a class="fx-name" href="{{if .Edit}}{{.Edit}}{{else}}{{.Href}}{{end}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
 {{if .Where}}<div class="where"><a href="{{.WhereHref}}">in {{.Where}}</a></div>{{end}}</td>
 <td class="r hide"><time data-t="{{.Mtime}}">{{date .Mtime}}</time></td>
 <td class="r">{{size .Size}}</td>
 <td class="m"><details class="dd rowmenu"><summary class="kebab" aria-label="Actions for {{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6h.01M12 12h.01M12 18h.01" stroke-width="3"/></svg></summary>
 <div class="pop" role="menu">
 <a class="mi fx-open" href="{{.Href}}"><svg viewBox="0 0 24 24" aria-hidden="true">{{if .IsDir}}<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>{{else}}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>{{end}}</svg>{{if .IsDir}}Open{{else}}Preview{{end}}</a>
+{{if .Edit}}<a class="mi" href="{{.Edit}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>{{.EditLabel}}</a>{{end}}
 <a class="mi" href="{{.Download}}"{{if not .IsDir}} download{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download{{if .IsDir}} as ZIP{{end}}</a>
 {{if .ShareHref}}<a class="mi" href="{{.ShareHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5"/></svg>Share…</a>{{end}}
 <button type="button" class="mi js-only" data-act="move" data-path="{{.Path}}" data-name="{{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM10 13h6M13.5 10.5L16 13l-2.5 2.5"/></svg>Move or copy…</button>
@@ -376,6 +387,20 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 	case "folders":
 		s.webFolders(w, r, v)
 		return
+	case "new":
+		dir, _ := cleanRel(r.FormValue("dir"))
+		if r.Method != http.MethodPost || !ws.csrfOK(r) {
+			http.Error(w, "invalid request", http.StatusForbidden)
+			return
+		}
+		typ, _ := strconv.Atoi(r.FormValue("type"))
+		target, err := s.createNewFile(v, dir, typ, r.FormValue("name"))
+		if err != nil {
+			s.redirectFiles(w, r, s.filesURL(dir, "", ""), "", err)
+			return
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
 	}
 	dir, _ := cleanRel(r.FormValue("dir"))
 	if r.Method == http.MethodPost {
@@ -442,6 +467,9 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 	page.ClearHref = s.filesURL(dir, "", typ)
 	page.UploadURL = s.prefix + "/index.php/apps/files/upload?dir=" + url.QueryEscape("/"+dir) + "&csrf=" + ws.csrf
 	page.CanCreate = n.perms&permCreate != 0
+	for i, nt := range s.newFileTypes {
+		page.NewTypes = append(page.NewTypes, newTypeLink{Label: nt.Label, Name: nt.Name, Index: i})
+	}
 	page.Msg = r.URL.Query().Get("msg")
 	page.Err = r.URL.Query().Get("err")
 	page.Crumbs = []crumb{{Name: "Files", Href: s.filesURL("", "", "")}}
@@ -485,6 +513,12 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 			e.Href, e.Download = dav, dav
 			e.Mime = c.fi.Mime
 			e.View = s.prefix + "/index.php/apps/files/view?path=" + url.QueryEscape("/"+c.vpath)
+			if a := s.fileActionFor(c.fi.Name, false); a != nil {
+				e.Edit, e.EditLabel = s.prefix+"/index.php"+a.URL("/"+c.vpath), a.Label
+				if a.Default {
+					e.View = "" // clicking the name opens the editor instead of the preview
+				}
+			}
 			if kind == "image" && s.canPreview(c.fi) {
 				e.Big = s.prefix + "/index.php/core/preview?fileId=" + strconv.FormatInt(c.fi.ID, 10) + "&x=2048&y=2048&a=1"
 			}
@@ -647,6 +681,9 @@ func (s *Server) webUpload(r *http.Request, v *view, dir, sub string) (int, erro
 			return count, fmt.Errorf("%s: %s", name, msg)
 		}
 		if _, _, err := s.storeFile(t.owner, t.rel, part, uploadOpts{expected: -1}); err != nil {
+			if errors.Is(err, errQuota) {
+				return count, fmt.Errorf("%s: not enough storage space", name)
+			}
 			return count, fmt.Errorf("%s: upload failed", name)
 		}
 		part.Close()
@@ -771,6 +808,9 @@ func (s *Server) serveViewable(w http.ResponseWriter, r *http.Request, owner *Us
 	}
 	if ct != "application/pdf" {
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	} else {
+		// The browsers' PDF viewers do not work with object-src 'none'.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")

@@ -141,8 +141,15 @@ func (s *Server) handleOCS(w http.ResponseWriter, r *http.Request, ver int, p st
 		s.ocsOK(w, r, ver, s.capabilities(r, u))
 		return
 	}
-	ai := s.authenticate(r)
-	if ai == nil {
+	ai, err := s.authenticateErr(r)
+	if err == errThrottled {
+		tooManyAttempts(w)
+		return
+	}
+	// The OCS API is for the apps (HTTP basic auth). The web UI's session
+	// cookie is not accepted, so a script running in the browser can never
+	// get an app password or change shares through it.
+	if ai == nil || ai.viaCookie {
 		s.ocsError(w, r, ver, http.StatusUnauthorized, 997, "Current user is not logged in")
 		return
 	}
@@ -167,11 +174,12 @@ func (s *Server) handleOCS(w http.ResponseWriter, r *http.Request, ver int, p st
 			s.ocsError(w, r, ver, http.StatusForbidden, 403, "You are already using an app password")
 			return
 		}
-		tok, err := s.createAppPassword(u, r.UserAgent())
+		tok, err := s.createAppPassword(u, clientName(r))
 		if err != nil {
 			s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Could not create app password")
 			return
 		}
+		s.notifyNewDevice(u, clientName(r), s.clientIP(r).String())
 		s.ocsOK(w, r, ver, map[string]any{"apppassword": tok})
 	case p == "/core/apppassword/rotate" && r.Method == http.MethodPost:
 		if ai.appPasswordID == 0 {

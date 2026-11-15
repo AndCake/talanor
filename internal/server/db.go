@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -294,10 +295,55 @@ CREATE TABLE IF NOT EXISTS bw_ciphers (
   deleted   INTEGER                     -- unix ms when moved to the trash
 );
 CREATE INDEX IF NOT EXISTS bw_ciphers_user ON bw_ciphers(user_id);
+
+-- Two-factor authentication (TOTP). enabled=0 while the setup is not
+-- confirmed yet. last_step stops a code from being used twice.
+CREATE TABLE IF NOT EXISTS totp (
+  user_id   INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret    TEXT NOT NULL,
+  enabled   INTEGER NOT NULL DEFAULT 0,
+  last_step INTEGER NOT NULL DEFAULT 0,
+  created   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS totp_backup (
+  user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  PRIMARY KEY (user_id, code_hash)
+);
 `
+
+// addColumns adds the missing columns (given as SQL definitions) to table.
+func addColumns(db *sql.DB, table string, defs ...string) error {
+	cols := map[string]bool{}
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var (
+			cid, notnull, pk int
+			name, typ        string
+			def              sql.NullString
+		)
+		rows.Scan(&cid, &name, &typ, &notnull, &def, &pk)
+		cols[name] = true
+	}
+	rows.Close()
+	for _, c := range defs {
+		if name := c[:strings.IndexByte(c, ' ')]; !cols[name] {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // migrations run after the schema; each must be idempotent.
 func migrate(db *sql.DB) error {
+	if err := addColumns(db, "login_flows", "client_ip TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	cols := map[string]bool{}
 	rows, err := db.Query(`PRAGMA table_info(files)`)
 	if err != nil {
@@ -347,6 +393,10 @@ func openDB(dataDir string) (*sql.DB, error) {
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrating database: %w", err)
+	}
+	// The database holds password hashes and tokens: keep it private.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		os.Chmod(filepath.Join(dataDir, "gonext.db"+suffix), 0o600)
 	}
 	return db, nil
 }

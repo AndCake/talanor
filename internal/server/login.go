@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -29,11 +30,31 @@ input:focus{outline:2px solid var(--c);border-color:transparent}
 button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;background:var(--c);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
 .err{background:#fde8e8;color:#9b1c1c;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px}
 .ok{font-size:48px;text-align:center;color:#2e7d32;margin-bottom:6px}
+.small{font-size:14px}code{font-size:13px}
 </style></head><body><div class="card">
 {{if .Done}}
 <div class="ok">&#10003;</div>
 <h1>Account connected</h1>
 <p>{{.Client}} is now connected to your account. You can close this window.</p>
+{{else if .Code}}
+<h1>Two-factor authentication</h1>
+<p>Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="challenge" value="{{.Challenge}}"><input type="hidden" name="client" value="{{.Client}}">
+<label for="code">Code</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" required autofocus>
+<button type="submit">Verify</button>
+</form>
+{{else if .Grant}}
+<h1>Connect a device?</h1>
+<p><strong>{{.Client}}</strong> wants access to your account <strong>{{.User}}</strong>.</p>
+<p class="small">The login was started {{if .IP}}from the address <code>{{.IP}}</code> {{end}}at {{.Time}}.{{if .MyIP}} Your browser's address is <code>{{.MyIP}}</code>.{{end}}</p>
+<p class="small">Only continue if you started this login yourself, in an app on your device. If someone sent you this link, close this page.</p>
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="challenge" value="{{.Challenge}}"><input type="hidden" name="grant" value="1">
+<button type="submit">Grant access</button>
+</form>
 {{else if .Form}}
 <h1>{{.Name}}</h1>
 <p>{{if .Client}}<strong>{{.Client}}</strong> wants to access your account.{{else}}Log in to connect your device.{{end}}</p>
@@ -54,7 +75,8 @@ button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;backgr
 
 type pageData struct {
 	Name, Client, Action, Error, User, Message string
-	Form, Done                                 bool
+	Challenge, IP, MyIP, Time                  string
+	Form, Done, Code, Grant                    bool
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, status int, d pageData) {
@@ -90,15 +112,31 @@ func clientName(r *http.Request) string {
 
 // --- Login flow v2 ---
 
+const maxPendingFlows = 2000
+
 func (s *Server) handleLoginV2Start(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// Anyone may start a login: limit how many a client can open.
+	key := s.clientKey(r)
+	s.flowStarts.add(key, 1)
+	if s.flowStarts.score(key) > 30 {
+		w.Header().Set("Retry-After", "900")
+		http.Error(w, "Too many login attempts. Please try again later.", http.StatusTooManyRequests)
+		return
+	}
+	var pending int
+	s.db.QueryRow(`SELECT COUNT(*) FROM login_flows WHERE created>=?`, time.Now().Add(-loginFlowTTL).Unix()).Scan(&pending)
+	if pending >= maxPendingFlows {
+		http.Error(w, "Too many logins in progress. Please try again later.", http.StatusServiceUnavailable)
+		return
+	}
 	poll := randString(128, alnum)
 	login := randString(64, alnum)
-	if _, err := s.db.Exec(`INSERT INTO login_flows(poll_token, login_token, client_name, created) VALUES(?,?,?,?)`,
-		poll, login, clientName(r), time.Now().Unix()); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO login_flows(poll_token, login_token, client_name, created, client_ip) VALUES(?,?,?,?,?)`,
+		poll, login, clientName(r), time.Now().Unix(), s.clientIP(r).String()); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -130,12 +168,26 @@ func (s *Server) handleLoginV2Poll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// loginError renders the message for a failed password / code check.
+func loginError(err error) (int, string) {
+	switch err {
+	case errThrottled:
+		return http.StatusTooManyRequests, "Too many failed attempts. Please wait a while and try again."
+	case errBadCode:
+		return http.StatusUnauthorized, "The code is wrong. Please try again."
+	case errLoginExpired:
+		return http.StatusUnauthorized, "The login expired. Please log in again."
+	}
+	return http.StatusUnauthorized, "Wrong username or password."
+}
+
 func (s *Server) handleLoginV2Flow(w http.ResponseWriter, r *http.Request, token string) {
 	token = strings.TrimSuffix(strings.TrimSuffix(token, "/"), "/grant")
-	var client string
+	var client, clientIP string
+	var created int64
 	var done sql.NullString
-	err := s.db.QueryRow(`SELECT client_name, app_password FROM login_flows WHERE login_token=? AND created>=?`,
-		token, time.Now().Add(-loginFlowTTL).Unix()).Scan(&client, &done)
+	err := s.db.QueryRow(`SELECT client_name, app_password, created, client_ip FROM login_flows WHERE login_token=? AND created>=?`,
+		token, time.Now().Add(-loginFlowTTL).Unix()).Scan(&client, &done, &created, &clientIP)
 	if err != nil {
 		s.renderPage(w, http.StatusNotFound, pageData{Message: "This login link is invalid or has expired. Please start the login again from your app."})
 		return
@@ -149,21 +201,71 @@ func (s *Server) handleLoginV2Flow(w http.ResponseWriter, r *http.Request, token
 		s.renderPage(w, http.StatusOK, pageData{Form: true, Client: client, Action: action})
 		return
 	}
+	grantPage := func(ch string, u *User) {
+		d := pageData{Grant: true, Client: client, Action: action, Challenge: ch, User: u.Username, IP: clientIP,
+			Time: time.Unix(created, 0).Format("2006-01-02 15:04:05 MST")}
+		if my := s.clientIP(r).String(); my != clientIP {
+			d.MyIP = my
+		}
+		s.renderPage(w, http.StatusOK, d)
+	}
+
+	if ch := r.FormValue("challenge"); ch != "" {
+		p := s.logins.get(ch, "v2")
+		if p == nil || p.flow != token {
+			s.renderPage(w, http.StatusUnauthorized, pageData{Form: true, Client: client, Action: action, Error: "The login expired. Please log in again."})
+			return
+		}
+		var u *User
+		if p.needCode {
+			p, u, err = s.verifyPendingCode(r, ch, "v2", r.FormValue("code"))
+			if err != nil {
+				status, msg := loginError(err)
+				if p == nil {
+					s.renderPage(w, status, pageData{Form: true, Client: client, Action: action, Error: msg})
+				} else {
+					s.renderPage(w, status, pageData{Code: true, Client: client, Action: action, Challenge: ch, Error: msg})
+				}
+				return
+			}
+			grantPage(ch, u)
+			return
+		}
+		if u, err = s.userByID(p.userID); err != nil {
+			s.renderPage(w, http.StatusUnauthorized, pageData{Form: true, Client: client, Action: action, Error: "The login expired. Please log in again."})
+			return
+		}
+		if r.FormValue("grant") != "1" {
+			grantPage(ch, u)
+			return
+		}
+		s.logins.remove(ch)
+		appPass, err := s.createAppPassword(u, client)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		s.db.Exec(`UPDATE login_flows SET login_name=?, app_password=?, server=? WHERE login_token=?`,
+			u.Username, appPass, s.baseURL(r), token)
+		s.notifyNewDevice(u, client, clientIP)
+		s.renderPage(w, http.StatusOK, pageData{Done: true, Client: client})
+		return
+	}
+
 	user := strings.TrimSpace(r.FormValue("user"))
-	ai, ok := s.checkCredentials(user, r.FormValue("password"), false)
-	if !ok {
-		time.Sleep(time.Second)
-		s.renderPage(w, http.StatusUnauthorized, pageData{Form: true, Client: client, Action: action, User: user, Error: "Wrong username or password."})
-		return
-	}
-	appPass, err := s.createAppPassword(ai.user, client)
+	ai, err := s.checkCredentials(r, user, r.FormValue("password"), false)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		status, msg := loginError(err)
+		s.renderPage(w, status, pageData{Form: true, Client: client, Action: action, User: user, Error: msg})
 		return
 	}
-	s.db.Exec(`UPDATE login_flows SET login_name=?, app_password=?, server=? WHERE login_token=?`,
-		ai.user.Username, appPass, s.baseURL(r), token)
-	s.renderPage(w, http.StatusOK, pageData{Done: true, Client: client})
+	needCode := s.totpEnabled(ai.user.ID)
+	ch := s.logins.add(&pendingLogin{userID: ai.user.ID, kind: "v2", flow: token, needCode: needCode})
+	if needCode {
+		s.renderPage(w, http.StatusOK, pageData{Code: true, Client: client, Action: action, Challenge: ch})
+		return
+	}
+	grantPage(ch, ai.user)
 }
 
 // --- Login flow v1 (web view, redirects to nc://login/...) ---
@@ -178,19 +280,66 @@ func (s *Server) handleLoginV1(w http.ResponseWriter, r *http.Request) {
 	if client == "" {
 		client = clientName(r)
 	}
-	user := strings.TrimSpace(r.FormValue("user"))
-	ai, ok := s.checkCredentials(user, r.FormValue("password"), false)
-	if !ok {
-		time.Sleep(time.Second)
-		s.renderPage(w, http.StatusUnauthorized, pageData{Form: true, Client: client, Action: action, User: user, Error: "Wrong username or password."})
-		return
+	var u *User
+	if ch := r.FormValue("challenge"); ch != "" {
+		p, user, err := s.verifyPendingCode(r, ch, "v1", r.FormValue("code"))
+		if err != nil {
+			status, msg := loginError(err)
+			if p == nil {
+				s.renderPage(w, status, pageData{Form: true, Client: client, Action: action, Error: msg})
+			} else {
+				s.renderPage(w, status, pageData{Code: true, Client: p.client, Action: action, Challenge: ch, Error: msg})
+			}
+			return
+		}
+		s.logins.remove(ch)
+		u, client = user, p.client
+	} else {
+		user := strings.TrimSpace(r.FormValue("user"))
+		ai, err := s.checkCredentials(r, user, r.FormValue("password"), false)
+		if err != nil {
+			status, msg := loginError(err)
+			s.renderPage(w, status, pageData{Form: true, Client: client, Action: action, User: user, Error: msg})
+			return
+		}
+		if s.totpEnabled(ai.user.ID) {
+			ch := s.logins.add(&pendingLogin{userID: ai.user.ID, kind: "v1", client: client, needCode: true})
+			s.renderPage(w, http.StatusOK, pageData{Code: true, Client: client, Action: action, Challenge: ch})
+			return
+		}
+		u = ai.user
 	}
-	appPass, err := s.createAppPassword(ai.user, client)
+	appPass, err := s.createAppPassword(u, client)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	target := "nc://login/server:" + s.baseURL(r) + "&user:" + url.QueryEscape(ai.user.Username) + "&password:" + url.QueryEscape(appPass)
+	s.notifyNewDevice(u, client, s.clientIP(r).String())
+	target := "nc://login/server:" + s.baseURL(r) + "&user:" + url.QueryEscape(u.Username) + "&password:" + url.QueryEscape(appPass)
 	w.Header().Set("Location", target)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// notifyNewDevice emails the user when a device was connected (if email
+// is configured and the user has an address).
+func (s *Server) notifyNewDevice(u *User, client, ip string) {
+	if !s.cfg.SMTP.enabled() || u.Email == "" {
+		return
+	}
+	where := ""
+	if ip != "" {
+		where = " from the address " + ip
+	}
+	manage := "the account page"
+	if s.cfg.BaseURL != "" {
+		manage = s.cfg.BaseURL + "/index.php/settings/user"
+	}
+	body := fmt.Sprintf("Hello %s,\n\na new device was connected to your account %q on %s:\n\n  %s\n  %s%s\n\n"+
+		"If this was you, there is nothing to do. Otherwise revoke the device on %s and change your password.\n",
+		u.DisplayName, u.Username, s.cfg.Name, client, time.Now().Format("2006-01-02 15:04 MST"), where, manage)
+	go func() {
+		if err := s.sendMail(u.Email, s.cfg.Name+": new device connected", body); err != nil {
+			s.log.Printf("device notification to %s failed: %v", u.Username, err)
+		}
+	}()
 }
