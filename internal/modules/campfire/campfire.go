@@ -39,8 +39,8 @@ const (
 		"manifest-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
 )
 
-// IconSVG is the app bar icon (a flame).
-const IconSVG = `<path d="M12 21.5a6.5 6.5 0 0 0 6.5-6.5c0-4.6-3.6-7-4.8-11.5-2.6 2-4.4 4.8-4.6 7.6-.8-.6-1.4-1.6-1.6-2.7C6.3 9.8 5.5 12 5.5 15a6.5 6.5 0 0 0 6.5 6.5z"/><path d="M12 21.5a2.7 2.7 0 0 0 2.7-2.7c0-1.9-1.5-2.9-2.7-4.8-1.2 1.9-2.7 2.9-2.7 4.8a2.7 2.7 0 0 0 2.7 2.7z"/>`
+// IconSVG is the app bar icon (a speech bubble).
+const IconSVG = `<path d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v7.5a2.5 2.5 0 0 1-2.5 2.5h-7.5l-4.5 3.5V17A2.5 2.5 0 0 1 3.5 14.5V7A2.5 2.5 0 0 1 6 4.5z"/><path d="M8.5 10.75h.01M12 10.75h.01M15.5 10.75h.01" stroke-width="2.6"/>`
 
 // Module is the Campfire module.
 type Module struct {
@@ -204,7 +204,7 @@ func md5Hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// --- icon: a white flame on the gonext blue ---
+// --- icon: a white speech bubble with three dots on the gonext blue ---
 
 var icons sync.Map // size -> PNG
 
@@ -214,52 +214,42 @@ func appIcon(size int) []byte {
 	}
 	s := float32(size)
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	blue := image.NewUniform(color.RGBA{0x00, 0x82, 0xc9, 0xff})
 	bg := vector.NewRasterizer(size, size)
 	rr := s * 0.22
 	if size >= 512 {
 		rr = 0 // maskable: the platform rounds the corners
 	}
 	roundRect(bg, 0, 0, s, s, rr)
-	bg.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{0x00, 0x82, 0xc9, 0xff}), image.Point{})
+	bg.Draw(img, img.Bounds(), blue, image.Point{})
 	u := s / 24
 	if size >= 512 {
-		u = s * 0.7 / 24 // keep the flame inside the maskable safe zone
+		u = s * 0.7 / 24 // keep the bubble inside the maskable safe zone
 	}
 	off := (s - 24*u) / 2
-	flame := func(fill color.Color, pts func(z *vector.Rasterizer, p func(x, y float32) (float32, float32))) {
-		z := vector.NewRasterizer(size, size)
-		pts(z, func(x, y float32) (float32, float32) { return off + x*u, off + y*u })
-		z.Draw(img, img.Bounds(), image.NewUniform(fill), image.Point{})
+	p := func(x, y float32) (float32, float32) { return off + x*u, off + y*u }
+	// The bubble: a rounded box and its tail (drawn the same way round, so
+	// they fill as one shape).
+	bubble := vector.NewRasterizer(size, size)
+	x0, y0 := p(3.5, 4.25)
+	x1, y1 := p(20.5, 15.75)
+	roundRect(bubble, x0, y0, x1, y1, 3.2*u)
+	bubble.MoveTo(p(6.5, 14))
+	bubble.LineTo(p(11.5, 14))
+	bubble.LineTo(p(6, 19.75))
+	bubble.ClosePath()
+	bubble.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{})
+	dots := vector.NewRasterizer(size, size)
+	for _, cx := range []float32{8.25, 12, 15.75} {
+		ax, ay := p(cx-1.35, 10-1.35)
+		bx, by := p(cx+1.35, 10+1.35)
+		roundRect(dots, ax, ay, bx, by, 1.35*u)
 	}
-	flame(color.RGBA{0xff, 0xff, 0xff, 0xff}, func(z *vector.Rasterizer, p func(x, y float32) (float32, float32)) {
-		z.MoveTo(p(12, 21.5))
-		cubic(z, p, 15.6, 21.5, 18.5, 18.6, 18.5, 15)
-		cubic(z, p, 18.5, 10.4, 14.9, 8, 13.7, 3.5)
-		cubic(z, p, 11.1, 5.5, 9.3, 8.3, 9.1, 11.1)
-		cubic(z, p, 8.3, 10.5, 7.7, 9.5, 7.5, 8.4)
-		cubic(z, p, 6.3, 9.8, 5.5, 12, 5.5, 15)
-		cubic(z, p, 5.5, 18.6, 8.4, 21.5, 12, 21.5)
-		z.ClosePath()
-	})
-	flame(color.RGBA{0x7f, 0xc4, 0xec, 0xff}, func(z *vector.Rasterizer, p func(x, y float32) (float32, float32)) {
-		z.MoveTo(p(12, 21.5))
-		cubic(z, p, 13.5, 21.5, 14.7, 20.3, 14.7, 18.8)
-		cubic(z, p, 14.7, 16.9, 13.2, 15.9, 12, 14)
-		cubic(z, p, 10.8, 15.9, 9.3, 16.9, 9.3, 18.8)
-		cubic(z, p, 9.3, 20.3, 10.5, 21.5, 12, 21.5)
-		z.ClosePath()
-	})
+	dots.Draw(img, img.Bounds(), blue, image.Point{})
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
 	icons.Store(size, buf.Bytes())
 	return buf.Bytes()
-}
-
-func cubic(z *vector.Rasterizer, p func(x, y float32) (float32, float32), x1, y1, x2, y2, x3, y3 float32) {
-	ax, ay := p(x1, y1)
-	bx, by := p(x2, y2)
-	cx, cy := p(x3, y3)
-	z.CubeTo(ax, ay, bx, by, cx, cy)
 }
 
 func roundRect(z *vector.Rasterizer, x0, y0, x1, y1, r float32) {
