@@ -368,9 +368,9 @@ phones and desktops:
   microphone only over HTTPS (or on localhost).
 - **Notifications**: Web Push while you are away (Profile → Notifications on
   this device), per room as you choose with the bell in the room header:
-  **Everything** (every message and huddle; the default), **Mentions** (only
-  `@you`), **Nothing**, or **Invisible** (nothing, and the room is hidden
-  from the sidebar). While the app is open it plays a sound instead, by the
+  **All messages** (every message and huddle; the default), **Only
+  @mentions** (muted, except when someone mentions you), **Muted**, or
+  **Muted and hidden** (rooms only: also hidden from the sidebar). While the app is open it plays a sound instead, by the
   same setting (a chime for messages, a longer one when a huddle starts;
   Profile → Sounds on this device). On iPhone/iPad this needs the
   app on the Home Screen. Messages are end-to-end encrypted for the push

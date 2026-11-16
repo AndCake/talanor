@@ -101,9 +101,9 @@ func defaultNotify(string) string { return notifyEverything }
 
 func validNotify(kind, level string) bool {
 	switch level {
-	case notifyEverything, notifyNothing:
+	case notifyEverything, notifyMentions, notifyNothing:
 		return true
-	case notifyMentions, notifyInvisible:
+	case notifyInvisible:
 		return kind != kindDirect
 	}
 	return false

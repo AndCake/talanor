@@ -144,6 +144,13 @@ func TestNotificationLevels(t *testing.T) {
 	bob.post("rooms/notify", map[string]any{"room": dm.ID, "level": notifyNothing}, nil)
 	alice.post("send", map[string]any{"room": dm.ID, "body": "psst again"}, nil)
 	expect(false, "direct message at nothing")
+	if st := bob.post("rooms/notify", map[string]any{"room": dm.ID, "level": notifyMentions}, nil); st != 200 {
+		t.Fatalf("mentions only in a direct conversation: %d", st)
+	}
+	alice.post("send", map[string]any{"room": dm.ID, "body": "still there?"}, nil)
+	expect(false, "direct message at mentions")
+	alice.post("send", map[string]any{"room": dm.ID, "body": "@bob still there?"}, nil)
+	expect(true, "mention in a direct conversation")
 	if st := bob.post("rooms/notify", map[string]any{"room": room, "level": "loud"}, nil); st != http.StatusBadRequest {
 		t.Fatalf("unknown level: %d", st)
 	}

@@ -332,7 +332,7 @@ function soundFor(r, m) {
     return;
   }
   if (m.kind) return;
-  if (m.room === S.current && isLooking()) return;
+  if (m.room === S.current && reading()) return;
   if (r.notify === 'everything' || (r.notify === 'mentions' && mentionsMe(m.body, S.me.username))) play('message');
 }
 
@@ -341,6 +341,9 @@ function soundFor(r, m) {
 function isLooking() {
   return document.visibilityState === 'visible' && atBottom();
 }
+
+// reading: the window has the focus and shows the newest messages.
+const reading = () => isLooking() && document.hasFocus();
 
 function trackActivity() {
   const bump = () => {
@@ -581,7 +584,7 @@ function renderHead() {
   $('room-people').hidden = isSelf(r);
   const nb = $('notify-btn');
   nb.hidden = isSelf(r);
-  const lv = NOTIFY[r.notify] || NOTIFY.mentions;
+  const lv = NOTIFY[r.notify] || NOTIFY.everything;
   put(nb, svg(icons[lv.icon]));
   nb.title = 'Notifications: ' + lv.label;
   nb.setAttribute('aria-label', nb.title);
@@ -592,16 +595,16 @@ function renderHead() {
 // --- notification levels (per person and room) ---
 
 const NOTIFY = {
-  everything: { label: 'Everything', icon: 'bellRing', hint: 'Every message and huddle, with sound' },
-  mentions: { label: 'Mentions', icon: 'bell', hint: 'Only when someone @mentions you' },
-  nothing: { label: 'Nothing', icon: 'bellOff', hint: 'No notifications' },
-  invisible: { label: 'Invisible', icon: 'eyeOff', hint: 'No notifications, hidden from the list' },
+  everything: { label: 'All messages', icon: 'bellRing', hint: 'Every message and huddle, with sound' },
+  mentions: { label: 'Only @mentions', icon: 'bell', hint: 'Muted, except when someone mentions you' },
+  nothing: { label: 'Muted', icon: 'bellOff', hint: 'No notifications or sounds at all' },
+  invisible: { label: 'Muted and hidden', icon: 'eyeOff', hint: 'Muted and hidden from the list' },
 };
 
 function notifyMenu(anchor) {
   const r = S.rooms.get(S.current);
   if (!r || isSelf(r)) return;
-  const levels = r.kind === 'direct' ? ['everything', 'nothing'] : ['everything', 'mentions', 'nothing', 'invisible'];
+  const levels = r.kind === 'direct' ? ['everything', 'mentions', 'nothing'] : ['everything', 'mentions', 'nothing', 'invisible'];
   menu(anchor, levels.map((lv) => ({
     label: NOTIFY[lv].label, hint: NOTIFY[lv].hint, icon: NOTIFY[lv].icon, checked: r.notify === lv,
     onclick: () => setNotify(r, lv),
@@ -1328,7 +1331,7 @@ function roomMenu(anchor) {
   const canDelete = r.kind !== 'direct' && (r.creator === S.me.id || (!r.creator && !S.me.limited));
   menu(anchor, [
     r.kind !== 'direct' && { label: 'Edit name and topic', icon: 'edit', onclick: () => editRoomDialog(r) },
-    !isSelf(r) && { label: 'Notifications: ' + (NOTIFY[r.notify] || NOTIFY.mentions).label, icon: 'bell', onclick: () => notifyMenu(anchor) },
+    !isSelf(r) && { label: 'Notifications: ' + (NOTIFY[r.notify] || NOTIFY.everything).label, icon: 'bell', onclick: () => notifyMenu(anchor) },
     !isSelf(r) && { label: r.kind === 'closed' ? 'People and members' : 'People', icon: 'people', onclick: () => peopleDialog(r) },
     { label: 'Link and QR code', icon: 'qr', onclick: () => linkDialog(r) },
     S.canInvite && r.kind !== 'direct' && { label: 'Invite someone new', icon: 'plus', onclick: () => inviteDialog(r.id) },
