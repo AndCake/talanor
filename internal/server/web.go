@@ -231,7 +231,12 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header .me-name{display:none}header nav{order:2;width:100%;justify-content:space-around;gap:0;margin:0 -8px -8px}header nav a{height:50px;flex:1;min-width:0}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
+header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:24vw;flex:none}
+header nav{min-width:0;overflow-x:auto;scrollbar-width:none}header nav::-webkit-scrollbar{display:none}
+header nav a{flex:none}
+@media (max-width:900px){header{gap:10px}header nav a{min-width:50px}header .me-name{display:none}}
+@media (max-width:640px){td.hide{display:none}header{gap:6px;padding:0 10px}header b{font-size:15px;margin-right:0}header nav a{min-width:42px;padding:0 3px}header nav .lbl{display:none}header nav svg,header nav a:hover svg{transform:none!important}header a.me{padding:3px}header button{padding:4px 8px;font-size:12px}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
+@media (max-width:400px){header b{display:none}}
 </style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <nav aria-label="Apps">{{navlinks .Prefix .Nav .NavItems}}</nav>

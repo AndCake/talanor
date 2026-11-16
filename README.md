@@ -83,6 +83,7 @@ gonext serve  [-listen :8080] [-data ./data] [-base-url URL] [-name GoNext]
               [-tls-cert F -tls-key F] [-rescan 15m]
               [-trusted-proxies LIST|none] [-disk-reserve 268435456]
               [-smtp-host H -smtp-port 587 -smtp-user U -smtp-from "Name <addr>"]
+              [-huddle-port 7882] [-huddle-ip PUBLIC_IP] [-huddle-stun URL,…|none]
 gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
 gonext user passwd [-password P] <user>
 gonext user reset-link [-base-url URL] <user>
@@ -96,6 +97,10 @@ gonext version
 ```
 
 All commands accept `-data` (default `$GONEXT_DATA` or `./data`).
+
+Huddle settings can also come from `$GONEXT_HUDDLE_PORT`, `$GONEXT_HUDDLE_IP`
+and `$GONEXT_HUDDLE_STUN` (default `stun:stun.l.google.com:19302`, used by
+browsers and the server to find their public addresses).
 
 `-name` is the name of this workspace, shown in the app bar, page titles, the
 Tasks app, emails and authenticator apps (default `$GONEXT_NAME` or `GoNext`).
@@ -342,6 +347,20 @@ phones and desktops:
 - **Presence**: green dot = the app is open and in use, yellow = open but
   idle or in the background; "… is typing" in the room.
 - **Avatars**: everyone can upload a picture (Profile).
+- **Files and pictures**: attach up to 10 files per message (25 MB each) with
+  the paperclip, by pasting or by dropping them on the conversation. Pictures
+  show inline (with a scaled preview), other files as downloads. People with a
+  full account can also share a document from their Files; a copy goes into
+  the chat, so chat-only members can open it too. Files are stored in the
+  database and removed with their message.
+- **Huddles**: drop-in voice calls, one per room (headphones button). The
+  server forwards everyone's audio (an SFU built with Pion), so a huddle works
+  with many people; speaking indicators, mute, and a bar to get back to the
+  room. Starting a huddle in a private room or direct conversation notifies
+  the others. Media uses **one port, UDP 7882** (TCP 7882 as a fallback):
+  forward it to the server and, behind NAT, give the public address with
+  `-huddle-ip`. `-huddle-port 0` turns huddles off. Browsers allow the
+  microphone only over HTTPS (or on localhost).
 - **Notifications**: Web Push for mentions and direct messages while you are
   away (Profile → Notifications on this device). On iPhone/iPad this needs the
   app on the Home Screen. Messages are end-to-end encrypted for the push

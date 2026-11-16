@@ -9,6 +9,7 @@ package campfire
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"embed"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/image/vector"
 
@@ -47,14 +49,22 @@ type Module struct {
 	hub    *hub
 	push   *pusher
 	typing typingState
+	sfu    *sfu
+	opts   Options
 }
 
 // New returns the Campfire module.
-func New() server.Module { return &Module{} }
+func New(opts ...Options) server.Module {
+	m := &Module{}
+	if len(opts) > 0 {
+		m.opts = opts[0]
+	}
+	return m
+}
 
 func (m *Module) Info() server.ModuleInfo {
 	return server.ModuleInfo{ID: "campfire", Name: "Campfire",
-		Description: "Group chat with rooms, mentions and notifications; invite links for chat-only members"}
+		Description: "Group chat with rooms, mentions, notifications and voice huddles; invite links for chat-only members"}
 }
 
 func (m *Module) Init(h *server.Host) error {
@@ -62,6 +72,8 @@ func (m *Module) Init(h *server.Host) error {
 		return err
 	}
 	m.h, m.st, m.hub = h, &store{db: h.DB()}, newHub()
+	m.sfu = newSFU(m, m.opts)
+	m.hub.onGone = m.sfu.clientGone
 	if err := m.st.ensureDefaultRoom(); err != nil {
 		return err
 	}
@@ -72,6 +84,7 @@ func (m *Module) Init(h *server.Host) error {
 	m.hub.onPresence = func(uid int64, state string) {
 		m.hub.send(nil, "presence", map[string]any{"user": uid, "state": state}, nil)
 	}
+	h.Every(time.Hour, func(context.Context) { m.pruneFiles() })
 	h.OpenToMembers()
 	h.AddNav(server.NavItem{Title: "Chat", Icon: IconSVG, Path: appPath, Order: 50})
 	h.Handle("/apps/campfire", func(w http.ResponseWriter, r *http.Request) {

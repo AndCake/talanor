@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 
+	"gonext/internal/modules/campfire"
 	"gonext/internal/server"
 )
 
@@ -56,6 +57,24 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func envInt(key string, def int) int {
+	var n int
+	if _, err := fmt.Sscan(os.Getenv(key), &n); err == nil {
+		return n
+	}
+	return def
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func defaultDataDir() string {
@@ -107,7 +126,17 @@ func serve(args []string) {
 	proxies := fs.String("trusted-proxies", envOr("GONEXT_TRUSTED_PROXIES", server.DefaultTrustedProxies),
 		"reverse proxies (addresses or networks, comma separated, or \"none\") whose X-Forwarded-* headers are trusted")
 	diskReserve := fs.Int64("disk-reserve", 256<<20, "free disk space (bytes) uploads must leave on the data disk (-1 = no check)")
+	huddlePort := fs.Int("huddle-port", envInt("GONEXT_HUDDLE_PORT", 7882), "UDP port (and TCP fallback) for chat voice huddles (0 = no huddles)")
+	huddleIP := fs.String("huddle-ip", os.Getenv("GONEXT_HUDDLE_IP"), "public IP address(es) of the server for huddles, when it is behind NAT (comma separated)")
+	huddleSTUN := fs.String("huddle-stun", envOr("GONEXT_HUDDLE_STUN", "stun:stun.l.google.com:19302"), "STUN servers for huddles (comma separated, or \"none\")")
 	fs.Parse(args)
+	cf := campfire.Options{HuddleIPs: splitList(*huddleIP), STUN: splitList(*huddleSTUN)}
+	if *huddlePort > 0 {
+		cf.HuddleListen = fmt.Sprintf(":%d", *huddlePort)
+	}
+	if *huddleSTUN == "none" {
+		cf.STUN = nil
+	}
 	trusted, err := server.ParseTrustedProxies(*proxies)
 	if err != nil {
 		log.Fatal(err)
@@ -117,7 +146,7 @@ func serve(args []string) {
 	}
 
 	srv, err := server.New(server.Config{DataDir: *data, BaseURL: *baseURL, Name: *name, RescanInterval: *rescan, TrustedProxies: trusted,
-		Modules: extraModules(), DiskReserve: *diskReserve,
+		Modules: extraModules(cf), DiskReserve: *diskReserve,
 		SMTP: server.SMTPConfig{Host: *smtpHost, Port: *smtpPort, User: *smtpUser, Password: os.Getenv("GONEXT_SMTP_PASSWORD"), From: *smtpFrom}})
 	if err != nil {
 		log.Fatal(err)

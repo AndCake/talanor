@@ -13,6 +13,7 @@ type hub struct {
 	mu         sync.Mutex
 	clients    map[int64]map[*conn]bool // user id -> streams
 	onPresence func(uid int64, state string)
+	onGone     func(uid int64, client string) // a tab's stream ended
 }
 
 type conn struct {
@@ -88,6 +89,37 @@ func (h *hub) join(uid int64, id string, active bool) *conn {
 
 func (h *hub) leave(c *conn) {
 	h.change(c.user, func() { h.dropLocked(c) })
+	if h.onGone != nil && !h.hasClient(c.user, c.id) {
+		h.onGone(c.user, c.id)
+	}
+}
+
+func (h *hub) hasClient(uid int64, id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients[uid] {
+		if c.id == id && !c.closed {
+			return true
+		}
+	}
+	return false
+}
+
+// sendClient delivers an event to one tab (all its streams).
+func (h *hub) sendClient(uid int64, id string, name string, v any) {
+	msg := encodeEvent(name, v)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients[uid] {
+		if c.id != id || c.closed {
+			continue
+		}
+		select {
+		case c.ch <- msg:
+		default:
+			h.dropLocked(c)
+		}
+	}
 }
 
 func (h *hub) dropLocked(c *conn) {

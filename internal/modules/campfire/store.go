@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS campfire_settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );`,
+	filesSchema,
 }
 
 const (
@@ -114,14 +115,15 @@ type Room struct {
 
 // Message is a chat message.
 type Message struct {
-	ID      int64  `json:"id"`
-	Room    int64  `json:"room"`
-	User    int64  `json:"user"` // 0: the account was deleted
-	Author  string `json:"author"`
-	Body    string `json:"body"`
-	Created int64  `json:"created"`
-	Edited  int64  `json:"edited,omitempty"`
-	Client  string `json:"client,omitempty"` // the sender's temporary id, to replace the pending copy
+	ID      int64        `json:"id"`
+	Room    int64        `json:"room"`
+	User    int64        `json:"user"` // 0: the account was deleted
+	Author  string       `json:"author"`
+	Body    string       `json:"body"`
+	Created int64        `json:"created"`
+	Edited  int64        `json:"edited,omitempty"`
+	Client  string       `json:"client,omitempty"` // the sender's temporary id, to replace the pending copy
+	Files   []Attachment `json:"files,omitempty"`
 }
 
 type store struct{ db *sql.DB }
@@ -405,7 +407,7 @@ func (st *store) history(room, before, after int64, limit int) ([]*Message, bool
 		if more {
 			msgs = msgs[:limit]
 		}
-		return msgs, more, nil
+		return msgs, more, st.attach(msgs)
 	}
 	if before <= 0 {
 		before = 1 << 62
@@ -422,10 +424,10 @@ func (st *store) history(room, before, after int64, limit int) ([]*Message, bool
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
-	return msgs, more, nil
+	return msgs, more, st.attach(msgs)
 }
 
-func (st *store) post(room int64, u *server.User, body string) (*Message, error) {
+func (st *store) post(room int64, u *server.User, body string, files []int64) (*Message, error) {
 	m := &Message{Room: room, User: u.ID, Author: u.DisplayName, Body: body, Created: nowMS()}
 	tx, err := st.db.Begin()
 	if err != nil {
@@ -438,6 +440,9 @@ func (st *store) post(room int64, u *server.User, body string) (*Message, error)
 		return nil, err
 	}
 	m.ID, _ = res.LastInsertId()
+	if err := claimFiles(tx, m.ID, room, u.ID, files); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(`UPDATE campfire_rooms SET last_message=?, last_at=? WHERE id=?`, m.ID, m.Created, room); err != nil {
 		return nil, err
 	}
@@ -445,7 +450,10 @@ func (st *store) post(room int64, u *server.User, body string) (*Message, error)
 		ON CONFLICT(room_id, user_id) DO UPDATE SET last_read=max(last_read, excluded.last_read)`, room, u.ID, m.ID); err != nil {
 		return nil, err
 	}
-	return m, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m, st.attach([]*Message{m})
 }
 
 func (st *store) message(id int64) (*Message, error) {
@@ -456,7 +464,7 @@ func (st *store) message(id int64) (*Message, error) {
 	if len(msgs) == 0 {
 		return nil, errNotFound
 	}
-	return msgs[0], nil
+	return msgs[0], st.attach(msgs)
 }
 
 func (st *store) edit(m *Message, body string) error {

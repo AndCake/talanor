@@ -17,8 +17,8 @@ import (
 
 // extraModules are the modules that are not part of the server package.
 // Add new modules here.
-func extraModules() []server.Module {
-	return []server.Module{docs.New(), sheets.New(), slides.New(), campfire.New()}
+func extraModules(cf ...campfire.Options) []server.Module {
+	return []server.Module{docs.New(), sheets.New(), slides.New(), campfire.New(cf...)}
 }
 
 func moduleCmd(sub string, args []string) {

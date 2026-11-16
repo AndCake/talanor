@@ -36,9 +36,9 @@ type env struct {
 	url string
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...Options) *env {
 	t.Helper()
-	m := New().(*Module)
+	m := New(opts...).(*Module)
 	s, err := server.New(server.Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0), Modules: []server.Module{m}})
 	if err != nil {
 		t.Fatal(err)

@@ -55,14 +55,25 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .appnav .who { opacity: .8; font-size: 14px; }
 .appnav form { margin: 0; }
 .appnav button { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13.3px; }
-@media (max-width: 640px) {
-  .appnav { gap: 6px 14px; flex-wrap: wrap; overflow: visible; padding-top: calc(8px + var(--safe-t)); padding-bottom: 8px; min-height: 0; }
-  .appnav b { flex: 1; }
-  .appnav a { font-size: 14px; }
-  .appnav .sp, .appnav .who { display: none; }
-  .appnav nav { order: 2; width: 100%; justify-content: space-around; gap: 0; margin: 0 -8px -8px; }
-  .appnav nav a { height: 50px; flex: 1; min-width: 0; }
+/* small windows: one row; the app list scrolls instead of wrapping */
+.appnav b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; flex: none; }
+.appnav nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.appnav nav::-webkit-scrollbar { display: none; }
+.appnav nav a { flex: none; }
+@media (max-width: 900px) {
+  .appnav { gap: 10px; }
+  .appnav nav a { min-width: 50px; }
+  .appnav .who { display: none; }
 }
+@media (max-width: 640px) {
+  .appnav { gap: 6px; padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
+  .appnav b { font-size: 15px; margin-right: 0; }
+  .appnav nav a { min-width: 42px; padding: 0 3px; }
+  .appnav nav .lbl { display: none; }
+  .appnav nav svg, .appnav nav a:hover svg { transform: none !important; }
+  .appnav button { padding: 4px 8px; font-size: 12px; }
+}
+@media (max-width: 400px) { .appnav b { display: none; } }
 
 /* board toolbar */
 .bar {

@@ -3,6 +3,7 @@
 // stream per tab.
 import { render, mentionsMe } from './md.mjs';
 import { h, $, put, svg, icons, avatar, fmtTime, fmtFull, fmtDay, dayKey, toast, menu, dialog, copyText } from './ui.mjs';
+import { createHuddle } from './huddle.mjs';
 
 const S = {
   me: null, csrf: '', server: '', canInvite: false, vapidKey: '', nav: '', account: '', logout: '',
@@ -19,8 +20,14 @@ const S = {
   active: false,
   lastInput: Date.now(),
   es: null, connected: false, firstHello: true,
+  huddles: new Map(),   // room id -> {room, since, participants: [{user, muted}]}
+  huddleOn: false, iceServers: [],
 };
 let pendingSeq = 0;
+const huddle = createHuddle({
+  api, client: S.client, me: () => S.me.id, iceServers: () => S.iceServers, toast,
+  changed: () => { renderHuddle(); renderSide(); },
+});
 const coarse = matchMedia('(pointer: coarse)').matches;
 
 // --- API ---
@@ -95,6 +102,8 @@ async function loadBootstrap() {
   const d = await api('bootstrap');
   S.me = d.me; S.csrf = d.csrf; S.server = d.server; S.canInvite = d.canInvite; S.vapidKey = d.vapidKey;
   S.nav = d.nav; S.account = d.account; S.logout = d.logout;
+  S.huddleOn = d.huddleOn; S.iceServers = d.iceServers || [];
+  S.huddles = new Map((d.huddles || []).map((x) => [x.room, x]));
   S.users.clear(); S.byName.clear();
   for (const u of d.users) addUser(u);
   S.presence = new Map(Object.entries(d.presence || {}).map(([k, v]) => [+k, v]));
@@ -107,6 +116,7 @@ async function loadBootstrap() {
   renderSide();
   renderMe();
   if (S.current) renderHead();
+  renderHuddle();
 }
 
 function addUser(u) {
@@ -133,7 +143,7 @@ function connect() {
     S.connected = true;
     const d = JSON.parse(e.data);
     S.presence = new Map(Object.entries(d.presence || {}).map(([k, v]) => [+k, v]));
-    if (!S.firstHello) resync();
+    if (!S.firstHello) { resync(); huddle.resync(); }
     S.firstHello = false;
     renderSide();
     if (S.current) renderHead();
@@ -151,6 +161,15 @@ function connect() {
   });
   const on = (name, fn) => es.addEventListener(name, (e) => { try { fn(JSON.parse(e.data)); } catch (err) { console.error(name, err); } });
   on('message', onMessage);
+  on('huddle', (d) => {
+    if (d.participants.length) S.huddles.set(d.room, d); else S.huddles.delete(d.room);
+    if (d.room === huddle.H.room) huddle.keepOnly(new Set(d.participants.map((p) => p.user)));
+    renderHuddle();
+    renderSide();
+  });
+  on('huddle-offer', huddle.onOffer);
+  on('huddle-ice', huddle.onIce);
+  on('huddle-left', huddle.onLeft);
   on('message-edit', (m) => {
     const st = S.msgs.get(m.room);
     if (!st) return;
@@ -334,11 +353,14 @@ function renderSide() {
   const direct = rooms.filter((r) => r.kind === 'direct').sort((a, b) => b.lastAt - a.lastAt);
   const item = (r) => {
     const unread = r.unread > 0;
+    const call = S.huddles.get(r.id);
     return h('li', null, h('a' + (r.id === S.current ? '.on' : '') + (unread ? '.unread' : ''), {
       href: '#room=' + r.id,
       'aria-current': r.id === S.current ? 'page' : null,
       onclick: (e) => { e.preventDefault(); openRoom(r.id); },
     }, roomIcon(r), h('span.rn', null, roomTitle(r)),
+    call ? h('span.live' + (huddle.H.room === r.id ? '.mine' : ''), { title: call.participants.length + ' in the huddle' },
+      svg(icons.headphones), String(call.participants.length)) : null,
     unread ? h('span.badge' + (r.mentioned ? '.hot' : ''), { title: r.mentioned ? 'Mentions you' : 'Unread' },
       r.mentioned && r.kind !== 'direct' ? '@' : (r.unread > 99 ? '99+' : String(r.unread))) : null));
   };
@@ -391,6 +413,7 @@ async function openRoom(id, opt = {}) {
   renderHead();
   renderSide();
   renderTyping();
+  renderTray();
   const st = S.msgs.get(id);
   if (!st || !st.loaded) {
     put($('msgs'), h('div.loading', null, 'Loading…'));
@@ -497,6 +520,76 @@ function renderHead() {
   put($('room-people'), ...shown.map((u) => avatar(u, 26, S.presence.get(u.id) || 'offline')),
     people.length > shown.length ? h('span.more', null, '+' + (people.length - shown.length)) : null);
   $('room-people').title = people.length + (people.length === 1 ? ' person' : ' people');
+  renderHuddle();
+}
+
+// --- huddles ---
+
+function names(ids) {
+  const n = ids.map((id) => (id === S.me.id ? 'you' : nameOf(id).split(' ')[0]));
+  if (n.length <= 2) return n.join(' and ');
+  return `${n[0]}, ${n[1]} and ${n.length - 2} more`;
+}
+
+function huddleAvatar(p, size) {
+  const u = userOf(p.user) || { username: '?', name: 'Former member' };
+  const el = avatar(u, size);
+  const wrap = h('span.hp' + (huddle.H.speaking.has(p.user) ? '.speaking' : '') + (p.muted ? '.muted' : ''),
+    { title: u.name + (p.muted ? ' (muted)' : ''), dataset: { uid: p.user } }, el,
+    p.muted ? h('span.mute-badge', null, svg(icons.micOff)) : null);
+  return wrap;
+}
+
+function renderHuddle() {
+  if (!S.me) return;
+  const H = huddle.H;
+  const r = S.rooms.get(S.current);
+  const here = r && S.huddles.get(r.id);
+  const inHere = r && H.room === r.id;
+  // Header button.
+  const btn = $('huddle-btn');
+  btn.hidden = !S.huddleOn || !r;
+  btn.classList.toggle('live', !!here);
+  btn.classList.toggle('in', !!inHere);
+  btn.title = inHere ? 'Leave the huddle' : here ? 'Join the huddle' : 'Start a huddle';
+  btn.setAttribute('aria-label', btn.title);
+  // Banner in a room with a huddle you are not in.
+  const banner = $('huddle-banner');
+  if (here && !inHere) {
+    banner.hidden = false;
+    const ids = here.participants.map((p) => p.user);
+    put(banner, h('span.hb-icon', null, svg(icons.headphones)),
+      h('span.hb-faces', null, ...here.participants.slice(0, 5).map((p) => huddleAvatar(p, 26))),
+      h('span.hb-text', null, `${names(ids)} ${ids.length === 1 && ids[0] !== S.me.id ? 'is' : 'are'} in a huddle`),
+      h('button.btn.sm', { type: 'button', onclick: () => huddle.join(r.id) }, 'Join'));
+  } else {
+    banner.hidden = true;
+  }
+  // Bar while you are in a huddle.
+  const bar = $('huddle-bar');
+  if (!H.room) { bar.hidden = true; return; }
+  const room = S.rooms.get(H.room);
+  const st = S.huddles.get(H.room) || { participants: [{ user: S.me.id, muted: H.muted }] };
+  bar.hidden = false;
+  put(bar,
+    h('button.hbar-room', { type: 'button', title: 'Go to the room', onclick: () => openRoom(H.room) },
+      svg(icons.headphones),
+      h('span', null, h('b', null, H.connecting ? 'Connecting…' : 'Huddle'), h('small', null, room ? roomTitle(room) : ''))),
+    h('span.hbar-faces', null, ...st.participants.map((p) => huddleAvatar(p, 30))),
+    h('span.hbar-sp'),
+    h('button.hbar-btn' + (H.muted ? '.off' : ''), {
+      type: 'button', onclick: () => huddle.toggleMute(),
+      title: H.muted ? 'Unmute' : 'Mute', 'aria-label': H.muted ? 'Unmute' : 'Mute', 'aria-pressed': H.muted ? 'true' : 'false',
+    }, svg(H.muted ? icons.micOff : icons.mic)),
+    h('button.hbar-btn.leave', { type: 'button', title: 'Leave the huddle', 'aria-label': 'Leave the huddle', onclick: () => huddle.leave() },
+      svg(icons.hangup)));
+}
+
+function toggleHuddle() {
+  const r = S.rooms.get(S.current);
+  if (!r) return;
+  if (huddle.H.room === r.id) huddle.leave();
+  else huddle.join(r.id);
 }
 
 function rank(u) {
@@ -562,6 +655,7 @@ function messageNode(m, cont) {
     h('div.content', null,
       cont ? null : h('div.meta', null, h('b.who', null, u ? u.name : m.author), time),
       body,
+      m.files && m.files.length ? filesNode(m) : null,
       m.edited ? h('span.edited', { title: 'Edited ' + fmtFull(m.edited) }, '(edited)') : null,
       m.failed ? h('div.retry', null, 'Not sent. ',
         h('button.linkish', { onclick: () => retry(m) }, 'Try again'), ' · ',
@@ -576,17 +670,159 @@ function messageNode(m, cont) {
   return node;
 }
 
+// --- files in messages ---
+
+const fileURL = (a, opt = '') => `api/file?id=${a.id}${opt}`;
+
+function fitBox(w, hgt, maxW, maxH) {
+  if (!w || !hgt) return [maxW, maxH];
+  const k = Math.min(1, maxW / w, maxH / hgt);
+  return [Math.round(w * k), Math.round(hgt * k)];
+}
+
+function filesNode(m) {
+  const imgs = m.files.filter((a) => /^image\/(png|jpeg|gif|webp)$/.test(a.mime));
+  const other = m.files.filter((a) => !imgs.includes(a));
+  return h('div.files', null,
+    imgs.length ? h('div.pics' + (imgs.length > 1 ? '.grid' : ''), null, ...imgs.map((a) => {
+      const [w, hh] = imgs.length > 1 ? [160, 160] : fitBox(a.width, a.height, 360, 280);
+      const src = a.local || fileURL(a, '&preview=1');
+      return h('a.pic', { href: a.local || fileURL(a), title: a.name, onclick: (e) => { if (!a.local) { e.preventDefault(); showPicture(a); } } },
+        h('img', { src, alt: a.name, width: w, height: hh, loading: 'lazy', decoding: 'async' }));
+    })) : null,
+    ...other.map((a) => h('a.file', { href: a.local ? null : fileURL(a, '&dl=1'), download: a.name },
+      h('span.file-icon', null, svg(icons.doc), h('small', null, ext(a.name))),
+      h('span.file-meta', null, h('b', null, a.name), h('small', null, humanSize(a.size))),
+      a.local ? null : svg(icons.install, 'dl'))));
+}
+
+function ext(name) {
+  const m = /\.([a-z0-9]{1,5})$/i.exec(name);
+  return m ? m[1].toUpperCase() : '';
+}
+
+function humanSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+  return (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0) + ' MB';
+}
+
+function showPicture(a) {
+  dialog(a.name,
+    h('a.lightbox', { href: fileURL(a), target: '_blank', rel: 'noopener' }, h('img', { src: fileURL(a), alt: a.name })),
+    h('div.row', null, h('a.btn.ghost', { href: fileURL(a, '&dl=1'), download: a.name }, svg(icons.install), 'Download')));
+  $('dlg').classList.add('wide');
+  $('dlg').addEventListener('close', () => $('dlg').classList.remove('wide'), { once: true });
+}
+
+// Attachments being prepared in the composer.
+const tray = { items: [], seq: 0 };
+
+function addFiles(list) {
+  const r = S.rooms.get(S.current);
+  if (!r) return;
+  for (const f of list) {
+    if (tray.items.length >= 10) { toast('At most 10 files per message.'); break; }
+    if (f.size > 25 * 1024 * 1024) { toast(`${f.name} is larger than 25 MB.`); continue; }
+    const it = { key: ++tray.seq, room: r.id, name: f.name || 'pasted.png', size: f.size, mime: f.type, progress: 0, file: f };
+    if (/^image\//.test(f.type)) it.local = URL.createObjectURL(f);
+    tray.items.push(it);
+    uploadItem(it);
+  }
+  renderTray();
+}
+
+function uploadItem(it) {
+  const xhr = new XMLHttpRequest();
+  it.xhr = xhr;
+  xhr.open('POST', `api/upload?room=${it.room}&name=${encodeURIComponent(it.name)}`);
+  xhr.setRequestHeader('requesttoken', S.csrf);
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) { it.progress = e.loaded / e.total; renderTray(); } };
+  xhr.onload = () => {
+    let d = {};
+    try { d = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+    if (xhr.status === 200) Object.assign(it, { id: d.id, mime: d.mime, width: d.width, height: d.height, progress: 1 });
+    else it.error = d.error || 'Upload failed';
+    renderTray();
+  };
+  xhr.onerror = () => { it.error = 'Upload failed'; renderTray(); };
+  xhr.send(it.file);
+}
+
+async function shareFromFiles(path, name) {
+  const r = S.rooms.get(S.current);
+  if (!r) return;
+  const it = { key: ++tray.seq, room: r.id, name, size: 0, progress: 0.5 };
+  tray.items.push(it);
+  renderTray();
+  try {
+    const d = await api('share', { room: r.id, path });
+    Object.assign(it, { id: d.id, mime: d.mime, size: d.size, width: d.width, height: d.height, progress: 1 });
+    if (d.preview || /^image\//.test(d.mime)) it.remote = fileURL(d, '&preview=1');
+  } catch (e) { it.error = e.message; }
+  renderTray();
+}
+
+function dropItem(it) {
+  if (it.xhr && !it.id) it.xhr.abort();
+  if (it.local) URL.revokeObjectURL(it.local);
+  tray.items = tray.items.filter((x) => x !== it);
+  renderTray();
+}
+
+function renderTray() {
+  const el = $('tray');
+  // Attachments belong to the room they were added in.
+  const items = tray.items.filter((it) => it.room === S.current);
+  el.hidden = !items.length;
+  put(el, ...items.map((it) => h('div.chip' + (it.error ? '.bad' : '') + (it.id ? '' : '.busy'), { title: it.error || it.name },
+    it.local || it.remote ? h('img', { src: it.local || it.remote, alt: '' }) : h('span.file-icon.sm', null, svg(icons.doc)),
+    h('span.chip-name', null, it.error ? it.error : it.name),
+    !it.id && !it.error ? h('span.bar', null, h('i', { vars: { '--p': Math.round(it.progress * 100) + '%' } })) : null,
+    h('button.x', { type: 'button', 'aria-label': 'Remove ' + it.name, onclick: () => dropItem(it) }, svg('<path d="M7 7l10 10M17 7 7 17"/>')))));
+}
+
+function attachMenu(anchor) {
+  if (S.me.limited) { $('file-input').click(); return; }
+  menu(anchor, [
+    { label: 'Upload from this device', icon: 'upload', onclick: () => $('file-input').click() },
+    { label: 'Share from Files', icon: 'folder', onclick: () => filesDialog('/') },
+  ]);
+}
+
+async function filesDialog(dir) {
+  let d;
+  try { d = await api('browse?dir=' + encodeURIComponent(dir)); } catch (e) { return fail(e); }
+  const rows = d.entries.map((e) => h('button.fentry', {
+    type: 'button',
+    onclick: () => {
+      if (e.dir) filesDialog(e.path);
+      else { $('dlg').close(); shareFromFiles(e.path, e.name); }
+    },
+  }, svg(e.dir ? icons.folder : icons.doc), h('span.pn', null, h('b', null, e.name), e.dir ? null : h('span', null, humanSize(e.size)))));
+  dialog('Share from Files',
+    h('div.crumb', null,
+      d.parent ? h('button.icon-btn.sm', { type: 'button', 'aria-label': 'Up', onclick: () => filesDialog(d.parent) }, svg('<path d="M15 5l-7 7 7 7"/>')) : null,
+      h('b', null, d.dir === '/' ? 'Files' : d.dir)),
+    h('div.fbrowse', null, ...(rows.length ? rows : [h('p.muted', null, 'This folder is empty.')])),
+    h('p.muted', null, 'A copy is posted to the conversation, so everyone in it can open it.'));
+}
+
 async function send(body) {
   const r = S.rooms.get(S.current);
   if (!r) return;
   const st = S.msgs.get(r.id);
+  const items = tray.items.filter((it) => it.room === r.id && it.id);
+  tray.items = tray.items.filter((it) => it.room !== r.id || (!it.id && !it.error));
+  renderTray();
+  const files = items.map((it) => ({ id: it.id, name: it.name, mime: it.mime, size: it.size, width: it.width, height: it.height, local: it.local || it.remote }));
   const client = 'c' + S.client.slice(0, 8) + (++pendingSeq);
-  const m = { id: 1e15 + pendingSeq, client, room: r.id, user: S.me.id, author: S.me.name, body, created: Date.now(), pending: true };
+  const m = { id: 1e15 + pendingSeq, client, room: r.id, user: S.me.id, author: S.me.name, body, created: Date.now(), pending: true, files };
   st.list.push(m);
   renderMessages();
   $('log').scrollTop = $('log').scrollHeight;
   try {
-    const saved = await api('send', { room: r.id, body, client });
+    const saved = await api('send', { room: r.id, body, client, files: files.map((f) => f.id) });
     saved.client = client;
     addMessage(saved);
     r.lastRead = Math.max(r.lastRead, saved.id);
@@ -601,6 +837,7 @@ async function send(body) {
 function retry(m) {
   const st = S.msgs.get(m.room);
   st.list = st.list.filter((x) => x !== m);
+  for (const f of m.files || []) tray.items.push({ ...f, key: ++tray.seq, room: m.room, progress: 1 });
   send(m.body);
 }
 
@@ -617,7 +854,7 @@ function startEdit(m, node) {
   const done = () => { renderMessages(); $('input').focus({ preventScroll: true }); };
   const save = async () => {
     const text = ta.value.trim();
-    if (!text) return removeMessage(m);
+    if (!text && !(m.files || []).length) return removeMessage(m);
     if (text === m.body) return done();
     try {
       const saved = await api('edit', { id: m.id, body: text });
@@ -684,7 +921,9 @@ function wireUI() {
   $('composer').addEventListener('submit', (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text || !S.current) return;
+    const items = tray.items.filter((it) => it.room === S.current);
+    if (items.some((it) => !it.id && !it.error)) { toast('Please wait until the files are uploaded.'); return; }
+    if ((!text && !items.some((it) => it.id)) || !S.current) return;
     input.value = '';
     S.drafts.delete(S.current);
     autosize();
@@ -730,7 +969,33 @@ function wireUI() {
     if (atBottom()) maybeRead();
   }, { passive: true });
 
+  // Files: button, paste and drag and drop.
+  $('attach-btn').addEventListener('click', (e) => attachMenu(e.currentTarget));
+  $('file-input').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  const chat = $('chat');
+  let dragDepth = 0;
+  chat.addEventListener('dragenter', (e) => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    if (++dragDepth === 1) chat.classList.add('dropping');
+  });
+  chat.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  chat.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; chat.classList.remove('dropping'); } });
+  chat.addEventListener('drop', (e) => {
+    dragDepth = 0;
+    chat.classList.remove('dropping');
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault();
+    addFiles([...e.dataTransfer.files]);
+  });
+
   $('back-btn').addEventListener('click', () => { $('app').dataset.view = 'list'; });
+  $('huddle-btn').addEventListener('click', toggleHuddle);
+  addEventListener('pagehide', () => huddle.leaveOnUnload(S.csrf));
   $('new-room').addEventListener('click', newRoomDialog);
   $('new-dm').addEventListener('click', newDirectDialog);
   $('invite-btn').addEventListener('click', () => inviteDialog(0));

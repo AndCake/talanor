@@ -2,7 +2,7 @@
 // frame offline), and shows push notifications for mentions and direct
 // messages. Messages themselves always come from the server.
 const CACHE = 'gonext-chat-__VERSION__';
-const FILES = ['./', 'app.mjs', 'md.mjs', 'ui.mjs', 'app.css', 'manifest.webmanifest', 'icon-32.png', 'icon-180.png', 'icon-192.png'];
+const FILES = ['./', 'app.mjs', 'md.mjs', 'ui.mjs', 'huddle.mjs', 'app.css', 'manifest.webmanifest', 'icon-32.png', 'icon-180.png', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

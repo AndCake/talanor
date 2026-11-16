@@ -23,6 +23,7 @@
   <a class="who" id="nav-user" href="../../settings/user" title="Your account and settings"></a>
   <form method="post" action="../../logout"><input type="hidden" name="csrf" id="logout-csrf"><button>Log out</button></form>
 </header>
+<div class="huddle-bar" id="huddle-bar" role="region" aria-label="Huddle" hidden></div>
 <div class="app" id="app" data-view="list">
   <aside class="side" aria-label="Rooms">
     <div class="side-scroll">
@@ -47,8 +48,10 @@
         <p id="room-topic"></p>
       </div>
       <button class="facepile" id="room-people" aria-label="People in this room"></button>
+      <button class="icon-btn huddle-btn" id="huddle-btn" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.8"/></svg></button>
       <button class="icon-btn" id="room-menu-btn" aria-label="Room settings" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg></button>
     </header>
+    <div class="huddle-banner" id="huddle-banner" hidden></div>
     <div class="log" id="log" tabindex="-1">
       <div class="older" id="older"></div>
       <div class="msgs" id="msgs" role="log" aria-label="Messages"></div>
@@ -56,6 +59,9 @@
     <div class="typing" id="typing" aria-live="polite"></div>
     <form class="composer" id="composer" autocomplete="off">
       <div class="mention-pop" id="mention-pop" role="listbox" hidden></div>
+      <div class="tray" id="tray" hidden></div>
+      <button class="icon-btn attach" id="attach-btn" type="button" title="Attach files or pictures" aria-label="Attach files or pictures"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.1-8.1a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/></svg></button>
+      <input type="file" id="file-input" multiple hidden>
       <textarea id="input" rows="1" enterkeyhint="send" aria-label="Message"></textarea>
       <button class="send" id="send-btn" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h14M13 6l6 6-6 6"/></svg></button>
     </form>

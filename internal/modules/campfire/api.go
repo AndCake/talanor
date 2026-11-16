@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pion/webrtc/v4"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
@@ -39,6 +40,9 @@ import (
 //	GET  roomlink?room=
 //	GET  avatar?u=  POST avatar (image body)  avatar/delete
 //	POST push/subscribe {endpoint, keys}  push/unsubscribe {endpoint}
+//	POST huddle/join {room, client}  huddle/answer {room, client, sdp}
+//	POST huddle/ice {room, client, candidate}  huddle/mute {room, client, muted}
+//	POST huddle/resync {room, client}  huddle/leave {client}
 
 var validClient = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
@@ -99,6 +103,10 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			m.roomLink(w, r, u)
 		case "avatar":
 			m.getAvatar(w, r)
+		case "file":
+			m.serveFile(w, r, u)
+		case "browse":
+			m.browse(w, r, u)
 		default:
 			jsonError(w, http.StatusNotFound, "Unknown request.")
 		}
@@ -110,6 +118,10 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 	if rest == "avatar" {
 		m.putAvatar(w, r, u)
+		return
+	}
+	if rest == "upload" {
+		m.upload(w, r, u)
 		return
 	}
 	var in struct {
@@ -131,6 +143,15 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			P256dh string `json:"p256dh"`
 			Auth   string `json:"auth"`
 		} `json:"keys"`
+		Files     []int64                    `json:"files"`
+		Path      string                     `json:"path"`
+		Muted     bool                       `json:"muted"`
+		SDP       *webrtc.SessionDescription `json:"sdp"`
+		Candidate *webrtc.ICECandidateInit   `json:"candidate"`
+	}
+	if strings.HasPrefix(rest, "huddle/") && !m.sfu.enabled() {
+		jsonError(w, http.StatusNotFound, errHuddlesOff.Error())
+		return
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2*maxBody+4096)).Decode(&in); err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid request.")
@@ -138,7 +159,9 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 	switch rest {
 	case "send":
-		m.send(w, u, in.Room, in.Body, in.Client)
+		m.send(w, u, in.Room, in.Body, in.Client, in.Files)
+	case "share":
+		m.shareFromFiles(w, u, in.Room, in.Path)
 	case "edit", "delete":
 		msg, err := m.st.message(in.ID)
 		if err != nil {
@@ -152,7 +175,7 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		}
 		if rest == "edit" {
 			body := cleanText(in.Body, maxBody)
-			if body == "" {
+			if body == "" && len(msg.Files) == 0 {
 				jsonError(w, http.StatusBadRequest, "The message is empty.")
 				return
 			}
@@ -258,9 +281,58 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	case "push/unsubscribe":
 		m.push.unsubscribe(u.ID, in.Endpoint)
 		writeJSON(w, http.StatusOK, map[string]any{})
+	case "huddle/join", "huddle/answer", "huddle/ice", "huddle/mute", "huddle/resync", "huddle/leave":
+		m.huddleAPI(w, u, rest, in.Room, in.Client, in.Muted, in.SDP, in.Candidate)
 	default:
 		jsonError(w, http.StatusNotFound, "Unknown request.")
 	}
+}
+
+func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roomID int64, client string, muted bool,
+	sdp *webrtc.SessionDescription, cand *webrtc.ICECandidateInit) {
+	if !validClient.MatchString(client) {
+		jsonError(w, http.StatusBadRequest, "Invalid client.")
+		return
+	}
+	if op == "huddle/leave" {
+		m.sfu.leave(u.ID, client)
+		writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
+	room, err := m.st.access(roomID, u)
+	if err != nil {
+		m.fail(w, err)
+		return
+	}
+	switch op {
+	case "huddle/join":
+		if !m.hub.hasClient(u.ID, client) {
+			jsonError(w, http.StatusConflict, "The connection to the server is not ready yet. Please try again.")
+			return
+		}
+		err = m.sfu.join(u.ID, client, room)
+	case "huddle/answer":
+		if sdp == nil {
+			err = errors.New("missing answer")
+		} else {
+			err = m.sfu.answer(u.ID, client, room.ID, *sdp)
+		}
+	case "huddle/ice":
+		if cand == nil {
+			err = errors.New("missing candidate")
+		} else {
+			err = m.sfu.candidate(u.ID, client, room.ID, *cand)
+		}
+	case "huddle/mute":
+		err = m.sfu.mute(u.ID, client, room.ID, muted)
+	case "huddle/resync":
+		err = m.sfu.resync(u.ID, client, room.ID)
+	}
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (m *Module) fail(w http.ResponseWriter, err error) {
@@ -289,18 +361,25 @@ func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 	for _, x := range users {
 		people = append(people, m.userInfo(x))
 	}
+	visible := map[int64]bool{}
+	for _, r := range rooms {
+		visible[r.ID] = true
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"me":        m.userInfo(u),
-		"csrf":      sess.CSRF,
-		"server":    m.h.ServerName(),
-		"rooms":     rooms,
-		"users":     people,
-		"presence":  m.hub.presenceAll(),
-		"vapidKey":  m.push.PublicKey(),
-		"canInvite": !u.Limited,
-		"nav":       string(m.h.NavLinks(u, "campfire")),
-		"account":   m.h.URL("/settings/user"),
-		"logout":    m.h.URL("/logout"),
+		"huddles":    m.sfu.states(func(room int64) bool { return visible[room] }),
+		"huddleOn":   m.sfu.enabled(),
+		"iceServers": m.sfu.iceServers(),
+		"me":         m.userInfo(u),
+		"csrf":       sess.CSRF,
+		"server":     m.h.ServerName(),
+		"rooms":      rooms,
+		"users":      people,
+		"presence":   m.hub.presenceAll(),
+		"vapidKey":   m.push.PublicKey(),
+		"canInvite":  !u.Limited,
+		"nav":        string(m.h.NavLinks(u, "campfire")),
+		"account":    m.h.URL("/settings/user"),
+		"logout":     m.h.URL("/logout"),
 	})
 }
 
@@ -366,7 +445,7 @@ func (m *Module) getMessages(w http.ResponseWriter, r *http.Request, u *server.U
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "more": more})
 }
 
-func (m *Module) send(w http.ResponseWriter, u *server.User, roomID int64, body, client string) {
+func (m *Module) send(w http.ResponseWriter, u *server.User, roomID int64, body, client string, files []int64) {
 	room, err := m.st.access(roomID, u)
 	if err != nil {
 		m.fail(w, err)
@@ -377,15 +456,24 @@ func (m *Module) send(w http.ResponseWriter, u *server.User, roomID int64, body,
 		return
 	}
 	body = cleanText(body, maxBody)
-	if body == "" {
+	files = uniq(files)
+	if body == "" && len(files) == 0 {
 		jsonError(w, http.StatusBadRequest, "The message is empty.")
+		return
+	}
+	if len(files) > maxFiles {
+		jsonError(w, http.StatusBadRequest, "At most 10 files per message.")
 		return
 	}
 	if client != "" && !validClient.MatchString(client) {
 		client = ""
 	}
-	msg, err := m.st.post(room.ID, u, body)
+	msg, err := m.st.post(room.ID, u, body, files)
 	if err != nil {
+		if strings.Contains(err.Error(), "attached file") {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		m.fail(w, err)
 		return
 	}
@@ -408,8 +496,15 @@ func (m *Module) notify(room *Room, from *server.User, msg *Message) {
 	if room.Kind != kindDirect {
 		title += " in " + room.Name
 	}
+	text := snippet(msg.Body, 180)
+	if text == "" && len(msg.Files) > 0 {
+		text = "Sent a file: " + msg.Files[0].Name
+		if strings.HasPrefix(msg.Files[0].Mime, "image/") {
+			text = "Sent a picture"
+		}
+	}
 	payload := map[string]any{
-		"title": title, "body": snippet(msg.Body, 180), "room": room.ID,
+		"title": title, "body": text, "room": room.ID,
 		"tag": "room-" + strconv.FormatInt(room.ID, 10), "url": m.h.URL(appPath) + "#room=" + strconv.FormatInt(room.ID, 10),
 	}
 	for _, x := range users {
@@ -525,6 +620,7 @@ func (m *Module) changeMembers(w http.ResponseWriter, u *server.User, id int64, 
 		}
 	}
 	if len(gone) > 0 {
+		m.sfu.dropUsers(room.ID, gone)
 		m.hub.send(gone, "room-removed", map[string]any{"id": room.ID}, nil)
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -552,6 +648,7 @@ func (m *Module) deleteRoom(w http.ResponseWriter, u *server.User, id int64) {
 		m.fail(w, err)
 		return
 	}
+	m.sfu.endRoom(room.ID)
 	m.hub.send(audience(room), "room-removed", map[string]any{"id": room.ID}, nil)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
