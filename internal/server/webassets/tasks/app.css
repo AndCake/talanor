@@ -39,9 +39,18 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   padding: var(--safe-t) calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l));
 }
 .appnav b { font-size: 17px; margin-right: 8px; }
-.appnav nav { display: flex; gap: 18px; align-items: center; }
 .appnav a { color: #fff; text-decoration: none; opacity: .85; font-size: 15px; }
-.appnav a.on, .appnav a:hover { opacity: 1; font-weight: 600; }
+.appnav a.who:hover { opacity: 1; }
+.appnav nav{display:flex;gap:2px;align-items:stretch;align-self:stretch}
+.appnav nav a{position:relative;display:flex;align-items:center;justify-content:center;min-width:58px;padding:0 6px;opacity:.82;font-weight:400}
+.appnav nav a.on,.appnav nav a:hover,.appnav nav a:focus-visible{opacity:1;font-weight:400}
+.appnav nav a.on::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#fff}
+.appnav nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
+.appnav nav .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:10.5px;line-height:1;letter-spacing:.02em;opacity:0;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
+.appnav nav a:hover svg,.appnav nav a:focus-visible svg{transform:translateY(-6px)}
+.appnav nav a:hover .lbl,.appnav nav a:focus-visible .lbl{opacity:1;transform:none}
+@media (hover:none){.appnav nav svg{transform:translateY(-6px)}.appnav nav .lbl{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.appnav nav svg,.appnav nav .lbl{transition:none}}
 .appnav .sp { flex: 1; }
 .appnav .who { opacity: .8; font-size: 14px; }
 .appnav form { margin: 0; }
@@ -51,7 +60,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   .appnav b { flex: 1; }
   .appnav a { font-size: 14px; }
   .appnav .sp, .appnav .who { display: none; }
-  .appnav nav { order: 2; width: 100%; gap: 4px 16px; flex-wrap: wrap; }
+  .appnav nav { order: 2; width: 100%; justify-content: space-around; gap: 0; margin: 0 -8px -8px; }
+  .appnav nav a { height: 50px; flex: 1; min-width: 0; }
 }
 
 /* board toolbar */

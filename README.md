@@ -89,12 +89,16 @@ gonext user reset-link [-base-url URL] <user>
 gonext user quota  <user> <bytes|-1>
 gonext user del    [-purge] <user>
 gonext user 2fa-off <user>         # turn off two-factor authentication (lost phone)
+gonext user promote <user>         # give a chat-only member files, calendar and contacts
 gonext user list
 gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
 gonext version
 ```
 
 All commands accept `-data` (default `$GONEXT_DATA` or `./data`).
+
+`-name` is the name of this workspace, shown in the app bar, page titles, the
+Tasks app, emails and authenticator apps (default `$GONEXT_NAME` or `GoNext`).
 
 ## Connecting the apps
 
@@ -323,6 +327,35 @@ Basic auth with an app password:
 
 Due times are read and written in the time zone given as `?tz=`. The app sends
 the browser's time zone.
+
+## Chat (Campfire)
+
+`/index.php/apps/campfire/` is a group chat, installable as an app (PWA) on
+phones and desktops:
+
+- **Rooms**: open rooms (everyone) and private rooms (the people you add),
+  plus direct conversations with one or more people. History loads as you
+  scroll up.
+- **Messages**: Markdown (`**bold**`, `*italic*`, `` `code` ``, code blocks,
+  quotes, lists, links), `@user` mentions with suggestions, editing and
+  deleting your own messages, unread counts and a "New" line.
+- **Presence**: green dot = the app is open and in use, yellow = open but
+  idle or in the background; "… is typing" in the room.
+- **Avatars**: everyone can upload a picture (Profile).
+- **Notifications**: Web Push for mentions and direct messages while you are
+  away (Profile → Notifications on this device). On iPhone/iPad this needs the
+  app on the Home Screen. Messages are end-to-end encrypted for the push
+  service (RFC 8291); the server keeps its own VAPID key.
+- **Invites**: people with a full account create one-time invite links (7
+  days, also as a QR code), optionally for a private room. Whoever opens the
+  link picks a name and password and gets a **chat-only account**: they can
+  use the chat and their account page in the browser, nothing else (no files,
+  WebDAV, CalDAV/CardDAV, app passwords). `gonext user list` marks them;
+  `gonext user promote <user>` turns one into a full account.
+
+Live updates use one Server-Sent Events stream per tab, so no WebSocket setup
+is needed in a reverse proxy (it must not buffer responses; nginx honours
+`X-Accel-Buffering: no`).
 
 ## Passwords app and Murena backups
 
@@ -557,7 +590,8 @@ minutes (`-rescan`).
 ## Modules
 
 Apart from the core (accounts, WebDAV, CalDAV/CardDAV and the sync apps),
-the apps are modules that can be switched off:
+the apps (Files, Calendar, Contacts, Tasks, Notes, Passwords, Documents,
+Sheets, Slides, Chat) are modules that can be switched off:
 
 ```sh
 gonext module list

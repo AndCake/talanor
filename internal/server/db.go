@@ -344,6 +344,9 @@ func migrate(db *sql.DB) error {
 	if err := addColumns(db, "login_flows", "client_ip TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumns(db, "users", "limited INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	cols := map[string]bool{}
 	rows, err := db.Query(`PRAGMA table_info(files)`)
 	if err != nil {

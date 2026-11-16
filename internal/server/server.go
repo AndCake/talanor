@@ -73,12 +73,14 @@ type Server struct {
 
 	events       *EventBus
 	modules      []ModuleState
-	exact        map[string]http.HandlerFunc
+	exact        map[string]exactRoute
 	prefixes     []prefixRoute
 	nav          []NavItem
 	fileActions  []FileAction
 	newFileTypes []NewFileType
 	jobs         []moduleJob
+	// memberModules are the modules limited accounts may use.
+	memberModules map[string]bool
 }
 
 func New(cfg Config) (*Server, error) {
@@ -270,6 +272,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	} else if strings.HasPrefix(p, "/index.php/") {
 		p = p[len("/index.php"):]
 	}
+	r = s.markLimited(r, p)
 
 	switch {
 	case p == "/204":

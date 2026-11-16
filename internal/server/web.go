@@ -23,11 +23,12 @@ const (
 )
 
 type webSession struct {
-	user *User
-	csrf string
+	user    *User
+	csrf    string
+	blocked bool // limited account outside its pages
 }
 
-func (s *Server) webSessionFromRequest(r *http.Request) *webSession {
+func (s *Server) anyWebSession(r *http.Request) *webSession {
 	c, err := r.Cookie(webCookieName)
 	if err != nil || c.Value == "" {
 		return nil
@@ -42,7 +43,20 @@ func (s *Server) webSessionFromRequest(r *http.Request) *webSession {
 	if err != nil {
 		return nil
 	}
-	return &webSession{user: u, csrf: csrf}
+	ws := &webSession{user: u, csrf: csrf}
+	if u.Limited && limitedBlocked(r) {
+		ws.blocked = true
+	}
+	return ws
+}
+
+// webSessionFromRequest returns the web session of r, unless the account
+// may not make this request (limited accounts outside their pages).
+func (s *Server) webSessionFromRequest(r *http.Request) *webSession {
+	if ws := s.anyWebSession(r); ws != nil && !ws.blocked {
+		return ws
+	}
+	return nil
 }
 
 func (s *Server) startWebSession(w http.ResponseWriter, r *http.Request, u *User) error {
@@ -77,8 +91,13 @@ func (ws *webSession) csrfOK(r *http.Request) bool {
 
 // requireWebSession redirects to the login page when not logged in.
 func (s *Server) requireWebSession(w http.ResponseWriter, r *http.Request) *webSession {
-	if ws := s.webSessionFromRequest(r); ws != nil {
+	ws := s.anyWebSession(r)
+	if ws != nil && !ws.blocked {
 		return ws
+	}
+	if ws != nil {
+		http.Redirect(w, r, s.memberHome(), http.StatusSeeOther)
+		return nil
 	}
 	http.Redirect(w, r, s.prefix+"/index.php/login?redirect_url="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 	return nil
@@ -87,8 +106,9 @@ func (s *Server) requireWebSession(w http.ResponseWriter, r *http.Request) *webS
 // --- templates ---
 
 var webFuncs = template.FuncMap{
-	"size": humanSize,
-	"date": func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04") },
+	"navlinks": navLinks,
+	"size":     humanSize,
+	"date":     func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04") },
 	"initial": func(name string) string {
 		for _, r := range strings.TrimSpace(name) {
 			return strings.ToUpper(string(r))
@@ -114,7 +134,16 @@ header .sp{flex:1}
 header a.me{display:flex;align-items:center;gap:8px;opacity:.9;padding:4px 8px 4px 4px;border-radius:18px;font-weight:400}
 header a.me:hover,header a.me.on{opacity:1;background:rgba(255,255,255,.15);font-weight:400}
 header .me-av{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
-header nav{display:flex;gap:18px;align-items:center}
+header nav{display:flex;gap:2px;align-items:stretch;align-self:stretch}
+header nav a{position:relative;display:flex;align-items:center;justify-content:center;min-width:58px;padding:0 6px;opacity:.82;font-weight:400}
+header nav a.on,header nav a:hover,header nav a:focus-visible{opacity:1;font-weight:400}
+header nav a.on::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#fff}
+header nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
+header nav .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:10.5px;line-height:1;letter-spacing:.02em;opacity:0;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
+header nav a:hover svg,header nav a:focus-visible svg{transform:translateY(-6px)}
+header nav a:hover .lbl,header nav a:focus-visible .lbl{opacity:1;transform:none}
+@media (hover:none){header nav svg{transform:translateY(-6px)}header nav .lbl{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){header nav svg,header nav .lbl{transition:none}}
 header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
 main{max-width:1000px;margin:22px auto;padding:0 16px}
@@ -202,11 +231,10 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header .me-name{display:none}header nav{order:2;width:100%;gap:4px 16px;flex-wrap:wrap}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
+@media (max-width:640px){td.hide{display:none}header a{font-size:14px}header{gap:6px 14px;height:auto;min-height:52px;padding:8px 12px;flex-wrap:wrap;overflow:visible}header b{flex:1}header .sp{display:none}header .me-name{display:none}header nav{order:2;width:100%;justify-content:space-around;gap:0;margin:0 -8px -8px}header nav a{height:50px;flex:1;min-width:0}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 </style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
-<nav aria-label="Apps">{{range .NavItems}}<a href="{{$.Prefix}}/index.php{{.Path}}" {{if eq $.Nav .ID}}class="on"{{end}}>{{.Title}}</a>
-{{end}}</nav>
+<nav aria-label="Apps">{{navlinks .Prefix .Nav .NavItems}}</nav>
 <span class="sp"></span><a class="me{{if eq .Nav "account"}} on{{end}}" href="{{.Prefix}}/index.php/settings/user" title="Your account and settings"><span class="me-av" aria-hidden="true">{{initial .User.DisplayName}}</span><span class="me-name">{{.User.DisplayName}}</span></a>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
@@ -389,6 +417,7 @@ type webPage struct {
 	Wide, Full                                           bool
 	NavItems                                             []NavItem
 	Head, Body                                           template.HTML // module pages
+	noReferrer                                           bool
 	// passwords
 	Enabled bool
 	Count   int
@@ -405,11 +434,14 @@ type bwPage struct {
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
 	p.Server = s.cfg.Name
 	p.Prefix = s.prefix
-	p.NavItems = s.nav
+	p.NavItems = s.navFor(p.User)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Referrer-Policy", "same-origin")
+	if p.noReferrer {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+	}
 	w.WriteHeader(status)
 	if err := webTmpl.ExecuteTemplate(w, name, p); err != nil {
 		s.log.Printf("template %s: %v", name, err)
@@ -417,7 +449,7 @@ func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p web
 }
 
 func (s *Server) newWebPage(ws *webSession, title, nav string) webPage {
-	return webPage{Title: title, Nav: nav, User: ws.user, CSRF: ws.csrf, NavItems: s.nav}
+	return webPage{Title: title, Nav: nav, User: ws.user, CSRF: ws.csrf, NavItems: s.navFor(ws.user)}
 }
 
 // --- handlers ---
@@ -430,8 +462,12 @@ func safeRedirect(prefix, target string) string {
 }
 
 func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
-	if s.webSessionFromRequest(r) != nil {
-		http.Redirect(w, r, s.prefix+"/index.php/apps/files/", http.StatusSeeOther)
+	if ws := s.webSessionFromRequest(r); ws != nil {
+		home := s.prefix + "/index.php/apps/files/"
+		if ws.user.Limited {
+			home = s.memberHome()
+		}
+		http.Redirect(w, r, home, http.StatusSeeOther)
 		return
 	}
 	s.handleWebLogin(w, r)

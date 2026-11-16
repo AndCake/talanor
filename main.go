@@ -31,7 +31,7 @@ func usage() {
 
 Usage:
   gonext serve  [-listen :8080] [-data ./data] [-base-url https://cloud.example.com] [-tls-cert file -tls-key file]
-                [-trusted-proxies 127.0.0.1,10.0.0.0/8,... | none] [-disk-reserve bytes]
+                [-trusted-proxies 127.0.0.1,10.0.0.0/8,... | none] [-disk-reserve bytes] [-name "Workspace name"]
                 [-smtp-host host -smtp-port 587 -smtp-user user -smtp-from "Cloud <cloud@example.com>"]
   gonext user add    [-data dir] [-display "Name"] [-email addr] [-password pw | -reset-link] <username>
   gonext user reset-link [-data dir] [-base-url URL] <username>
@@ -39,6 +39,7 @@ Usage:
   gonext user quota  [-data dir] <username> <bytes|-1>
   gonext user del    [-data dir] [-purge] <username>
   gonext user 2fa-off [-data dir] <username>      (turn off two-factor authentication)
+  gonext user promote [-data dir] <username>      (turn a chat-only member into a full account)
   gonext user list   [-data dir]
   gonext module list|enable|disable [-data dir] [<module>]   (takes effect at the next start)
   gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
@@ -95,7 +96,7 @@ func serve(args []string) {
 	listen := fs.String("listen", ":8080", "address to listen on")
 	data := fs.String("data", defaultDataDir(), "data directory")
 	baseURL := fs.String("base-url", os.Getenv("GONEXT_BASE_URL"), "external URL of the server (optional, derived from requests otherwise)")
-	name := fs.String("name", "GoNext", "server name shown in the apps")
+	name := fs.String("name", envOr("GONEXT_NAME", "GoNext"), "name of this workspace, shown in the app bar, the apps, emails and 2FA entries")
 	cert := fs.String("tls-cert", "", "TLS certificate file (enables HTTPS)")
 	key := fs.String("tls-key", "", "TLS key file")
 	rescan := fs.Duration("rescan", 15*time.Minute, "interval for rescanning the data folders for external changes (0 = off)")
@@ -248,6 +249,12 @@ func userCmd(sub string, args []string) {
 			log.Fatal(err)
 		}
 		fmt.Println("two-factor authentication turned off")
+	case "promote":
+		need(1)
+		if err := srv.PromoteUser(fs.Arg(0)); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("the account now has files, calendar and contacts")
 	case "del":
 		need(1)
 		if err := srv.DeleteUser(fs.Arg(0), *purge); err != nil {
@@ -260,7 +267,11 @@ func userCmd(sub string, args []string) {
 			log.Fatal(err)
 		}
 		for _, u := range users {
-			fmt.Printf("%s\t%s\t%s\n", u.Username, u.DisplayName, u.Email)
+			kind := ""
+			if u.Limited {
+				kind = "\t(chat-only member)"
+			}
+			fmt.Printf("%s\t%s\t%s%s\n", u.Username, u.DisplayName, u.Email, kind)
 		}
 	default:
 		usage()

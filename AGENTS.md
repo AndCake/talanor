@@ -34,6 +34,8 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `events.go` | Synchronous event bus (`file.written`, `file.deleted`, `file.moved`, `user.created`, `user.deleted`, module topics) |
 | `builtin_modules.go` | Files, Calendar, Contacts, Tasks, Notes, Passwords, Photos registered as modules |
 | `totp.go` | Two-factor authentication (TOTP, backup codes, QR code) and logins waiting for a second factor or device grant |
+| `limited.go` | Limited (chat-only) accounts: the router marks requests outside their area; sessions and credential checks of limited accounts fail for marked requests |
+| `navbar.go` | App bar icons and links (icon with the title below it on hover), shared by the web layout and the Tasks app |
 
 ### Modules
 
@@ -42,6 +44,10 @@ Everything beyond the core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares
 - Built-in modules live in `internal/server/builtin_modules.go` (they wrap existing handlers).
 - Other modules live in `internal/modules/<id>/` and are listed in `modules.go` (`extraModules`).
 - Route lookup: the core `switch` in `server.go` first, then exact module routes, then the longest module prefix.
+- App bar entries (`Host.AddNav`) carry an `Icon` (inner markup of a 24×24 stroke SVG).
+- **Limited accounts** (`User.Limited`, created by `Host.CreateMember`, e.g. from a chat invite) may only use the web login, their account page and modules that called `Host.OpenToMembers()`. This is enforced once in `route()` (`markLimited`) + `webSessionFromRequest` / `checkCredentials` (never Basic auth, never app passwords), so handlers need no checks of their own. `gonext user promote` makes them full accounts.
+
+**Campfire** (`internal/modules/campfire`, nav "Chat"): rooms (open, private, direct), history, Markdown (`assets/md.mjs`, escape-first), mentions, avatars, presence, typing, one-time invite links/QR codes that create limited accounts, Web Push (VAPID + RFC 8291 encryption with the standard library, `push.go`), PWA (`sw.js`, generated PNG icons). Transport is one SSE stream per tab (`api/events`) plus JSON POSTs, like `collab`; presence lives only in memory (`hub.go`). The front end is plain ES modules in `assets/` (not bundled). Phase 2 (voice "huddles" with a Pion SFU on one UDP port) is planned.
 
 **Collaborative editors** (`internal/collab`): Documents (`docs`, `.docx` and `.md`), Sheets (`sheets`, `.xlsx` and `.csv`) and Slides (`slides`, `.pptx`) are built with `collab.NewEditorModule`. The browser keeps the document in a Yjs CRDT; the server is a content-agnostic relay (`collab.Hub`): it numbers and stores updates per file id, streams them with Server-Sent Events, lets the first editor seed an empty room from the file, and on save stores the full CRDT state plus the rendered file (written with the module id as event source). A `file.written` event from any other source resets the room (new epoch, editors reload); deleted files drop it; idle saved rooms are pruned hourly. Files stay ordinary files. An editor module can convert files (`EditorConfig.Decode`/`Encode`): Sheets turns `.xlsx` into a JSON workbook for the browser and back (`internal/modules/sheets/xlsx`), Documents turns `.docx` into ProseMirror JSON in the schema of `web/docs/schema.js` and back (`internal/modules/docs/docx`), Slides turns `.pptx` into a presentation model (slides, backgrounds, notes, positioned text boxes and pictures; text in the schema of `web/slides/schema.js`) and back (`internal/modules/slides/pptx`, resolving placeholders, master text styles, theme colours and groups); all pure Go. Pictures live in a per-file media store while editing (`<module>_media`, `collab.Media`, API `media`/`browse` when `EditorConfig.Images`), referenced as `media:<id>`, and are embedded into the file on save. A file with features the editor cannot keep (charts, pivot tables, macros, …) opens **read only** with "Make an editable copy" (`saveas` API); never silently drop content of user files. Office formats are the main formats (`.xlsx`, `.docx`, `.pptx`), plain formats (`.csv`, `.md`) the simple mode; PDF comes from the browser's print dialog. The editors have no app bar entries: files are created and opened from the Files app.
 
@@ -99,11 +105,12 @@ Key test files:
 - `internal/collab/hub_test.go` — Relay: seeding, numbering, saves/compaction, resets, pruning, slow clients
 - `internal/modules/docs/docs_test.go` — Documents end to end (SSE, push, save, external change, delete, Files integration)
 - `internal/modules/slides/slides_test.go` — Documents/Sheets/Slides together (file type routing, lists, assets)
+- `internal/modules/campfire/campfire_test.go` — Chat end to end (SSE, history, private/direct rooms, invites and limited-account lockdown, avatars, push encryption and VAPID)
 
 Front end (Deno, after `go -C tools/jsbuild run . fetch`):
 
 ```sh
-cd web && deno test --no-check --allow-env                 # formulas, CSV, Markdown/Yjs round trips, slide splitting
+cd web && deno test --no-check --allow-env                 # formulas, CSV, Markdown/Yjs round trips, slide splitting, chat Markdown
 deno run --no-check --allow-net --allow-env e2e/collab_e2e.js http://127.0.0.1:8080 alice password   # two live clients against a running server
 ```
 
@@ -127,6 +134,7 @@ go build -o gonext .
 # Run
 ./gonext serve -listen :8080 -data ./data
 ./gonext serve -base-url https://cloud.example.com -data ./data
+GONEXT_NAME="Kunze & Co" ./gonext serve   # workspace name in the app bar (or -name)
 
 # Modules
 ./gonext module list
@@ -138,6 +146,7 @@ go build -o gonext .
 ./gonext user list
 ./gonext user del alice -purge
 ./gonext user 2fa-off alice             # recover an account after losing the 2FA phone
+./gonext user promote dana              # chat-only member -> full account
 
 # Import from Nextcloud
 ./gonext import-nextcloud nextcloud-dav.json
