@@ -138,16 +138,37 @@ a { color: var(--accent); }
 .new-line { display: flex; align-items: center; gap: 10px; margin: 6px 20px; color: var(--danger); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .new-line::before { content: ""; flex: 1; height: 1px; background: var(--danger); opacity: .6; }
 
-.msg { position: relative; display: flex; gap: 12px; padding: 6px 20px 2px; }
-.msg.cont { padding-top: 1px; }
-.msg:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
-.msg.mention { background: var(--mention); box-shadow: inset 3px 0 0 var(--mention-line); }
+.msg { position: relative; display: flex; gap: 12px; padding: 7px 20px 1px; }
+.msg.cont { padding-top: 3px; }
 .msg.pending .body { opacity: .55; }
 .msg.failed .body { opacity: .6; }
 .gutter { width: 36px; flex: none; display: flex; justify-content: center; }
-.msg.cont .gutter time { visibility: hidden; font-size: 11px; color: var(--muted); padding-top: 3px; white-space: nowrap; }
+.msg.cont .gutter time { visibility: hidden; font-size: 11px; color: var(--muted); padding-top: 8px; white-space: nowrap; }
 .msg.cont:hover .gutter time { visibility: visible; }
-.content { min-width: 0; flex: 1; }
+/* every message is a card of its own, so it is clear where it starts and ends */
+.content {
+  min-width: 0; flex: 0 1 auto; max-width: min(760px, 100%); background: var(--card); border: 1px solid var(--line);
+  border-radius: 4px 14px 14px 14px; padding: 6px 12px 7px; box-shadow: 0 1px 1px rgb(0 0 0 / .03);
+}
+.msg.cont .content { border-radius: 14px; }
+.msg:hover .content { border-color: color-mix(in srgb, var(--muted) 30%, var(--line)); }
+.msg.mine .content { background: color-mix(in srgb, var(--accent-soft) 70%, var(--card)); border-color: color-mix(in srgb, var(--accent) 22%, var(--line)); }
+.msg.mention .content { background: var(--mention); border-color: var(--mention-line); box-shadow: inset 3px 0 0 var(--mention-line); }
+.content:has(.edit-box) { flex: 1; }
+.files:first-child { margin-top: 0; }
+
+/* notes of the server (huddles) */
+.note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 8px auto 4px; max-width: calc(100% - 40px);
+  padding: 5px 12px 5px 8px; border-radius: 16px; font-size: 13.5px; color: var(--muted);
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.note.live { color: var(--fg); background: color-mix(in srgb, var(--online) 13%, var(--card)); }
+.note-icon { display: grid; color: var(--online); }
+.note-icon svg { width: 17px; height: 17px; }
+.note time { font-size: 12px; }
+.note .btn { background: var(--online); padding: 2px 10px; }
+.note-live { font-size: 12px; font-weight: 600; color: var(--online); }
 .meta { display: flex; align-items: baseline; gap: 8px; }
 .meta .who { font-weight: 650; }
 .meta time { font-size: 12px; color: var(--muted); }
@@ -261,6 +282,11 @@ textarea.edit { width: 100%; resize: none; border: 1px solid var(--accent); bord
 .mi:hover, .mi:focus-visible { background: var(--hover); outline: none; }
 .mi svg { color: var(--muted); width: 18px; height: 18px; }
 .mi.danger, .mi.danger svg { color: var(--danger); }
+.mi-text { display: flex; flex-direction: column; line-height: 1.25; flex: 1; }
+.mi-text small { color: var(--muted); font-size: 12.5px; }
+.mi.checked { font-weight: 600; }
+.mi.checked > svg:first-child { color: var(--accent); }
+.mi .mi-check { color: var(--accent); margin-left: auto; }
 
 /* dialogs */
 dialog {
@@ -431,6 +457,31 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 .hbar-btn.off { background: var(--danger); color: #fff; }
 .hbar-btn.leave { background: var(--danger); color: #fff; }
 
+/* notifications */
+.notify-btn.off { color: var(--muted); opacity: .75; }
+.list a.quiet .rn { opacity: .7; }
+.list a.quiet.unread .rn { font-weight: 600; }
+.list .quiet-icon { width: 14px; height: 14px; color: var(--muted); }
+
+/* screen sharing */
+.hbar-btn.on { background: var(--accent); color: var(--accent-fg); }
+.hbar-btn:disabled { opacity: .5; cursor: default; }
+.hbar-sharing { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.stage {
+  flex: none; display: grid; gap: 8px; padding: 8px 12px; background: #111; height: min(58dvh, 62%);
+  border-bottom: 1px solid var(--line);
+}
+.stage.two { grid-template-columns: 1fr 1fr; }
+.screen { position: relative; min-width: 0; min-height: 0; display: grid; border-radius: 8px; overflow: hidden; background: #000; }
+.screen video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.screen-bar {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px; justify-content: space-between;
+  color: #fff; font-size: 13px; pointer-events: none;
+}
+.screen-bar span { background: rgb(0 0 0 / .55); padding: 3px 9px; border-radius: 10px; }
+.screen-bar .icon-btn { pointer-events: auto; background: rgb(0 0 0 / .55); color: #fff; }
+.screen:fullscreen { border-radius: 0; }
+
 /* phones: one pane at a time */
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); }
@@ -443,14 +494,15 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
   .huddle-bar { gap: 8px; padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
   .hbar-room small { max-width: 26vw; }
   .msg { padding-left: 14px; padding-right: 14px; }
+  .hbar-sharing { display: none; }
+  .stage { height: auto; max-height: 45dvh; padding: 6px; }
+  .stage.two { grid-template-columns: 1fr; }
   .composer { margin: 0 8px calc(8px + var(--safe-b)); }
   .actions { right: 8px; }
   .list a { min-height: 46px; font-size: 16px; }
   .composer textarea { font-size: 16px; } /* no zoom on focus in iOS */
 }
 @media (hover: none) {
-  .msg:hover { background: none; }
-  .msg.mention:hover { background: var(--mention); }
   .msg .actions { display: none; }
   .msg.mine:active .actions, .msg.mine:focus-within .actions { display: flex; }
 }

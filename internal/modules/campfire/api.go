@@ -35,6 +35,7 @@ import (
 //	POST typing {room}  read {room, message}  presence {client, active}
 //	POST rooms/create {name, topic, closed, members}  rooms/update {room, name, topic}
 //	POST rooms/members {room, add, remove}  rooms/leave {room}  rooms/delete {room}
+//	POST rooms/notify {room, level}  (everything, mentions, nothing, invisible)
 //	POST direct {users}
 //	GET  invites  POST invites/create {room}  invites/revoke {id}
 //	GET  roomlink?room=
@@ -42,7 +43,7 @@ import (
 //	POST push/subscribe {endpoint, keys}  push/unsubscribe {endpoint}
 //	POST huddle/join {room, client}  huddle/answer {room, client, sdp}
 //	POST huddle/ice {room, client, candidate}  huddle/mute {room, client, muted}
-//	POST huddle/resync {room, client}  huddle/leave {client}
+//	POST huddle/resync {room, client}  huddle/leave {client}  huddle/screen {room, client, on}
 
 var validClient = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
@@ -146,6 +147,8 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		Files     []int64                    `json:"files"`
 		Path      string                     `json:"path"`
 		Muted     bool                       `json:"muted"`
+		On        bool                       `json:"on"`
+		Level     string                     `json:"level"`
 		SDP       *webrtc.SessionDescription `json:"sdp"`
 		Candidate *webrtc.ICECandidateInit   `json:"candidate"`
 	}
@@ -169,7 +172,7 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			return
 		}
 		room, err := m.st.access(msg.Room, u)
-		if err != nil || msg.User != u.ID {
+		if err != nil || msg.User != u.ID || msg.Kind != "" {
 			jsonError(w, http.StatusForbidden, "You can only change your own messages.")
 			return
 		}
@@ -253,9 +256,29 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			jsonError(w, http.StatusBadRequest, "Everyone is in open rooms.")
 			return
 		}
+		if room.self() {
+			jsonError(w, http.StatusBadRequest, "Your notes stay with you.")
+			return
+		}
 		m.changeMembers(w, u, in.Room, nil, []int64{u.ID})
 	case "rooms/delete":
 		m.deleteRoom(w, u, in.Room)
+	case "rooms/notify":
+		room, err := m.st.access(in.Room, u)
+		if err != nil {
+			m.fail(w, err)
+			return
+		}
+		if room.self() || !validNotify(room.Kind, in.Level) {
+			jsonError(w, http.StatusBadRequest, "Unknown notification setting.")
+			return
+		}
+		if err := m.st.setNotify(room.ID, u.ID, in.Level); err != nil {
+			m.fail(w, err)
+			return
+		}
+		m.hub.send([]int64{u.ID}, "notify", map[string]any{"room": room.ID, "level": in.Level}, nil)
+		writeJSON(w, http.StatusOK, map[string]any{"room": room.ID, "level": in.Level})
 	case "direct":
 		m.direct(w, u, in.Users)
 	case "invites/create":
@@ -281,14 +304,18 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	case "push/unsubscribe":
 		m.push.unsubscribe(u.ID, in.Endpoint)
 		writeJSON(w, http.StatusOK, map[string]any{})
-	case "huddle/join", "huddle/answer", "huddle/ice", "huddle/mute", "huddle/resync", "huddle/leave":
-		m.huddleAPI(w, u, rest, in.Room, in.Client, in.Muted, in.SDP, in.Candidate)
+	case "huddle/join", "huddle/answer", "huddle/ice", "huddle/mute", "huddle/resync", "huddle/leave", "huddle/screen":
+		flag := in.Muted
+		if rest == "huddle/screen" {
+			flag = in.On
+		}
+		m.huddleAPI(w, u, rest, in.Room, in.Client, flag, in.SDP, in.Candidate)
 	default:
 		jsonError(w, http.StatusNotFound, "Unknown request.")
 	}
 }
 
-func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roomID int64, client string, muted bool,
+func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roomID int64, client string, flag bool,
 	sdp *webrtc.SessionDescription, cand *webrtc.ICECandidateInit) {
 	if !validClient.MatchString(client) {
 		jsonError(w, http.StatusBadRequest, "Invalid client.")
@@ -306,6 +333,10 @@ func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roo
 	}
 	switch op {
 	case "huddle/join":
+		if room.self() {
+			jsonError(w, http.StatusBadRequest, "There is nobody to talk to in your notes.")
+			return
+		}
 		if !m.hub.hasClient(u.ID, client) {
 			jsonError(w, http.StatusConflict, "The connection to the server is not ready yet. Please try again.")
 			return
@@ -324,7 +355,9 @@ func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roo
 			err = m.sfu.candidate(u.ID, client, room.ID, *cand)
 		}
 	case "huddle/mute":
-		err = m.sfu.mute(u.ID, client, room.ID, muted)
+		err = m.sfu.mute(u.ID, client, room.ID, flag)
+	case "huddle/screen":
+		err = m.sfu.screen(u.ID, client, room.ID, flag)
 	case "huddle/resync":
 		err = m.sfu.resync(u.ID, client, room.ID)
 	}
@@ -347,6 +380,10 @@ func (m *Module) fail(w http.ResponseWriter, err error) {
 
 func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 	u := sess.User
+	if _, err := m.st.selfRoom(u); err != nil {
+		m.fail(w, err)
+		return
+	}
 	rooms, err := m.st.rooms(u)
 	if err != nil {
 		m.fail(w, err)
@@ -507,11 +544,22 @@ func (m *Module) notify(room *Room, from *server.User, msg *Message) {
 		"title": title, "body": text, "room": room.ID,
 		"tag": "room-" + strconv.FormatInt(room.ID, 10), "url": m.h.URL(appPath) + "#room=" + strconv.FormatInt(room.ID, 10),
 	}
+	levels := m.st.notifyLevels(room)
 	for _, x := range users {
 		if x.ID == from.ID || !room.has(x.ID) {
 			continue
 		}
-		if room.Kind != kindDirect && !mentioned[strings.ToLower(x.Username)] {
+		level := levels[x.ID]
+		if level == "" {
+			level = defaultNotify(room.Kind)
+		}
+		switch level {
+		case notifyEverything:
+		case notifyMentions:
+			if !mentioned[strings.ToLower(x.Username)] {
+				continue
+			}
+		default:
 			continue
 		}
 		if m.hub.presence(x.ID) == presenceOnline {

@@ -339,8 +339,10 @@ the browser's time zone.
 phones and desktops:
 
 - **Rooms**: open rooms (everyone) and private rooms (the people you add),
-  plus direct conversations with one or more people. History loads as you
-  scroll up.
+  plus direct conversations with one or more people. Everyone also has a
+  conversation with themselves for notes, links and files, always first among
+  the direct conversations. Otherwise the sidebar shows the rooms with the
+  latest activity first. History loads as you scroll up.
 - **Messages**: Markdown (`**bold**`, `*italic*`, `` `code` ``, code blocks,
   quotes, lists, links), `@user` mentions with suggestions, editing and
   deleting your own messages, unread counts and a "New" line.
@@ -356,13 +358,20 @@ phones and desktops:
 - **Huddles**: drop-in voice calls, one per room (headphones button). The
   server forwards everyone's audio (an SFU built with Pion), so a huddle works
   with many people; speaking indicators, mute, and a bar to get back to the
-  room. Starting a huddle in a private room or direct conversation notifies
-  the others. Media uses **one port, UDP 7882** (TCP 7882 as a fallback):
+  room. **Screen sharing** inside a huddle (screen button in the huddle bar,
+  desktop browsers): everyone in the huddle sees it above the messages, with
+  a full screen button. The room notes when a huddle started and ended (how
+  long, who took part). Starting a huddle notifies the people whose
+  notification level for the room is "Everything". Media uses **one port, UDP 7882** (TCP 7882 as a fallback):
   forward it to the server and, behind NAT, give the public address with
   `-huddle-ip`. `-huddle-port 0` turns huddles off. Browsers allow the
   microphone only over HTTPS (or on localhost).
-- **Notifications**: Web Push for mentions and direct messages while you are
-  away (Profile → Notifications on this device). On iPhone/iPad this needs the
+- **Notifications**: Web Push while you are away (Profile → Notifications on
+  this device), per room as you choose with the bell in the room header:
+  **Everything** (every message and huddle; the default for direct
+  conversations), **Mentions** (only `@you`; the default for rooms),
+  **Nothing**, or **Invisible** (nothing, and the room is hidden from the
+  sidebar). On iPhone/iPad this needs the
   app on the Home Screen. Messages are end-to-end encrypted for the push
   service (RFC 8291); the server keeps its own VAPID key.
 - **Invites**: people with a full account create one-time invite links (7

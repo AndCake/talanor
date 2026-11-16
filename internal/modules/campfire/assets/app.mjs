@@ -22,11 +22,12 @@ const S = {
   es: null, connected: false, firstHello: true,
   huddles: new Map(),   // room id -> {room, since, participants: [{user, muted}]}
   huddleOn: false, iceServers: [],
+  showHidden: false,    // list rooms whose notification level is "invisible"
 };
 let pendingSeq = 0;
 const huddle = createHuddle({
   api, client: S.client, me: () => S.me.id, iceServers: () => S.iceServers, toast,
-  changed: () => { renderHuddle(); renderSide(); },
+  changed: () => { renderHuddle(); renderSide(); renderStage(); },
 });
 const coarse = matchMedia('(pointer: coarse)').matches;
 
@@ -166,6 +167,12 @@ function connect() {
     if (d.room === huddle.H.room) huddle.keepOnly(new Set(d.participants.map((p) => p.user)));
     renderHuddle();
     renderSide();
+    renderStage();
+    if (d.room === S.current) renderMessages(); // the Join button in the note
+  });
+  on('notify', (d) => {
+    const r = S.rooms.get(d.room);
+    if (r) { r.notify = d.level; renderSide(); if (r.id === S.current) renderHead(); }
   });
   on('huddle-offer', huddle.onOffer);
   on('huddle-ice', huddle.onIce);
@@ -198,7 +205,7 @@ function connect() {
   on('room', (r) => {
     const old = S.rooms.get(r.id);
     if (old) Object.assign(old, { name: r.name, topic: r.topic, kind: r.kind, members: r.members, creator: r.creator });
-    else S.rooms.set(r.id, { ...r, lastRead: 0, unread: 0, mentioned: false });
+    else S.rooms.set(r.id, fresh(r));
     renderSide();
     if (r.id === S.current) renderHead();
   });
@@ -232,6 +239,14 @@ function connect() {
   });
 }
 
+// fresh completes a room the server announced to everyone with the
+// per-person fields.
+function fresh(r) {
+  return { ...r, lastRead: 0, unread: 0, mentioned: false, notify: r.notify || (r.kind === 'direct' ? 'everything' : 'mentions') };
+}
+
+const isSelf = (r) => r.kind === 'direct' && (r.members || []).length === 1;
+
 function dropRoom(id) {
   S.rooms.delete(id);
   S.msgs.delete(id);
@@ -261,7 +276,7 @@ function recount(r) {
     if (r.lastRead >= r.lastMessage) { r.unread = 0; r.mentioned = false; }
     return;
   }
-  const unread = st.list.filter((m) => !m.pending && m.id > r.lastRead && m.user !== S.me.id);
+  const unread = st.list.filter((m) => !m.pending && !m.kind && m.id > r.lastRead && m.user !== S.me.id);
   r.unread = unread.length;
   r.mentioned = r.kind === 'direct' ? unread.length > 0 : unread.some((m) => mentionsMe(m.body, S.me.username));
 }
@@ -289,7 +304,7 @@ function onMessage(m) {
   addMessage(m);
   if (m.user === S.me.id) {
     r.lastRead = Math.max(r.lastRead, m.id);
-  } else if (!(m.room === S.current && isLooking())) {
+  } else if (!m.kind && !(m.room === S.current && isLooking())) {
     r.unread = (r.unread || 0) + 1;
     if (r.kind === 'direct' || mentionsMe(m.body, S.me.username)) r.mentioned = true;
   }
@@ -347,31 +362,54 @@ function roomIcon(r) {
   return h('span.ri', null, svg(r.kind === 'closed' ? icons.lock : icons.hash));
 }
 
+// badgeOf shows what a room's notification level asks for: a count for
+// "everything", @ for mentions, nothing (just bold) otherwise.
+function badgeOf(r) {
+  if (!(r.unread > 0)) return null;
+  if (r.notify === 'everything') {
+    return h('span.badge' + (r.mentioned ? '.hot' : ''), { title: r.mentioned ? 'Mentions you' : 'Unread' },
+      r.mentioned && r.kind !== 'direct' ? '@' : (r.unread > 99 ? '99+' : String(r.unread)));
+  }
+  if (r.notify === 'mentions' && r.mentioned) return h('span.badge.hot', { title: 'Mentions you' }, '@');
+  return null;
+}
+
+// wants tells whether a room's unread messages call for attention.
+const wants = (r) => r.unread > 0 && (r.notify === 'everything' || (r.notify === 'mentions' && r.mentioned));
+
 function renderSide() {
   const rooms = [...S.rooms.values()];
-  const named = rooms.filter((r) => r.kind !== 'direct').sort((a, b) => a.name.localeCompare(b.name));
-  const direct = rooms.filter((r) => r.kind === 'direct').sort((a, b) => b.lastAt - a.lastAt);
+  const latest = (a, b) => (b.lastAt || 0) - (a.lastAt || 0) || a.id - b.id;
+  const hidden = (r) => r.notify === 'invisible' && r.id !== S.current;
+  const named = rooms.filter((r) => r.kind !== 'direct').sort(latest);
+  // Your own notes stay on top of the direct conversations.
+  const direct = rooms.filter((r) => r.kind === 'direct').sort((a, b) => isSelf(b) - isSelf(a) || latest(a, b));
   const item = (r) => {
-    const unread = r.unread > 0;
+    const unread = r.unread > 0 && r.notify !== 'invisible';
     const call = S.huddles.get(r.id);
-    return h('li', null, h('a' + (r.id === S.current ? '.on' : '') + (unread ? '.unread' : ''), {
+    return h('li', null, h('a' + (r.id === S.current ? '.on' : '') + (unread ? '.unread' : '') +
+      (r.notify === 'nothing' || r.notify === 'invisible' ? '.quiet' : ''), {
       href: '#room=' + r.id,
       'aria-current': r.id === S.current ? 'page' : null,
       onclick: (e) => { e.preventDefault(); openRoom(r.id); },
     }, roomIcon(r), h('span.rn', null, roomTitle(r)),
     call ? h('span.live' + (huddle.H.room === r.id ? '.mine' : ''), { title: call.participants.length + ' in the huddle' },
       svg(icons.headphones), String(call.participants.length)) : null,
-    unread ? h('span.badge' + (r.mentioned ? '.hot' : ''), { title: r.mentioned ? 'Mentions you' : 'Unread' },
-      r.mentioned && r.kind !== 'direct' ? '@' : (r.unread > 99 ? '99+' : String(r.unread))) : null));
+    r.notify === 'nothing' ? svg(icons.bellOff, 'quiet-icon') : null,
+    badgeOf(r)));
   };
-  put($('room-list'), ...named.map(item));
+  const nHidden = named.filter(hidden).length;
+  put($('room-list'), ...named.filter((r) => S.showHidden || !hidden(r)).map(item),
+    nHidden ? h('li.hint', null, h('button.linkish', {
+      onclick: () => { S.showHidden = !S.showHidden; renderSide(); },
+    }, S.showHidden ? 'Hide invisible rooms' : `${nHidden} invisible ${nHidden === 1 ? 'room' : 'rooms'}…`)) : null);
   put($('dm-list'), ...direct.map(item));
-  if (!direct.length) {
+  if (!direct.some((r) => !isSelf(r))) {
     $('dm-list').append(h('li.hint', null, h('button.linkish', { onclick: newDirectDialog }, 'Message someone…')));
   }
   // Title and app badge.
-  const unreadRooms = rooms.filter((r) => r.unread > 0).length;
-  const hot = rooms.filter((r) => r.unread > 0 && r.mentioned).length;
+  const unreadRooms = rooms.filter(wants).length;
+  const hot = rooms.filter((r) => wants(r) && r.mentioned).length;
   document.title = (unreadRooms ? `(${unreadRooms}) ` : '') + (S.current && S.rooms.get(S.current) ? roomTitle(S.rooms.get(S.current)) + ' – ' : '') + S.server;
   if (navigator.setAppBadge) {
     if (hot) navigator.setAppBadge(hot).catch(() => {}); else navigator.clearAppBadge().catch(() => {});
@@ -520,7 +558,47 @@ function renderHead() {
   put($('room-people'), ...shown.map((u) => avatar(u, 26, S.presence.get(u.id) || 'offline')),
     people.length > shown.length ? h('span.more', null, '+' + (people.length - shown.length)) : null);
   $('room-people').title = people.length + (people.length === 1 ? ' person' : ' people');
+  $('room-people').hidden = isSelf(r);
+  const nb = $('notify-btn');
+  nb.hidden = isSelf(r);
+  const lv = NOTIFY[r.notify] || NOTIFY.mentions;
+  put(nb, svg(icons[lv.icon]));
+  nb.title = 'Notifications: ' + lv.label;
+  nb.setAttribute('aria-label', nb.title);
+  nb.classList.toggle('off', r.notify === 'nothing' || r.notify === 'invisible');
   renderHuddle();
+}
+
+// --- notification levels (per person and room) ---
+
+const NOTIFY = {
+  everything: { label: 'Everything', icon: 'bellRing', hint: 'Every message and huddle' },
+  mentions: { label: 'Mentions', icon: 'bell', hint: 'Only when someone @mentions you' },
+  nothing: { label: 'Nothing', icon: 'bellOff', hint: 'No notifications' },
+  invisible: { label: 'Invisible', icon: 'eyeOff', hint: 'No notifications, hidden from the list' },
+};
+
+function notifyMenu(anchor) {
+  const r = S.rooms.get(S.current);
+  if (!r || isSelf(r)) return;
+  const levels = r.kind === 'direct' ? ['everything', 'nothing'] : ['everything', 'mentions', 'nothing', 'invisible'];
+  menu(anchor, levels.map((lv) => ({
+    label: NOTIFY[lv].label, hint: NOTIFY[lv].hint, icon: NOTIFY[lv].icon, checked: r.notify === lv,
+    onclick: () => setNotify(r, lv),
+  })));
+}
+
+async function setNotify(r, level) {
+  const before = r.notify;
+  r.notify = level;
+  renderSide(); renderHead();
+  try {
+    await api('rooms/notify', { room: r.id, level });
+  } catch (e) {
+    r.notify = before;
+    renderSide(); renderHead();
+    fail(e);
+  }
 }
 
 // --- huddles ---
@@ -548,7 +626,7 @@ function renderHuddle() {
   const inHere = r && H.room === r.id;
   // Header button.
   const btn = $('huddle-btn');
-  btn.hidden = !S.huddleOn || !r;
+  btn.hidden = !S.huddleOn || !r || isSelf(r);
   btn.classList.toggle('live', !!here);
   btn.classList.toggle('in', !!inHere);
   btn.title = inHere ? 'Leave the huddle' : here ? 'Join the huddle' : 'Start a huddle';
@@ -577,12 +655,47 @@ function renderHuddle() {
       h('span', null, h('b', null, H.connecting ? 'Connecting…' : 'Huddle'), h('small', null, room ? roomTitle(room) : ''))),
     h('span.hbar-faces', null, ...st.participants.map((p) => huddleAvatar(p, 30))),
     h('span.hbar-sp'),
+    H.screen ? h('span.hbar-sharing', null, 'You are sharing your screen') : null,
+    huddle.canShare() ? h('button.hbar-btn' + (H.screen ? '.on' : ''), {
+      type: 'button', onclick: () => huddle.toggleScreen(),
+      title: H.screen ? 'Stop sharing' : 'Share your screen', 'aria-label': H.screen ? 'Stop sharing' : 'Share your screen',
+      'aria-pressed': H.screen ? 'true' : 'false', disabled: H.connecting,
+    }, svg(H.screen ? icons.screenOff : icons.screen)) : null,
     h('button.hbar-btn' + (H.muted ? '.off' : ''), {
       type: 'button', onclick: () => huddle.toggleMute(),
       title: H.muted ? 'Unmute' : 'Mute', 'aria-label': H.muted ? 'Unmute' : 'Mute', 'aria-pressed': H.muted ? 'true' : 'false',
     }, svg(H.muted ? icons.micOff : icons.mic)),
     h('button.hbar-btn.leave', { type: 'button', title: 'Leave the huddle', 'aria-label': 'Leave the huddle', onclick: () => huddle.leave() },
       svg(icons.hangup)));
+}
+
+// renderStage shows the screens shared in your huddle above the messages.
+function renderStage() {
+  const stage = $('stage');
+  const H = huddle.H;
+  const st = H.room && S.huddles.get(H.room);
+  const sharing = st ? st.participants.filter((p) => p.screen && p.user !== S.me.id && H.videos.has(p.user)) : [];
+  if (!sharing.length) {
+    stage.hidden = true;
+    put(stage);
+    return;
+  }
+  stage.hidden = false;
+  const tiles = sharing.map((p) => {
+    const video = H.videos.get(p.user);
+    const tile = video.closest('.screen') || h('div.screen', null, video);
+    put(tile, video,
+      h('div.screen-bar', null, h('span', null, nameOf(p.user) + ' is sharing'),
+        h('button.icon-btn.sm', {
+          type: 'button', title: 'Full screen', 'aria-label': 'Full screen',
+          onclick: () => (document.fullscreenElement ? document.exitFullscreen() : tile.requestFullscreen?.())?.catch?.(() => {}),
+        }, svg(icons.expand))));
+    if (video.paused) video.play().catch(() => {});
+    return tile;
+  });
+  stage.classList.toggle('two', tiles.length > 1);
+  // Keep the tiles that are already showing (no flicker of the video).
+  if (tiles.length !== stage.children.length || tiles.some((t, i) => stage.children[i] !== t)) put(stage, ...tiles);
 }
 
 function toggleHuddle() {
@@ -626,6 +739,11 @@ function renderMessages() {
       markerShown = true;
       prev = null;
     }
+    if (m.kind) {
+      out.push(noteNode(m));
+      prev = null;
+      continue;
+    }
     const cont = prev && prev.user === m.user && m.created - prev.created < 5 * 60e3 && !prev.failed;
     out.push(messageNode(m, cont));
     prev = m;
@@ -633,13 +751,49 @@ function renderMessages() {
   if (!st.list.length) {
     out.push(h('div.intro', null,
       h('div.intro-icon', null, r.kind === 'direct' ? avatar(participants(r).find((u) => u.id !== S.me.id) || S.me, 56) : svg(r.kind === 'closed' ? icons.lock : icons.hash)),
-      h('h3', null, r.kind === 'direct' ? roomTitle(r) : 'Welcome to ' + r.name),
-      h('p', null, r.kind === 'direct' ? 'This is the start of your conversation.' : (r.topic || 'This is the very beginning of the room. Say hello!'))));
+      h('h3', null, isSelf(r) ? 'Your notes' : r.kind === 'direct' ? roomTitle(r) : 'Welcome to ' + r.name),
+      h('p', null, isSelf(r) ? 'Only you can see this. Keep notes, links and files here.'
+        : r.kind === 'direct' ? 'This is the start of your conversation.' : (r.topic || 'This is the very beginning of the room. Say hello!'))));
   }
   put($('msgs'), ...out);
   put($('older'), st.more ? h('button.btn.ghost.sm', { onclick: loadOlder }, 'Load earlier messages') : null);
   if (stick) log.scrollTop = log.scrollHeight;
   else log.scrollTop = top;
+}
+
+function fmtDuration(ms) {
+  const min = Math.round(ms / 60e3);
+  if (min < 1) return 'less than a minute';
+  if (min < 60) return min + (min === 1 ? ' minute' : ' minutes');
+  const hrs = Math.floor(min / 60), rest = min % 60;
+  return hrs + ' h' + (rest ? ' ' + rest + ' min' : '');
+}
+
+// noteNode shows a note of the server: a huddle started or ended.
+function noteNode(m) {
+  let d = {};
+  try { d = JSON.parse(m.body); } catch { /* old or broken note */ }
+  const time = h('time', { datetime: new Date(m.created).toISOString(), title: fmtFull(m.created) }, fmtTime(m.created));
+  const who = (d.people || []).map((id) => (id === S.me.id ? 'you' : nameOf(id).split(' ')[0]));
+  const withWhom = who.length ? ' · with ' + (who.length <= 3 ? who.join(', ') : `${who.slice(0, 3).join(', ')} and ${who.length - 3} more`) : '';
+  let text, live = null;
+  if (m.kind === 'huddle' && !d.ended) {
+    text = `${m.user === S.me.id ? 'You' : nameOf(m.user, m.author)} started a huddle`;
+    const now = S.huddles.get(m.room);
+    if (now && now.since === d.since && huddle.H.room !== m.room) {
+      live = h('button.btn.sm', { type: 'button', onclick: () => huddle.join(m.room) }, 'Join');
+    } else if (now && now.since === d.since) {
+      live = h('span.note-live', null, 'You are in it');
+    }
+  } else if (m.kind === 'huddle') {
+    text = `${m.user === S.me.id ? 'You' : nameOf(m.user, m.author)} had a huddle · ${fmtDuration(d.ended - d.since)}${withWhom}`;
+  } else if (m.kind === 'huddle-end') {
+    text = `Huddle ended · ${fmtDuration(d.ended - d.since)}${withWhom}`;
+  } else {
+    text = m.body;
+  }
+  return h('div.note' + (m.kind === 'huddle' && !d.ended ? '.live' : ''), { dataset: { id: m.id } },
+    h('span.note-icon', null, svg(icons.headphones)), h('span.note-text', null, text), time, live);
 }
 
 function messageNode(m, cont) {
@@ -948,7 +1102,7 @@ function wireUI() {
     }
     if (e.key === 'ArrowUp' && !input.value) {
       const st = S.msgs.get(S.current);
-      const own = st && [...st.list].reverse().find((m) => m.user === S.me.id && !m.pending && !m.failed);
+      const own = st && [...st.list].reverse().find((m) => m.user === S.me.id && !m.kind && !m.pending && !m.failed);
       const node = own && $('msgs').querySelector(`.msg[data-id="${own.id}"]`);
       if (node) { e.preventDefault(); startEdit(own, node); }
     }
@@ -1002,6 +1156,7 @@ function wireUI() {
   $('me-btn').addEventListener('click', profileDialog);
   $('room-people').addEventListener('click', () => peopleDialog(S.rooms.get(S.current)));
   $('room-menu-btn').addEventListener('click', (e) => roomMenu(e.currentTarget));
+  $('notify-btn').addEventListener('click', (e) => notifyMenu(e.currentTarget));
   addEventListener('hashchange', () => {
     const id = roomFromHash();
     if (id && id !== S.current) openRoom(id);
@@ -1099,7 +1254,7 @@ function newRoomDialog() {
       e.preventDefault();
       try {
         const r = await api('rooms/create', { name: name.value, topic: topic.value, closed: closed.checked, members: [...picker.selected] });
-        S.rooms.set(r.id, { ...r, lastRead: 0, unread: 0, mentioned: false });
+        S.rooms.set(r.id, fresh(r));
         close();
         openRoom(r.id);
       } catch (err) { fail(err); }
@@ -1124,7 +1279,7 @@ function newDirectDialog() {
       if (!picker.selected.size) return toast('Pick someone first.');
       try {
         const r = await api('direct', { users: [...picker.selected] });
-        if (!S.rooms.has(r.id)) S.rooms.set(r.id, { ...r, lastRead: 0, unread: 0, mentioned: false });
+        if (!S.rooms.has(r.id)) S.rooms.set(r.id, fresh(r));
         close();
         openRoom(r.id, { focus: true });
       } catch (err) { fail(err); }
@@ -1141,7 +1296,7 @@ function newDirectDialog() {
 async function startDirect(u) {
   try {
     const r = await api('direct', { users: [u.id] });
-    if (!S.rooms.has(r.id)) S.rooms.set(r.id, { ...r, lastRead: 0, unread: 0, mentioned: false });
+    if (!S.rooms.has(r.id)) S.rooms.set(r.id, fresh(r));
     $('dlg').close();
     openRoom(r.id, { focus: true });
   } catch (e) { fail(e); }
@@ -1153,10 +1308,11 @@ function roomMenu(anchor) {
   const canDelete = r.kind !== 'direct' && (r.creator === S.me.id || (!r.creator && !S.me.limited));
   menu(anchor, [
     r.kind !== 'direct' && { label: 'Edit name and topic', icon: 'edit', onclick: () => editRoomDialog(r) },
-    { label: r.kind === 'closed' ? 'People and members' : 'People', icon: 'people', onclick: () => peopleDialog(r) },
+    !isSelf(r) && { label: 'Notifications: ' + (NOTIFY[r.notify] || NOTIFY.mentions).label, icon: 'bell', onclick: () => notifyMenu(anchor) },
+    !isSelf(r) && { label: r.kind === 'closed' ? 'People and members' : 'People', icon: 'people', onclick: () => peopleDialog(r) },
     { label: 'Link and QR code', icon: 'qr', onclick: () => linkDialog(r) },
     S.canInvite && r.kind !== 'direct' && { label: 'Invite someone new', icon: 'plus', onclick: () => inviteDialog(r.id) },
-    r.kind !== 'open' && { label: r.kind === 'direct' ? 'Leave conversation' : 'Leave room', icon: 'leave', onclick: () => leaveRoom(r) },
+    r.kind !== 'open' && !isSelf(r) && { label: r.kind === 'direct' ? 'Leave conversation' : 'Leave room', icon: 'leave', onclick: () => leaveRoom(r) },
     canDelete && { label: 'Delete room', icon: 'trash', danger: true, onclick: () => deleteRoom(r) },
   ]);
 }

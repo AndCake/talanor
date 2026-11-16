@@ -65,6 +65,13 @@ export const icons = {
   headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.8"/>',
   mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   micOff: '<path d="M15 10V6.5a3 3 0 0 0-5.8-1.1M9 9v2.5a3 3 0 0 0 4.7 2.5M5.5 11.5a6.5 6.5 0 0 0 10.6 5M18.5 11.5a6.4 6.4 0 0 1-.6 2.7M12 18v2.5M4 4l16 16"/>',
+  bellRing: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0M3 8.5a9 9 0 0 1 2.5-5M21 8.5a9 9 0 0 0-2.5-5"/>',
+  bellOff: '<path d="M8.5 5.6A6 6 0 0 1 18 11v4.5M6 9.8v6.7L4.5 18H17M10 20.5a2 2 0 0 0 4 0M4 4l16 16"/>',
+  eyeOff: '<path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a17 17 0 0 1-2.6 3.1M6.6 7.6C4.5 9 3 11 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2M4 4l16 16"/>',
+  screen: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20M12 13.5v-6M9.2 10.2 12 7.5l2.8 2.7"/>',
+  screenOff: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20M9.5 8l5 5M14.5 8l-5 5"/>',
+  expand: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   hangup: '<path d="M3.5 14.5c4.7-4.6 12.3-4.6 17 0l-2.2 2.3-3.3-1.5v-2.4a10.4 10.4 0 0 0-6 0v2.4l-3.3 1.5z"/>',
 };
 
@@ -129,15 +136,18 @@ export function toast(text, ms = 3500) {
 
 /**
  * menu opens a small menu next to an anchor element.
- * items: [{label, icon, onclick, danger}] (null entries are skipped)
+ * items: [{label, icon, onclick, danger, hint, checked}] (null entries are skipped)
  */
 export function menu(anchor, items) {
   const m = $('menu');
   put(m, ...items.filter(Boolean).map((it) =>
-    h('button.mi' + (it.danger ? '.danger' : ''), {
-      role: 'menuitem',
+    h('button.mi' + (it.danger ? '.danger' : '') + (it.checked ? '.checked' : ''), {
+      role: it.checked === undefined ? 'menuitem' : 'menuitemradio',
+      'aria-checked': it.checked === undefined ? null : String(!!it.checked),
       onclick: () => { close(); it.onclick(); },
-    }, it.icon ? svg(icons[it.icon]) : null, it.label)));
+    }, it.icon ? svg(icons[it.icon]) : null,
+    it.hint ? h('span.mi-text', null, h('span', null, it.label), h('small', null, it.hint)) : it.label,
+    it.checked ? svg(icons.check, 'mi-check') : null)));
   m.hidden = false;
   const r = anchor.getBoundingClientRect();
   const w = m.offsetWidth, hgt = m.offsetHeight;

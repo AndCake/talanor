@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gonext/internal/server"
@@ -76,7 +77,48 @@ CREATE TABLE IF NOT EXISTS campfire_settings (
   value TEXT NOT NULL
 );`,
 	filesSchema,
+	`ALTER TABLE campfire_messages ADD COLUMN kind TEXT NOT NULL DEFAULT '';  -- '' or a note: huddle, huddle-end
+CREATE TABLE IF NOT EXISTS campfire_prefs (
+  room_id INTEGER NOT NULL REFERENCES campfire_rooms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notify  TEXT NOT NULL,                     -- everything, mentions, nothing, invisible
+  PRIMARY KEY (room_id, user_id)
+);`,
 }
+
+// Notification levels per person and room (as in 37signals' Campfire):
+// everything notifies about every message (and huddles), mentions only
+// about @mentions, nothing never notifies, invisible also hides the room
+// from the sidebar.
+const (
+	notifyEverything = "everything"
+	notifyMentions   = "mentions"
+	notifyNothing    = "nothing"
+	notifyInvisible  = "invisible"
+)
+
+func defaultNotify(kind string) string {
+	if kind == kindDirect {
+		return notifyEverything
+	}
+	return notifyMentions
+}
+
+func validNotify(kind, level string) bool {
+	switch level {
+	case notifyEverything, notifyNothing:
+		return true
+	case notifyMentions, notifyInvisible:
+		return kind != kindDirect
+	}
+	return false
+}
+
+// Notes are messages the server writes into a room.
+const (
+	noteHuddle    = "huddle"     // someone started a huddle (updated in place when it ends right after)
+	noteHuddleEnd = "huddle-end" // the huddle ended (when other messages came in between)
+)
 
 const (
 	kindOpen   = "open"
@@ -111,7 +153,11 @@ type Room struct {
 	LastRead    int64   `json:"lastRead"`
 	Unread      int     `json:"unread"`
 	Mentioned   bool    `json:"mentioned"`
+	Notify      string  `json:"notify,omitempty"` // the person's notification level
 }
+
+// self reports whether this is someone's room with themselves (notes).
+func (r *Room) self() bool { return r.Kind == kindDirect && len(r.Members) == 1 }
 
 // Message is a chat message.
 type Message struct {
@@ -122,11 +168,15 @@ type Message struct {
 	Body    string       `json:"body"`
 	Created int64        `json:"created"`
 	Edited  int64        `json:"edited,omitempty"`
+	Kind    string       `json:"kind,omitempty"`   // a note by the server (noteHuddle, …)
 	Client  string       `json:"client,omitempty"` // the sender's temporary id, to replace the pending copy
 	Files   []Attachment `json:"files,omitempty"`
 }
 
-type store struct{ db *sql.DB }
+type store struct {
+	db     *sql.DB
+	selfMu sync.Mutex // one notes room per person
+}
 
 func nowMS() int64 { return time.Now().UnixMilli() }
 
@@ -219,27 +269,30 @@ func (st *store) rooms(u *server.User) ([]*Room, error) {
 		if err != nil {
 			continue
 		}
-		st.fillUnread(r, u)
+		st.fillUser(r, u)
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Kind == kindDirect || out[j].Kind == kindDirect {
-			if out[i].Kind != out[j].Kind {
-				return out[j].Kind == kindDirect
-			}
-			return out[i].LastAt > out[j].LastAt
+	// Rooms first, then direct conversations (your notes first); the latest activity on top.
+	sort.SliceStable(out, func(i, j int) bool {
+		if di, dj := out[i].Kind == kindDirect, out[j].Kind == kindDirect; di != dj {
+			return dj
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		if si, sj := out[i].self(), out[j].self(); si != sj {
+			return si // your notes on top of the direct conversations
+		}
+		return out[i].LastAt > out[j].LastAt
 	})
 	return out, nil
 }
 
-func (st *store) fillUnread(r *Room, u *server.User) {
+// fillUser adds the person's notification level and unread state.
+func (st *store) fillUser(r *Room, u *server.User) {
+	r.Notify = st.notifyLevel(r, u.ID)
 	st.db.QueryRow(`SELECT last_read FROM campfire_reads WHERE room_id=? AND user_id=?`, r.ID, u.ID).Scan(&r.LastRead)
 	if r.LastMessage <= r.LastRead {
 		return
 	}
-	st.db.QueryRow(`SELECT COUNT(*) FROM (SELECT 1 FROM campfire_messages WHERE room_id=? AND id>? AND (user_id IS NULL OR user_id!=?) LIMIT 100)`,
+	st.db.QueryRow(`SELECT COUNT(*) FROM (SELECT 1 FROM campfire_messages WHERE room_id=? AND id>? AND kind='' AND (user_id IS NULL OR user_id!=?) LIMIT 100)`,
 		r.ID, r.LastRead, u.ID).Scan(&r.Unread)
 	if r.Unread == 0 {
 		return
@@ -249,9 +302,49 @@ func (st *store) fillUnread(r *Room, u *server.User) {
 		return
 	}
 	var n int
-	st.db.QueryRow(`SELECT COUNT(*) FROM campfire_messages WHERE room_id=? AND id>? AND (user_id IS NULL OR user_id!=?) AND body LIKE ? ESCAPE '\'`,
+	st.db.QueryRow(`SELECT COUNT(*) FROM campfire_messages WHERE room_id=? AND id>? AND kind='' AND (user_id IS NULL OR user_id!=?) AND body LIKE ? ESCAPE '\'`,
 		r.ID, r.LastRead, u.ID, "%@"+likeEscape(u.Username)+"%").Scan(&n)
 	r.Mentioned = n > 0
+}
+
+func (st *store) notifyLevel(r *Room, uid int64) string {
+	var v string
+	if st.db.QueryRow(`SELECT notify FROM campfire_prefs WHERE room_id=? AND user_id=?`, r.ID, uid).Scan(&v) != nil {
+		return defaultNotify(r.Kind)
+	}
+	return v
+}
+
+// notifyLevels returns the levels people chose in a room (others: the default).
+func (st *store) notifyLevels(r *Room) map[int64]string {
+	out := map[int64]string{}
+	rows, err := st.db.Query(`SELECT user_id, notify FROM campfire_prefs WHERE room_id=?`, r.ID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid int64
+		var v string
+		if rows.Scan(&uid, &v) == nil {
+			out[uid] = v
+		}
+	}
+	return out
+}
+
+func (st *store) setNotify(room, uid int64, level string) error {
+	_, err := st.db.Exec(`INSERT INTO campfire_prefs(room_id, user_id, notify) VALUES(?,?,?)
+		ON CONFLICT(room_id, user_id) DO UPDATE SET notify=excluded.notify`, room, uid, level)
+	return err
+}
+
+// selfRoom returns the person's room with themselves, made on first use.
+func (st *store) selfRoom(u *server.User) (*Room, error) {
+	st.selfMu.Lock()
+	defer st.selfMu.Unlock()
+	r, _, err := st.direct(u, nil)
+	return r, err
 }
 
 func likeEscape(s string) string {
@@ -375,7 +468,7 @@ func (st *store) deleteRoom(id int64) error {
 
 // --- messages ---
 
-const msgCols = `id, room_id, COALESCE(user_id, 0), author, body, created, edited`
+const msgCols = `id, room_id, COALESCE(user_id, 0), author, body, created, edited, kind`
 
 func scanMessages(rows *sql.Rows, err error) ([]*Message, error) {
 	if err != nil {
@@ -385,7 +478,7 @@ func scanMessages(rows *sql.Rows, err error) ([]*Message, error) {
 	out := []*Message{}
 	for rows.Next() {
 		m := &Message{}
-		if err := rows.Scan(&m.ID, &m.Room, &m.User, &m.Author, &m.Body, &m.Created, &m.Edited); err != nil {
+		if err := rows.Scan(&m.ID, &m.Room, &m.User, &m.Author, &m.Body, &m.Created, &m.Edited, &m.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -428,27 +521,45 @@ func (st *store) history(room, before, after int64, limit int) ([]*Message, bool
 }
 
 func (st *store) post(room int64, u *server.User, body string, files []int64) (*Message, error) {
-	m := &Message{Room: room, User: u.ID, Author: u.DisplayName, Body: body, Created: nowMS()}
+	return st.insert(room, u, "", body, files)
+}
+
+// note writes a message of the server (by u, or by nobody when nil).
+func (st *store) note(room int64, u *server.User, kind, body string) (*Message, error) {
+	return st.insert(room, u, kind, body, nil)
+}
+
+func (st *store) insert(room int64, u *server.User, kind, body string, files []int64) (*Message, error) {
+	m := &Message{Room: room, Body: body, Kind: kind, Created: nowMS()}
+	var uid sql.NullInt64
+	if u != nil {
+		m.User, m.Author = u.ID, u.DisplayName
+		uid = sql.NullInt64{Int64: u.ID, Valid: true}
+	}
 	tx, err := st.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO campfire_messages(room_id, user_id, author, body, created) VALUES(?,?,?,?,?)`,
-		room, u.ID, m.Author, body, m.Created)
+	res, err := tx.Exec(`INSERT INTO campfire_messages(room_id, user_id, author, body, created, kind) VALUES(?,?,?,?,?,?)`,
+		room, uid, m.Author, body, m.Created, kind)
 	if err != nil {
 		return nil, err
 	}
 	m.ID, _ = res.LastInsertId()
-	if err := claimFiles(tx, m.ID, room, u.ID, files); err != nil {
-		return nil, err
+	if len(files) > 0 {
+		if err := claimFiles(tx, m.ID, room, m.User, files); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(`UPDATE campfire_rooms SET last_message=?, last_at=? WHERE id=?`, m.ID, m.Created, room); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`INSERT INTO campfire_reads(room_id, user_id, last_read) VALUES(?,?,?)
+	if u != nil {
+		if _, err := tx.Exec(`INSERT INTO campfire_reads(room_id, user_id, last_read) VALUES(?,?,?)
 		ON CONFLICT(room_id, user_id) DO UPDATE SET last_read=max(last_read, excluded.last_read)`, room, u.ID, m.ID); err != nil {
-		return nil, err
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

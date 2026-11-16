@@ -1,10 +1,12 @@
 package campfire
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,13 +14,17 @@ import (
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 )
 
 // Huddles are drop-in voice calls, one per room. The server is a Selective
 // Forwarding Unit (SFU): every participant has one WebRTC connection to the
-// server, sends its microphone and receives everyone else's audio, which
-// the server forwards without decoding.
+// server, sends its microphone (and, while sharing, the screen as VP8 video)
+// and receives everyone else's, which the server forwards without decoding.
+// Each connection has one receive-only video transceiver from the start for
+// the screen; the browser fills it when sharing begins and the server makes
+// a new offer so that the browser can answer "send".
 //
 // All media uses one UDP port (and the same port number over TCP when UDP
 // is blocked). Signalling uses the chat's event stream: the server always
@@ -58,6 +64,7 @@ type sfu struct {
 	mu       sync.Mutex
 	huddles  map[int64]*huddle
 	byClient map[clientKey]*peer
+	ended    []endedHuddle // waiting for their note (written outside the lock)
 }
 
 type clientKey struct {
@@ -66,20 +73,30 @@ type clientKey struct {
 }
 
 type huddle struct {
-	room    int64
-	since   int64 // unix ms
-	peers   map[*peer]bool
-	tracks  map[string]*fwdTrack
-	started bool
+	room     int64
+	since    int64 // unix ms
+	peers    map[*peer]bool
+	tracks   map[string]*fwdTrack
+	people   map[int64]bool // everyone who took part
+	startMsg int64          // the note "… started a huddle"
+}
+
+// endedHuddle is what the note about a finished huddle needs.
+type endedHuddle struct {
+	room, since, ended, startMsg int64
+	people                       []int64
 }
 
 type peer struct {
 	h       *huddle
 	key     clientKey
 	pc      *webrtc.PeerConnection
+	up      *webrtc.RTPTransceiver // receives the screen
 	muted   bool
+	screen  bool // sharing the screen
 	joined  int64
 	offered bool // an offer was sent at least once
+	force   bool // make an offer even without track changes (the browser changed direction)
 	dirty   bool // needs a new offer once the current one is answered
 	closed  bool
 }
@@ -87,6 +104,8 @@ type peer struct {
 type fwdTrack struct {
 	owner *peer
 	local *webrtc.TrackLocalStaticRTP
+	video bool
+	ssrc  webrtc.SSRC // of the owner's incoming track (for key frame requests)
 }
 
 func newSFU(m *Module, opts Options) *sfu {
@@ -166,6 +185,14 @@ func (s *sfu) listen() error {
 	}, webrtc.RTPCodecTypeAudio); err != nil {
 		return err
 	}
+	// Screens: VP8 works in every browser.
+	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000,
+			RTCPFeedback: []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}},
+		PayloadType: 96,
+	}, webrtc.RTPCodecTypeVideo); err != nil {
+		return err
+	}
 	ir := &interceptor.Registry{}
 	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
 		return err
@@ -178,6 +205,7 @@ func (s *sfu) listen() error {
 type Participant struct {
 	User   int64 `json:"user"`
 	Muted  bool  `json:"muted,omitempty"`
+	Screen bool  `json:"screen,omitempty"`
 	Joined int64 `json:"joined"`
 }
 
@@ -191,7 +219,7 @@ type HuddleState struct {
 func (h *huddle) state() HuddleState {
 	st := HuddleState{Room: h.room, Since: h.since, Participants: []Participant{}}
 	for p := range h.peers {
-		st.Participants = append(st.Participants, Participant{User: p.key.user, Muted: p.muted, Joined: p.joined})
+		st.Participants = append(st.Participants, Participant{User: p.key.user, Muted: p.muted, Screen: p.screen, Joined: p.joined})
 	}
 	sortParticipants(st.Participants)
 	return st
@@ -260,7 +288,13 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 		s.afterRemove(left)
 		return err
 	}
-	if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+	recv := webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}
+	_, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, recv)
+	var up *webrtc.RTPTransceiver
+	if err == nil {
+		up, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, recv)
+	}
+	if err != nil {
 		pc.Close()
 		s.mu.Unlock()
 		s.afterRemove(left)
@@ -268,11 +302,12 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 	}
 	created := h == nil
 	if created {
-		h = &huddle{room: room.ID, since: nowMS(), peers: map[*peer]bool{}, tracks: map[string]*fwdTrack{}}
+		h = &huddle{room: room.ID, since: nowMS(), peers: map[*peer]bool{}, tracks: map[string]*fwdTrack{}, people: map[int64]bool{}}
 		s.huddles[room.ID] = h
 	}
-	p := &peer{h: h, key: key, pc: pc, joined: nowMS()}
+	p := &peer{h: h, key: key, pc: pc, up: up, joined: nowMS()}
 	h.peers[p] = true
+	h.people[uid] = true
 	s.byClient[key] = p
 
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
@@ -286,15 +321,15 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 		}
 	})
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		if remote.Kind() != webrtc.RTPCodecTypeAudio {
-			return
-		}
 		s.forward(p, remote)
 	})
 	s.signalLocked(h)
 	st := h.state()
 	s.mu.Unlock()
 	s.afterRemove(left)
+	if created {
+		s.m.huddleStarted(h, room, uid)
+	}
 	s.publish(room.ID, st)
 	if created {
 		go s.m.notifyHuddle(room, uid)
@@ -302,9 +337,14 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 	return nil
 }
 
-// forward copies a participant's microphone to everyone else.
+// forward copies a participant's microphone or screen to everyone else.
 func (s *sfu) forward(p *peer, remote *webrtc.TrackRemote) {
-	id := "a" + strconv.FormatInt(p.key.user, 10) + "-" + p.key.client
+	video := remote.Kind() == webrtc.RTPCodecTypeVideo
+	id := "a"
+	if video {
+		id = "v"
+	}
+	id += strconv.FormatInt(p.key.user, 10) + "-" + p.key.client
 	local, err := webrtc.NewTrackLocalStaticRTP(remote.Codec().RTPCodecCapability, id, "u"+strconv.FormatInt(p.key.user, 10))
 	if err != nil {
 		return
@@ -314,7 +354,7 @@ func (s *sfu) forward(p *peer, remote *webrtc.TrackRemote) {
 		s.mu.Unlock()
 		return
 	}
-	p.h.tracks[id] = &fwdTrack{owner: p, local: local}
+	p.h.tracks[id] = &fwdTrack{owner: p, local: local, video: video, ssrc: remote.SSRC()}
 	s.signalLocked(p.h)
 	s.mu.Unlock()
 
@@ -347,7 +387,7 @@ func (s *sfu) signalLocked(h *huddle) {
 			p.dirty = true
 			continue
 		}
-		changed := !p.offered
+		changed := !p.offered || p.force
 		have := map[string]bool{}
 		for _, sender := range p.pc.GetSenders() {
 			t := sender.Track()
@@ -366,8 +406,12 @@ func (s *sfu) signalLocked(h *huddle) {
 			if ft.owner == p || have[id] {
 				continue
 			}
-			if _, err := p.pc.AddTrack(ft.local); err == nil {
+			if sender, err := p.pc.AddTrack(ft.local); err == nil {
 				changed = true
+				go readRTCP(sender, ft)
+				if ft.video {
+					ft.keyFrame() // the new viewer needs a picture to start from
+				}
 			}
 		}
 		if !changed {
@@ -382,9 +426,38 @@ func (s *sfu) signalLocked(h *huddle) {
 			p.dirty = true
 			continue
 		}
-		p.offered, p.dirty = true, false
-		s.m.hub.sendClient(p.key.user, p.key.client, "huddle-offer", map[string]any{"room": h.room, "sdp": offer})
+		p.offered, p.dirty, p.force = true, false, false
+		s.m.hub.sendClient(p.key.user, p.key.client, "huddle-offer", p.offerEvent(offer))
 	}
+}
+
+// offerEvent tells the browser which transceiver takes its screen.
+func (p *peer) offerEvent(sdp any) map[string]any {
+	return map[string]any{"room": p.h.room, "sdp": sdp, "video": p.up.Mid()}
+}
+
+// readRTCP handles the viewers' feedback on a forwarded track: requests
+// for a key frame go to the person who shares the screen.
+func readRTCP(sender *webrtc.RTPSender, ft *fwdTrack) {
+	for {
+		pkts, _, err := sender.ReadRTCP()
+		if err != nil {
+			return
+		}
+		if !ft.video {
+			continue
+		}
+		for _, pk := range pkts {
+			switch pk.(type) {
+			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+				ft.keyFrame()
+			}
+		}
+	}
+}
+
+func (ft *fwdTrack) keyFrame() {
+	ft.owner.pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(ft.ssrc)}})
 }
 
 func (s *sfu) peer(uid int64, client string, room int64) (*peer, error) {
@@ -435,7 +508,7 @@ func (s *sfu) resync(uid int64, client string, room int64) error {
 	}
 	if p.pc.SignalingState() == webrtc.SignalingStateHaveLocalOffer {
 		if d := p.pc.LocalDescription(); d != nil {
-			s.m.hub.sendClient(uid, client, "huddle-offer", map[string]any{"room": room, "sdp": d})
+			s.m.hub.sendClient(uid, client, "huddle-offer", p.offerEvent(d))
 		}
 		return nil
 	}
@@ -451,6 +524,31 @@ func (s *sfu) mute(uid int64, client string, room int64, muted bool) error {
 		return err
 	}
 	p.muted = muted
+	st := p.h.state()
+	s.mu.Unlock()
+	s.publish(room, st)
+	return nil
+}
+
+// screen records that a participant started or stopped sharing the
+// screen. Starting needs a new offer: the browser now sends video.
+func (s *sfu) screen(uid int64, client string, room int64, on bool) error {
+	s.mu.Lock()
+	p, err := s.peer(uid, client, room)
+	if err != nil {
+		s.mu.Unlock()
+		return errors.New("join the huddle to share your screen")
+	}
+	p.screen = on
+	if on {
+		p.force = true
+		s.signalLocked(p.h)
+		for _, t := range p.h.tracks {
+			if t.owner == p && t.video {
+				t.keyFrame() // sharing again on the same track
+			}
+		}
+	}
 	st := p.h.state()
 	s.mu.Unlock()
 	s.publish(room, st)
@@ -497,12 +595,24 @@ func (s *sfu) removeLocked(p *peer) {
 	}
 	if len(h.peers) == 0 {
 		delete(s.huddles, h.room)
+		e := endedHuddle{room: h.room, since: h.since, ended: nowMS(), startMsg: h.startMsg}
+		for uid := range h.people {
+			e.people = append(e.people, uid)
+		}
+		s.ended = append(s.ended, e)
 	} else {
 		s.signalLocked(h)
 	}
 }
 
 func (s *sfu) afterRemove(ps []*peer) {
+	s.mu.Lock()
+	ended := s.ended
+	s.ended = nil
+	s.mu.Unlock()
+	for _, e := range ended {
+		s.m.huddleEnded(e)
+	}
 	rooms := map[int64]bool{}
 	for _, p := range ps {
 		go p.pc.Close()
@@ -574,6 +684,14 @@ func (s *sfu) endRoom(room int64) {
 			s.removeLocked(p)
 		}
 	}
+	// The room is gone, and with it the place for a note.
+	kept := s.ended[:0]
+	for _, e := range s.ended {
+		if e.room != room {
+			kept = append(kept, e)
+		}
+	}
+	s.ended = kept
 	s.mu.Unlock()
 	for _, p := range gone {
 		go p.pc.Close()
@@ -581,12 +699,64 @@ func (s *sfu) endRoom(room int64) {
 	}
 }
 
-// notifyHuddle tells the members of private rooms and direct conversations
-// who are not looking at the app that a huddle started.
-func (m *Module) notifyHuddle(room *Room, starter int64) {
-	if room.Kind == kindOpen {
-		return // everyone: the room list shows it, no push for all
+// huddleNote is the body of the notes about a huddle (JSON).
+type huddleNote struct {
+	Since  int64   `json:"since"`
+	Ended  int64   `json:"ended,omitempty"`
+	People []int64 `json:"people,omitempty"`
+}
+
+func (n huddleNote) String() string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+// huddleStarted writes "… started a huddle" into the room.
+func (m *Module) huddleStarted(h *huddle, room *Room, starter int64) {
+	u, err := m.h.UserByID(starter)
+	if err != nil {
+		return
 	}
+	msg, err := m.st.note(room.ID, u, noteHuddle, huddleNote{Since: h.since}.String())
+	if err != nil {
+		m.h.Logf("huddle note: %v", err)
+		return
+	}
+	m.sfu.mu.Lock()
+	h.startMsg = msg.ID
+	m.sfu.mu.Unlock()
+	m.hub.send(audience(room), "message", msg, nil)
+}
+
+// huddleEnded notes the end of a huddle: in the start note when nothing
+// was written since (one line for a short call), otherwise as a new note.
+func (m *Module) huddleEnded(e endedHuddle) {
+	room, err := m.st.room(e.room)
+	if err != nil {
+		return
+	}
+	sort.Slice(e.people, func(i, j int) bool { return e.people[i] < e.people[j] })
+	body := huddleNote{Since: e.since, Ended: e.ended, People: e.people}.String()
+	if e.startMsg > 0 && room.LastMessage == e.startMsg {
+		if _, err := m.st.db.Exec(`UPDATE campfire_messages SET body=? WHERE id=? AND kind=?`, body, e.startMsg, noteHuddle); err == nil {
+			if msg, err := m.st.message(e.startMsg); err == nil {
+				m.hub.send(audience(room), "message-edit", msg, nil)
+			}
+			return
+		}
+	}
+	msg, err := m.st.note(room.ID, nil, noteHuddleEnd, body)
+	if err != nil {
+		m.h.Logf("huddle note: %v", err)
+		return
+	}
+	m.hub.send(audience(room), "message", msg, nil)
+}
+
+// notifyHuddle tells the people who get every notification of the room
+// (by default: direct conversations) and are not looking at the app that
+// a huddle started.
+func (m *Module) notifyHuddle(room *Room, starter int64) {
 	from, err := m.h.UserByID(starter)
 	if err != nil {
 		return
@@ -599,8 +769,23 @@ func (m *Module) notifyHuddle(room *Room, starter int64) {
 		"title": from.DisplayName + " started a huddle" + where, "body": "Tap to join the call.", "room": room.ID,
 		"tag": "huddle-" + strconv.FormatInt(room.ID, 10), "url": m.h.URL(appPath) + "#room=" + strconv.FormatInt(room.ID, 10),
 	}
-	for _, uid := range room.Members {
-		if uid != starter && m.hub.presence(uid) != presenceOnline {
+	members := room.Members
+	if room.Kind == kindOpen {
+		users, err := m.h.Users()
+		if err != nil {
+			return
+		}
+		for _, u := range users {
+			members = append(members, u.ID)
+		}
+	}
+	levels := m.st.notifyLevels(room)
+	for _, uid := range members {
+		level := levels[uid]
+		if level == "" {
+			level = defaultNotify(room.Kind)
+		}
+		if uid != starter && level == notifyEverything && m.hub.presence(uid) != presenceOnline {
 			m.push.notify(uid, payload)
 		}
 	}

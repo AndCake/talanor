@@ -1,9 +1,16 @@
 // Voice huddles: one WebRTC connection to the server (an SFU), which
-// forwards everyone's microphone. The server makes the offers; this side
-// answers. Who is speaking is measured here from the audio itself.
+// forwards everyone's microphone and shared screens. The server makes the
+// offers; this side answers. Who is speaking is measured here from the
+// audio itself.
+//
+// Screen sharing (only inside a huddle): every offer names the transceiver
+// meant for our screen ("video", its mid). Sharing puts the captured track
+// on it, switches it to sending and asks the server for a new offer, which
+// this side answers with "send".
 
 const SPEAK_ON = 0.035;   // RMS level that counts as speaking
 const SPEAK_HOLD = 450;   // ms to keep "speaking" after the level drops
+const SCREEN_BITRATE = 2_500_000;
 
 /**
  * createHuddle returns the huddle controller.
@@ -16,6 +23,9 @@ export function createHuddle(opts) {
     pc: null, stream: null, ctx: null,
     meters: new Map(),     // user id -> {analyser, data, last}
     audios: new Map(),     // user id -> <audio>
+    videos: new Map(),     // user id -> <video> of their shared screen
+    screen: null,          // our shared screen (MediaStream)
+    videoMid: null,        // the transceiver for our screen
     chain: Promise.resolve(),
     timer: 0,
   };
@@ -58,6 +68,19 @@ export function createHuddle(opts) {
       const m = stream && /^u(\d+)$/.exec(stream.id);
       if (!m) return;
       const uid = +m[1];
+      if (e.track.kind === 'video') {
+        let v = H.videos.get(uid);
+        if (!v) {
+          v = document.createElement('video');
+          v.autoplay = true; v.muted = true; v.playsInline = true;
+          H.videos.set(uid, v);
+        }
+        v.srcObject = new MediaStream([e.track]);
+        v.play().catch(() => {});
+        e.track.addEventListener('ended', () => { if (H.videos.get(uid) === v) { H.videos.delete(uid); opts.changed(); } });
+        opts.changed();
+        return;
+      }
       let el = H.audios.get(uid);
       if (!el) {
         el = new Audio();
@@ -96,9 +119,17 @@ export function createHuddle(opts) {
     H.chain = H.chain.then(async () => {
       if (pc !== H.pc) return;
       await pc.setRemoteDescription(d.sdp);
+      if (d.video) H.videoMid = d.video;
+      const up = upTransceiver();
+      if (up && H.screen) {
+        const track = H.screen.getVideoTracks()[0];
+        if (up.sender.track !== track) await up.sender.replaceTrack(track);
+        up.direction = 'sendrecv';
+      }
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await opts.api('huddle/answer', { room: d.room, client: opts.client, sdp: pc.localDescription.toJSON() });
+      if (up && H.screen) limitBitrate(up.sender);
     }).catch((e) => console.error('huddle offer', e));
   }
 
@@ -138,6 +169,65 @@ export function createHuddle(opts) {
     }).catch(() => {});
   }
 
+  function upTransceiver() {
+    if (!H.pc || !H.videoMid) return null;
+    return H.pc.getTransceivers().find((t) => t.mid === H.videoMid) || null;
+  }
+
+  async function limitBitrate(sender) {
+    try {
+      const p = sender.getParameters();
+      if (!p.encodings || !p.encodings.length) return;
+      p.encodings[0].maxBitrate = SCREEN_BITRATE;
+      await sender.setParameters(p);
+    } catch { /* the browser decides */ }
+  }
+
+  const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !!H.room;
+
+  async function toggleScreen() {
+    if (H.screen) return stopScreen();
+    if (!canShare() || !H.pc) return;
+    const room = H.room;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+    } catch (e) {
+      if (e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') opts.toast('The screen could not be shared.');
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    const up = upTransceiver();
+    if (H.room !== room || !track || !up) {
+      for (const t of stream.getTracks()) t.stop();
+      if (!up && H.room === room) opts.toast('The call is not ready yet. Please try again.');
+      return;
+    }
+    track.contentHint = 'detail';
+    track.addEventListener('ended', () => { if (H.screen === stream) stopScreen(); }); // "Stop sharing" of the browser
+    H.screen = stream;
+    try {
+      await up.sender.replaceTrack(track);
+      up.direction = 'sendrecv';
+      await opts.api('huddle/screen', { room, client: opts.client, on: true });
+    } catch (e) {
+      opts.toast(e.message || 'The screen could not be shared.');
+      stopScreen();
+      return;
+    }
+    opts.changed();
+  }
+
+  function stopScreen() {
+    if (!H.screen) return;
+    for (const t of H.screen.getTracks()) t.stop();
+    H.screen = null;
+    const up = upTransceiver();
+    if (up) up.sender.replaceTrack(null).catch(() => {});
+    if (H.room) opts.api('huddle/screen', { room: H.room, client: opts.client, on: false }).catch(() => {});
+    opts.changed();
+  }
+
   function toggleMute() {
     if (!H.room) return;
     H.muted = !H.muted;
@@ -156,6 +246,13 @@ export function createHuddle(opts) {
         H.audios.delete(uid);
         H.meters.delete(uid);
         H.speaking.delete(uid);
+      }
+    }
+    for (const [uid, v] of H.videos) {
+      if (!uids.has(uid)) {
+        v.srcObject = null;
+        v.remove();
+        H.videos.delete(uid);
       }
     }
   }
@@ -198,6 +295,9 @@ export function createHuddle(opts) {
 
   function reset() {
     clearInterval(H.timer);
+    if (H.screen) for (const t of H.screen.getTracks()) t.stop();
+    H.screen = null;
+    H.videoMid = null;
     if (H.pc) { H.pc.onconnectionstatechange = null; H.pc.close(); }
     H.pc = null;
     stopStream();
@@ -213,5 +313,5 @@ export function createHuddle(opts) {
     opts.changed();
   }
 
-  return { H, join, leave, leaveOnUnload, toggleMute, onOffer, onIce, onLeft, resync, keepOnly };
+  return { H, join, leave, leaveOnUnload, toggleMute, toggleScreen, canShare, onOffer, onIce, onLeft, resync, keepOnly };
 }
