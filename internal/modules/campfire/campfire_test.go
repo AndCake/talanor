@@ -532,14 +532,15 @@ func TestPushNotifiesMentions(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 
-	// Someone who is looking at the app gets no push.
+	// Pushed also while bob has the app open somewhere: his phone should
+	// ring all the same; each device's service worker decides.
 	events := bob.stream("bobtab")
 	waitFor(t, events, "hello ")
 	alice.post("send", map[string]any{"room": room, "body": "@bob again"}, nil)
 	select {
 	case <-got:
-		t.Fatal("pushed while bob was online")
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("no push while bob was online on another device")
 	}
 }
 

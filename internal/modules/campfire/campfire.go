@@ -118,6 +118,12 @@ var assetVersion = sync.OnceValue(func() string {
 	return hex.EncodeToString(h.Sum(nil))[:12]
 })
 
+// version names the app's files as served (they include the server name);
+// open apps compare it with their own to notice an update.
+func (m *Module) version() string {
+	return assetVersion() + "-" + md5Hex(m.h.ServerName())[:6]
+}
+
 var htmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")
 
 func (m *Module) serveApp(w http.ResponseWriter, r *http.Request, name string) {
@@ -152,8 +158,7 @@ func (m *Module) serveApp(w http.ResponseWriter, r *http.Request, name string) {
 			http.NotFound(w, r)
 			return
 		}
-		ver := assetVersion() + "-" + md5Hex(m.h.ServerName())[:6]
-		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(ver))
+		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(m.version()))
 		if name == "manifest.webmanifest" {
 			js, _ := json.Marshal(m.h.ServerName())
 			data = bytes.ReplaceAll(data, []byte("__SERVER__"), js[1:len(js)-1])

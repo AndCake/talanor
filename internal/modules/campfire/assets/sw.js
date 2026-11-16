@@ -1,11 +1,22 @@
-// Service worker: keeps the app files so it starts quickly (and shows its
-// frame offline), and shows push notifications for mentions and direct
-// messages. Messages themselves always come from the server.
+// Service worker: keeps a copy of the app files so the app opens offline,
+// and shows push notifications. The files always come from the network
+// first (the server answers "not modified" when nothing changed), so a new
+// version is picked up by the next start or reload; the page itself checks
+// the server's version and reloads when it changed (app.mjs).
 const CACHE = 'gonext-chat-__VERSION__';
 const FILES = ['./', 'app.mjs', 'md.mjs', 'ui.mjs', 'huddle.mjs', 'sounds.mjs', 'app.css', 'manifest.webmanifest', 'icon-32.png', 'icon-180.png', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // One missing file (or the page redirecting to the login) must not stop
+  // the update; the page is stored when it is opened.
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(FILES.filter((f) => f !== './').map(async (f) => {
+      const res = await fetch(f, { cache: 'no-cache' });
+      if (res.ok) await cache.put(f, res);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,25 +35,18 @@ self.addEventListener('fetch', (e) => {
   const key = e.request.mode === 'navigate' || rel === '' || rel === 'index.html' ? './' : rel;
   if (!FILES.includes(key)) return;
   e.respondWith((async () => {
-    // Network first for the page (it redirects to the login when logged
-    // out), cache first for the other files (their cache is versioned).
+    // Network first (the page redirects to the login when logged out); the
+    // copy is only for when there is no connection.
     const cache = await caches.open(CACHE);
-    if (key === './') {
-      try {
-        const res = await fetch(e.request);
-        if (res.ok && !res.redirected) cache.put(key, res.clone());
-        return res;
-      } catch {
-        const hit = await cache.match(key);
-        if (hit) return hit;
-        throw new Error('offline');
-      }
+    try {
+      const res = await fetch(e.request, key === './' ? undefined : { cache: 'no-cache' });
+      if (res.ok && !res.redirected) cache.put(key, res.clone());
+      return res;
+    } catch {
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      throw new Error('offline');
     }
-    const hit = await cache.match(key);
-    if (hit) return hit;
-    const res = await fetch(e.request);
-    if (res.ok) cache.put(key, res.clone());
-    return res;
   })());
 });
 
@@ -50,10 +54,11 @@ self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { data = { title: 'New message', body: e.data && e.data.text() }; }
   e.waitUntil((async () => {
-    // Skip the notification when the conversation is already on screen.
+    // Skip the notification when the chat is on screen on this device: the
+    // page plays a sound for it (as set for the room).
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
-      if (w.visibilityState === 'visible' && w.focused && data.room && w.url.endsWith('#room=' + data.room)) return;
+      if (w.visibilityState === 'visible' && w.url.startsWith(self.registration.scope)) return;
     }
     await self.registration.showNotification(data.title || 'New message', {
       body: data.body || '', tag: data.tag, renotify: true, icon: 'icon-192.png', badge: 'icon-192.png',

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -153,5 +154,26 @@ func TestNotificationLevels(t *testing.T) {
 	expect(true, "mention in a direct conversation")
 	if st := bob.post("rooms/notify", map[string]any{"room": room, "level": "loud"}, nil); st != http.StatusBadRequest {
 		t.Fatalf("unknown level: %d", st)
+	}
+}
+
+func TestAppVersion(t *testing.T) {
+	e := newEnv(t)
+	alice := e.login("alice", "secret-alice")
+	var v struct {
+		Version string `json:"version"`
+	}
+	if st := alice.get("/index.php/apps/campfire/api/version", &v); st != 200 || v.Version == "" {
+		t.Fatalf("version: %d %+v", st, v)
+	}
+	if b := alice.boot()["version"]; b != v.Version {
+		t.Fatalf("bootstrap version %v, want %s", b, v.Version)
+	}
+	// The page and the service worker carry the same version.
+	for _, p := range []string{"/index.php/apps/campfire/", "/index.php/apps/campfire/sw.js"} {
+		resp, body := alice.fetch(p)
+		if resp.StatusCode != 200 || !strings.Contains(string(body), v.Version) {
+			t.Fatalf("%s: %d, no version %s", p, resp.StatusCode, v.Version)
+		}
 	}
 }

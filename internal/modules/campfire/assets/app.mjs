@@ -71,7 +71,7 @@ const fail = (e) => toast(e.message || String(e));
 
 async function boot() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { S.swReg = reg; }).catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (e.data && e.data.type === 'open') {
         const m = /#room=(\d+)/.exec(e.data.url || '');
@@ -106,6 +106,7 @@ async function loadBootstrap() {
   S.me = d.me; S.csrf = d.csrf; S.server = d.server; S.canInvite = d.canInvite; S.vapidKey = d.vapidKey;
   S.nav = d.nav; S.account = d.account; S.logout = d.logout;
   S.huddleOn = d.huddleOn; S.iceServers = d.iceServers || [];
+  checkVersion(d.version);
   S.huddles = new Map((d.huddles || []).map((x) => [x.room, x]));
   S.users.clear(); S.byName.clear();
   for (const u of d.users) addUser(u);
@@ -333,7 +334,46 @@ function soundFor(r, m) {
   }
   if (m.kind) return;
   if (m.room === S.current && reading()) return;
+  // In the background with notifications on, the notification rings instead.
+  if (document.visibilityState === 'hidden' && S.pushOn) return;
   if (r.notify === 'everything' || (r.notify === 'mentions' && mentionsMe(m.body, S.me.username))) play('message');
+}
+
+// --- updates ---
+//
+// Installed apps are mostly resumed, not reloaded, so they would keep
+// running old code. The app compares its version with the server's on
+// start, after reconnecting and when it comes back to the foreground, and
+// reloads when nothing would get lost (otherwise it offers a button).
+
+const VERSION = document.querySelector('meta[name="app-version"]')?.content || '';
+let lastVersionCheck = Date.now();
+
+function checkVersion(v) {
+  if (!v || !VERSION || v === VERSION || S.updating) return;
+  S.updating = true;
+  if (S.swReg) S.swReg.update().catch(() => {});
+  reloadWhenSafe();
+}
+
+function safeToReload() {
+  const drafts = [...S.drafts.values()].some((t) => t && t.trim());
+  return !huddle.H.room && !drafts && !$('input').value.trim() && !tray.items.length && !$('dlg').open;
+}
+
+function reloadWhenSafe() {
+  if (safeToReload()) { location.reload(); return; }
+  const bar = $('update-bar');
+  put(bar, h('span', null, 'A new version of the chat is ready.'),
+    h('button.btn.sm', { type: 'button', onclick: () => location.reload() }, 'Reload'));
+  bar.hidden = false;
+}
+
+async function pollVersion() {
+  if (Date.now() - lastVersionCheck < 60e3) return;
+  lastVersionCheck = Date.now();
+  try { checkVersion((await api('version')).version); } catch { /* next time */ }
+  if (S.swReg) S.swReg.update().catch(() => {});
 }
 
 // --- activity and presence ---
@@ -353,8 +393,10 @@ function trackActivity() {
   for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, bump, { passive: true });
   document.addEventListener('visibilitychange', () => {
     updateActive();
-    if (document.visibilityState === 'visible') maybeRead();
+    if (document.visibilityState === 'visible') { maybeRead(); pollVersion(); }
+    else if (S.updating && safeToReload()) location.reload(); // in the background: nobody notices
   });
+  setInterval(pollVersion, 30 * 60e3);
   addEventListener('focus', updateActive);
   setInterval(updateActive, 30000);
   updateActive();
@@ -1535,6 +1577,7 @@ async function enablePush() {
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(S.vapidKey) });
   await api('push/subscribe', sub.toJSON());
+  S.pushOn = true;
   toast('Notifications are on for this device.');
 }
 
@@ -1545,6 +1588,7 @@ async function disablePush() {
     await api('push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
     await sub.unsubscribe();
   }
+  S.pushOn = false;
   toast('Notifications are off for this device.');
 }
 
@@ -1561,6 +1605,7 @@ async function syncPush() {
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(S.vapidKey) });
     }
     await api('push/subscribe', sub.toJSON());
+    S.pushOn = true;
   } catch { /* try again next time */ }
 }
 

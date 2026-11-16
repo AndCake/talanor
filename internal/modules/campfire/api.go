@@ -29,6 +29,7 @@ import (
 // "requesttoken" header):
 //
 //	GET  bootstrap                  me, rooms, people, presence, push key
+//	GET  version                    the app's version (open apps reload when it changed)
 //	GET  events?client=&active=     Server-Sent Events stream
 //	GET  messages?room=&before=|&after=
 //	POST send {room, body, client}  edit {id, body}  delete {id}
@@ -94,6 +95,8 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		switch rest {
 		case "bootstrap":
 			m.bootstrap(w, sess)
+		case "version":
+			writeJSON(w, http.StatusOK, map[string]any{"version": m.version()})
 		case "events":
 			m.serveEvents(w, r, u)
 		case "messages":
@@ -404,6 +407,7 @@ func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"huddles":    m.sfu.states(func(room int64) bool { return visible[room] }),
+		"version":    m.version(),
 		"huddleOn":   m.sfu.enabled(),
 		"iceServers": m.sfu.iceServers(),
 		"me":         m.userInfo(u),
@@ -521,8 +525,10 @@ func (m *Module) send(w http.ResponseWriter, u *server.User, roomID int64, body,
 	go m.notify(room, u, msg)
 }
 
-// notify sends push notifications for mentions and direct messages to
-// people who are not looking at the app right now.
+// notify sends push notifications as the people chose per room. Every
+// device decides itself whether to show one: its service worker skips it
+// while the chat is on screen there (the page plays a sound instead), so
+// a phone still rings while the same person has a desktop window open.
 func (m *Module) notify(room *Room, from *server.User, msg *Message) {
 	users, err := m.h.Users()
 	if err != nil {
@@ -560,9 +566,6 @@ func (m *Module) notify(room *Room, from *server.User, msg *Message) {
 				continue
 			}
 		default:
-			continue
-		}
-		if m.hub.presence(x.ID) == presenceOnline {
 			continue
 		}
 		m.push.notify(x.ID, payload)

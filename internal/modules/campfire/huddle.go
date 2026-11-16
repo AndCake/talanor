@@ -785,7 +785,7 @@ func (m *Module) notifyHuddle(room *Room, starter int64) {
 		if level == "" {
 			level = defaultNotify(room.Kind)
 		}
-		if uid != starter && level == notifyEverything && m.hub.presence(uid) != presenceOnline {
+		if uid != starter && level == notifyEverything {
 			m.push.notify(uid, payload)
 		}
 	}

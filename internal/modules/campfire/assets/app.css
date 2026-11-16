@@ -247,7 +247,12 @@ textarea.edit { width: 100%; resize: none; border: 1px solid var(--accent); bord
 .msgs .dot { border-color: var(--bg); }
 .dot.online { background: var(--online); }
 .dot.away { background: var(--away); }
-.dot.offline { background: var(--card); box-shadow: inset 0 0 0 2px var(--offline); }
+.dot.update-bar {
+  position: fixed; top: calc(8px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 61; display: flex; align-items: center;
+  gap: 10px; background: var(--card); color: var(--fg); border: 1px solid var(--line); padding: 6px 8px 6px 14px; border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .16); font-size: 14px; max-width: calc(100vw - 24px);
+}
+.offline { background: var(--card); box-shadow: inset 0 0 0 2px var(--offline); }
 
 /* controls */
 .icon-btn {
