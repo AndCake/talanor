@@ -504,6 +504,7 @@ func TestPushNotifiesMentions(t *testing.T) {
 		t.Fatal(st)
 	}
 	room := lobby(t, alice)
+	bob.post("rooms/notify", map[string]any{"room": room, "level": notifyMentions}, nil)
 	alice.post("send", map[string]any{"room": room, "body": "no mention"}, nil)
 	alice.post("send", map[string]any{"room": room, "body": "hey @bob look"}, nil)
 	var body []byte

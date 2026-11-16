@@ -97,12 +97,7 @@ const (
 	notifyInvisible  = "invisible"
 )
 
-func defaultNotify(kind string) string {
-	if kind == kindDirect {
-		return notifyEverything
-	}
-	return notifyMentions
-}
+func defaultNotify(string) string { return notifyEverything }
 
 func validNotify(kind, level string) bool {
 	switch level {

@@ -110,17 +110,19 @@ func TestNotificationLevels(t *testing.T) {
 		}
 		return ""
 	}
-	if l := level(bob, room); l != notifyMentions {
+	if l := level(bob, room); l != notifyEverything {
 		t.Fatalf("default level %q", l)
 	}
 	alice.post("send", map[string]any{"room": room, "body": "plain"}, nil)
-	expect(false, "plain message at mentions")
+	expect(true, "plain message at everything")
 
-	if st := bob.post("rooms/notify", map[string]any{"room": room, "level": notifyEverything}, nil); st != 200 {
+	if st := bob.post("rooms/notify", map[string]any{"room": room, "level": notifyMentions}, nil); st != 200 {
 		t.Fatal(st)
 	}
 	alice.post("send", map[string]any{"room": room, "body": "plain again"}, nil)
-	expect(true, "plain message at everything")
+	expect(false, "plain message at mentions")
+	alice.post("send", map[string]any{"room": room, "body": "hi @bob"}, nil)
+	expect(true, "mention at mentions")
 
 	bob.post("rooms/notify", map[string]any{"room": room, "level": notifyNothing}, nil)
 	alice.post("send", map[string]any{"room": room, "body": "@bob hello"}, nil)
@@ -128,7 +130,7 @@ func TestNotificationLevels(t *testing.T) {
 	if l := level(bob, room); l != notifyNothing {
 		t.Fatalf("level %q", l)
 	}
-	if l := level(alice, room); l != notifyMentions {
+	if l := level(alice, room); l != notifyEverything {
 		t.Fatalf("alice's level changed: %q", l)
 	}
 

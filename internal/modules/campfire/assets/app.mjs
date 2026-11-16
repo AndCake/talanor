@@ -4,6 +4,7 @@
 import { render, mentionsMe } from './md.mjs';
 import { h, $, put, svg, icons, avatar, fmtTime, fmtFull, fmtDay, dayKey, toast, menu, dialog, copyText } from './ui.mjs';
 import { createHuddle } from './huddle.mjs';
+import { play, soundsOn, setSounds, unlockSounds } from './sounds.mjs';
 
 const S = {
   me: null, csrf: '', server: '', canInvite: false, vapidKey: '', nav: '', account: '', logout: '',
@@ -86,6 +87,7 @@ async function boot() {
     return;
   }
   wireUI();
+  unlockSounds();
   connect();
   trackActivity();
   syncPush();
@@ -242,7 +244,7 @@ function connect() {
 // fresh completes a room the server announced to everyone with the
 // per-person fields.
 function fresh(r) {
-  return { ...r, lastRead: 0, unread: 0, mentioned: false, notify: r.notify || (r.kind === 'direct' ? 'everything' : 'mentions') };
+  return { ...r, lastRead: 0, unread: 0, mentioned: false, notify: r.notify || 'everything' };
 }
 
 const isSelf = (r) => r.kind === 'direct' && (r.members || []).length === 1;
@@ -308,12 +310,30 @@ function onMessage(m) {
     r.unread = (r.unread || 0) + 1;
     if (r.kind === 'direct' || mentionsMe(m.body, S.me.username)) r.mentioned = true;
   }
+  soundFor(r, m);
   if (m.room === S.current) {
     renderMessages();
     renderTyping();
     maybeRead();
   }
   renderSide();
+}
+
+// soundFor plays the sound a new message calls for, by the room's
+// notification level: every message for "everything", mentions for
+// "mentions"; a huddle starting for "everything". Messages in the room you
+// are looking at make no sound.
+function soundFor(r, m) {
+  if (m.user === S.me.id || isSelf(r)) return;
+  if (m.kind === 'huddle') {
+    let d = {};
+    try { d = JSON.parse(m.body); } catch { /* not a note we know */ }
+    if (!d.ended && r.notify === 'everything' && huddle.H.room !== r.id) play('huddle');
+    return;
+  }
+  if (m.kind) return;
+  if (m.room === S.current && isLooking()) return;
+  if (r.notify === 'everything' || (r.notify === 'mentions' && mentionsMe(m.body, S.me.username))) play('message');
 }
 
 // --- activity and presence ---
@@ -572,7 +592,7 @@ function renderHead() {
 // --- notification levels (per person and room) ---
 
 const NOTIFY = {
-  everything: { label: 'Everything', icon: 'bellRing', hint: 'Every message and huddle' },
+  everything: { label: 'Everything', icon: 'bellRing', hint: 'Every message and huddle, with sound' },
   mentions: { label: 'Mentions', icon: 'bell', hint: 'Only when someone @mentions you' },
   nothing: { label: 'Nothing', icon: 'bellOff', hint: 'No notifications' },
   invisible: { label: 'Invisible', icon: 'eyeOff', hint: 'No notifications, hidden from the list' },
@@ -1461,8 +1481,12 @@ async function profileDialog() {
       cb.disabled = false;
     });
     notif.append(h('label.switch', null, cb, h('span', null, h('b', null, 'Notifications on this device'),
-      h('small', null, 'When someone mentions you or sends you a direct message while you are away.'))));
+      h('small', null, 'While you are away, as set with the bell of each room.'))));
   }
+  const snd = h('input', { type: 'checkbox', checked: soundsOn() });
+  snd.addEventListener('change', () => { setSounds(snd.checked); if (snd.checked) play('message'); });
+  notif.append(h('label.switch', null, snd, h('span', null, h('b', null, 'Sounds on this device'),
+    h('small', null, 'For new messages and huddles, as set with the bell of each room.'))));
   const presence = S.active ? 'online' : (S.presence.get(S.me.id) || 'away');
   const logout = h('form', { method: 'post', action: S.logout }, h('input', { type: 'hidden', name: 'csrf', value: S.csrf }),
     h('button.mi.danger', { type: 'submit' }, svg(icons.out), 'Log out'));

@@ -368,10 +368,11 @@ phones and desktops:
   microphone only over HTTPS (or on localhost).
 - **Notifications**: Web Push while you are away (Profile → Notifications on
   this device), per room as you choose with the bell in the room header:
-  **Everything** (every message and huddle; the default for direct
-  conversations), **Mentions** (only `@you`; the default for rooms),
-  **Nothing**, or **Invisible** (nothing, and the room is hidden from the
-  sidebar). On iPhone/iPad this needs the
+  **Everything** (every message and huddle; the default), **Mentions** (only
+  `@you`), **Nothing**, or **Invisible** (nothing, and the room is hidden
+  from the sidebar). While the app is open it plays a sound instead, by the
+  same setting (a chime for messages, a longer one when a huddle starts;
+  Profile → Sounds on this device). On iPhone/iPad this needs the
   app on the Home Screen. Messages are end-to-end encrypted for the push
   service (RFC 8291); the server keeps its own VAPID key.
 - **Invites**: people with a full account create one-time invite links (7
