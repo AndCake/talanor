@@ -21,7 +21,7 @@ func builtinModules() []Module {
 	return []Module{
 		&builtinModule{ModuleInfo{ID: "files", Name: "Files", Description: "File browser in the web interface", Required: true},
 			func(s *Server, h *Host) {
-				h.AddNav(NavItem{Title: "Files", Path: "/apps/files/", Order: 10})
+				h.AddNav(NavItem{Title: "Files", Icon: iconFiles, Path: "/apps/files/", Order: 10})
 				h.Handle("/apps/files", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
 				h.Handle("/apps/files/", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
 				h.Handle("/apps/files/share", s.handleWebShare)
@@ -32,7 +32,7 @@ func builtinModules() []Module {
 			}},
 		&builtinModule{ModuleInfo{ID: "calendar", Name: "Calendar", Description: "Calendar in the web interface (CalDAV sync is always available)"},
 			func(s *Server, h *Host) {
-				h.AddNav(NavItem{Title: "Calendar", Path: "/apps/calendar/", Order: 20})
+				h.AddNav(NavItem{Title: "Calendar", Icon: iconCalendar, Path: "/apps/calendar/", Order: 20})
 				h.Handle("/apps/calendar", s.handleWebCalendar)
 				h.Handle("/apps/calendar/", s.handleWebCalendar)
 				h.Handle("/apps/calendar/event", s.handleWebEvent)
@@ -42,7 +42,7 @@ func builtinModules() []Module {
 			}},
 		&builtinModule{ModuleInfo{ID: "contacts", Name: "Contacts", Description: "Address book in the web interface (CardDAV sync is always available)"},
 			func(s *Server, h *Host) {
-				h.AddNav(NavItem{Title: "Contacts", Path: "/apps/contacts/", Order: 30})
+				h.AddNav(NavItem{Title: "Contacts", Icon: iconContacts, Path: "/apps/contacts/", Order: 30})
 				h.Handle("/apps/contacts", s.handleWebContacts)
 				h.Handle("/apps/contacts/", s.handleWebContacts)
 				h.Handle("/apps/contacts/edit", s.handleWebContactEdit)
@@ -53,7 +53,7 @@ func builtinModules() []Module {
 			}},
 		&builtinModule{ModuleInfo{ID: "tasks", Name: "Tasks", Description: "Task lists and boards"},
 			func(s *Server, h *Host) {
-				h.AddNav(NavItem{Title: "Tasks", Path: "/apps/tasks/", Order: 40, ID: "tasks"})
+				h.AddNav(NavItem{Title: "Tasks", Icon: iconTasks, Path: "/apps/tasks/", Order: 40, ID: "tasks"})
 				h.HandlePrefix("/apps/tasks/api/", s.handleTasksAPI)
 				h.Handle("/apps/tasks", func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(w, r, s.prefix+tasksURL, http.StatusMovedPermanently)
@@ -66,7 +66,7 @@ func builtinModules() []Module {
 			}},
 		&builtinModule{ModuleInfo{ID: "passwords", Name: "Passwords", Description: "Nextcloud Passwords and Bitwarden compatible password manager"},
 			func(s *Server, h *Host) {
-				h.AddNav(NavItem{Title: "Passwords", Path: "/apps/passwords/", Order: 80})
+				h.AddNav(NavItem{Title: "Passwords", Icon: iconPasswords, Path: "/apps/passwords/", Order: 80})
 				h.Handle(bwPrefix, func(w http.ResponseWriter, r *http.Request) { s.handleBitwarden(w, r, "") })
 				h.HandlePrefix(bwPrefix+"/", func(w http.ResponseWriter, r *http.Request, rest string) {
 					s.handleBitwarden(w, r, "/"+rest)

@@ -270,13 +270,13 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <td class="r"><form method="post" action="{{$.Prefix}}/index.php/settings/user#devices"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="btn small danger">Revoke</button></form></td></tr>
 {{else}}<tr><td class="muted">No connected devices.</td></tr>{{end}}
 </table>
-<details style="margin-top:12px"><summary>Create an app password (for apps without the login page, like DAVx⁵ with "user name and password")</summary>
+{{if not .User.Limited}}<details style="margin-top:12px"><summary>Create an app password (for apps without the login page, like DAVx⁵ with "user name and password")</summary>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/settings/user#devices" style="margin-top:10px">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="apppw-create">
 <label>Name of the app or device<input type="text" name="name" maxlength="100" required></label>
 <label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
 <button class="btn" type="submit">Create app password</button>
-</form></details>
+</form></details>{{end}}
 <details style="margin-top:12px"><summary>Log out everywhere</summary>
 <p class="muted">Logs out all apps and devices (they have to log in again), Bitwarden clients and all other browsers.</p>
 <form method="post" action="{{.Prefix}}/index.php/settings/user#devices">

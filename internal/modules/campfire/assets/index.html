@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Chat – __SERVER__</title>
+<meta name="theme-color" content="#0082c9">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chat">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="appnav">
+  <b id="ws-name">__SERVER__</b>
+  <nav aria-label="Apps" id="appnav"></nav>
+  <span class="sp"></span>
+  <a class="who" id="nav-user" href="../../settings/user" title="Your account and settings"></a>
+  <form method="post" action="../../logout"><input type="hidden" name="csrf" id="logout-csrf"><button>Log out</button></form>
+</header>
+<div class="app" id="app" data-view="list">
+  <aside class="side" aria-label="Rooms">
+    <div class="side-scroll">
+      <div class="sec"><h2>Rooms</h2><button class="icon-btn sm" id="new-room" title="New room" aria-label="New room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <ul class="list" id="room-list"></ul>
+      <div class="sec"><h2>Direct</h2><button class="icon-btn sm" id="new-dm" title="Message someone" aria-label="Message someone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <ul class="list" id="dm-list"></ul>
+    </div>
+    <footer class="side-foot">
+      <button class="me" id="me-btn" title="Profile and settings"><span id="me-av"></span><span class="me-name" id="me-name"></span></button>
+      <button class="btn ghost sm" id="invite-btn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20c.5-3.3 3.2-5.3 6.5-5.3 1.4 0 2.7.3 3.7 1M18 13v6M15 16h6"/></svg>Invite
+      </button>
+    </footer>
+  </aside>
+
+  <main class="chat" id="chat" aria-live="off">
+    <header class="room-head">
+      <button class="icon-btn back" id="back-btn" aria-label="Back to rooms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="room-title">
+        <h1 id="room-name"></h1>
+        <p id="room-topic"></p>
+      </div>
+      <button class="facepile" id="room-people" aria-label="People in this room"></button>
+      <button class="icon-btn" id="room-menu-btn" aria-label="Room settings" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg></button>
+    </header>
+    <div class="log" id="log" tabindex="-1">
+      <div class="older" id="older"></div>
+      <div class="msgs" id="msgs" role="log" aria-label="Messages"></div>
+    </div>
+    <div class="typing" id="typing" aria-live="polite"></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="mention-pop" id="mention-pop" role="listbox" hidden></div>
+      <textarea id="input" rows="1" enterkeyhint="send" aria-label="Message"></textarea>
+      <button class="send" id="send-btn" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+    <div class="empty" id="empty" hidden>
+      <img src="icon-192.png" alt="" width="72" height="72">
+      <p>Pick a room to join the conversation.</p>
+    </div>
+  </main>
+</div>
+<div class="menu" id="menu" role="menu" hidden></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="offline" id="offline" hidden>Reconnecting…</div>
+</body>
+</html>

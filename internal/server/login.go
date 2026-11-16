@@ -177,6 +177,8 @@ func loginError(err error) (int, string) {
 		return http.StatusUnauthorized, "The code is wrong. Please try again."
 	case errLoginExpired:
 		return http.StatusUnauthorized, "The login expired. Please log in again."
+	case errLimited:
+		return http.StatusForbidden, "This account can only be used in the browser, not to connect apps."
 	}
 	return http.StatusUnauthorized, "Wrong username or password."
 }

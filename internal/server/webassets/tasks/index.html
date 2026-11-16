@@ -19,15 +19,9 @@
 <header class="appnav">
   <b>__SERVER__</b>
   <nav aria-label="Apps">
-    <a href="../files/">Files</a>
-    <a href="../calendar/">Calendar</a>
-    <a href="../contacts/">Contacts</a>
-    <a href="./" class="on" aria-current="page">Tasks</a>
-    <a href="../passwords/">Passwords</a>
-    <a href="../../settings/user">Account</a>
-  </nav>
+__NAV__  </nav>
   <span class="sp"></span>
-  <span class="who" id="nav-user"></span>
+  <a class="who" id="nav-user" href="../../settings/user" title="Your account and settings"></a>
   <form method="post" action="../../logout" id="logout-form"><input type="hidden" name="csrf" id="logout-csrf"><button>Log out</button></form>
 </header>
 <header class="bar">

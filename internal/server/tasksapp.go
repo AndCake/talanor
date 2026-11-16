@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -115,8 +116,17 @@ func (s *Server) handleTasksApp(w http.ResponseWriter, r *http.Request, name str
 			http.NotFound(w, r)
 			return
 		}
-		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(tasksVersion()))
-		data = bytes.ReplaceAll(data, []byte("__SERVER__"), []byte(htmlEscaper.Replace(s.cfg.Name)))
+		nav := string(navLinks(s.prefix, "tasks", s.nav))
+		// The server name and app bar are part of the cached files, so they
+		// count for the service worker's cache version too.
+		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(tasksVersion()+"-"+md5Hex([]byte(s.cfg.Name + "\x00" + nav))[:6]))
+		if name == "manifest.webmanifest" {
+			js, _ := json.Marshal(s.cfg.Name)
+			data = bytes.ReplaceAll(data, []byte("__SERVER__"), js[1:len(js)-1])
+		} else {
+			data = bytes.ReplaceAll(data, []byte("__SERVER__"), []byte(htmlEscaper.Replace(s.cfg.Name)))
+		}
+		data = bytes.ReplaceAll(data, []byte("__NAV__"), []byte(nav))
 	}
 	etag := md5Hex(data)[:16]
 	w.Header().Set("ETag", `"`+etag+`"`)

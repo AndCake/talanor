@@ -59,6 +59,12 @@ type NavItem struct {
 	Path  string // below /index.php, e.g. "/apps/docs/"
 	Order int    // smaller comes first; built-in apps use 10, 20, …
 	ID    string // highlighted when a page's Nav equals it (defaults to the module id)
+	// Icon is the inner markup of a 24×24 stroke SVG (paths, rects, …) shown
+	// in the app bar; the title appears below it on hover. Empty means a
+	// generic app icon.
+	Icon string
+
+	module string
 }
 
 // FileAction lets a module open files from the Files app ("Open in Documents").
@@ -89,6 +95,12 @@ type RouteFunc func(w http.ResponseWriter, r *http.Request, rest string)
 type prefixRoute struct {
 	prefix string
 	h      RouteFunc
+	module string
+}
+
+type exactRoute struct {
+	h      http.HandlerFunc
+	module string
 }
 
 type moduleJob struct {
@@ -101,7 +113,8 @@ const modulesDisabledKey = "modules.disabled"
 
 // initModules runs Init of every enabled module.
 func (s *Server) initModules(mods []Module) error {
-	s.exact = map[string]http.HandlerFunc{}
+	s.exact = map[string]exactRoute{}
+	s.memberModules = map[string]bool{}
 	disabled := s.disabledModules()
 	seen := map[string]bool{}
 	for _, m := range mods {
@@ -182,8 +195,8 @@ func (s *Server) ModuleEnabled(id string) bool {
 
 // routeModule dispatches a request to the module routes.
 func (s *Server) routeModule(w http.ResponseWriter, r *http.Request, p string) bool {
-	if h, ok := s.exact[p]; ok {
-		h(w, r)
+	if e, ok := s.exact[p]; ok {
+		e.h(w, r)
 		return true
 	}
 	for _, pr := range s.prefixes {
@@ -193,6 +206,20 @@ func (s *Server) routeModule(w http.ResponseWriter, r *http.Request, p string) b
 		}
 	}
 	return false
+}
+
+// moduleRoute finds the module route for p: the matched prefix ("" for an
+// exact route) and the module ("" when there is none).
+func (s *Server) moduleRoute(p string) (string, string) {
+	if e, ok := s.exact[p]; ok {
+		return "", e.module
+	}
+	for _, pr := range s.prefixes {
+		if strings.HasPrefix(p, pr.prefix) {
+			return pr.prefix, pr.module
+		}
+	}
+	return "", ""
 }
 
 func (s *Server) runJobs(ctx context.Context) {
@@ -276,19 +303,58 @@ func (h *Host) Handle(p string, fn http.HandlerFunc) {
 	if _, dup := h.s.exact[p]; dup {
 		panic("route registered twice: " + p)
 	}
-	h.s.exact[p] = fn
+	h.s.exact[p] = exactRoute{fn, h.info.ID}
 }
 
 // HandlePrefix registers a handler for all paths starting with prefix.
 func (h *Host) HandlePrefix(prefix string, fn RouteFunc) {
-	h.s.prefixes = append(h.s.prefixes, prefixRoute{prefix, fn})
+	h.s.prefixes = append(h.s.prefixes, prefixRoute{prefix, fn, h.info.ID})
 }
+
+// OpenToMembers lets limited accounts (User.Limited, e.g. people who
+// joined through a chat invite) use this module's pages and API.
+func (h *Host) OpenToMembers() { h.s.memberModules[h.info.ID] = true }
+
+// CreateMember creates a limited account (see User.Limited).
+func (h *Host) CreateMember(username, password, displayName string) (*User, error) {
+	return h.s.CreateLimitedUser(username, password, displayName)
+}
+
+// StartSession logs u in on this browser.
+func (h *Host) StartSession(w http.ResponseWriter, r *http.Request, u *User) error {
+	return h.s.startWebSession(w, r, u)
+}
+
+// Users lists all accounts.
+func (h *Host) Users() ([]*User, error) { return h.s.ListUsers() }
+
+// UserByName looks up a user by login name.
+func (h *Host) UserByName(name string) (*User, error) { return h.s.UserByName(name) }
+
+// ServerName is the name of this workspace (-name).
+func (h *Host) ServerName() string { return h.s.cfg.Name }
+
+// QRCode renders text as a QR code PNG data: URI ("" on failure).
+func (h *Host) QRCode(text string) string { return qrDataURI(text) }
+
+// NavLinks renders the app bar links u sees (icons with titles).
+func (h *Host) NavLinks(u *User, active string) template.HTML {
+	return navLinks(h.s.prefix, active, h.s.navFor(u))
+}
+
+// HTTPS tells whether r reached the server over HTTPS (directly or through
+// a trusted proxy).
+func (h *Host) HTTPS(r *http.Request) bool { return h.s.isHTTPS(r) }
 
 // AddNav adds an entry to the app bar.
 func (h *Host) AddNav(n NavItem) {
 	if n.ID == "" {
 		n.ID = h.info.ID
 	}
+	if n.Icon == "" {
+		n.Icon = iconApp
+	}
+	n.module = h.info.ID
 	h.s.nav = append(h.s.nav, n)
 }
 
@@ -403,6 +469,9 @@ type Page struct {
 	Err   string
 	// CSP, when set, is sent as Content-Security-Policy.
 	CSP string
+	// NoReferrer keeps the page address (e.g. a secret token in it) from
+	// being sent to other sites.
+	NoReferrer bool
 }
 
 // RenderPage writes p inside the layout.
@@ -410,7 +479,7 @@ func (h *Host) RenderPage(w http.ResponseWriter, sess *Session, status int, p Pa
 	if p.Nav == "" {
 		p.Nav = h.info.ID
 	}
-	wp := webPage{Title: p.Title, Nav: p.Nav, Msg: p.Msg, Err: p.Err, Wide: p.Wide, Full: p.Full, Head: p.Head, Body: p.Body}
+	wp := webPage{Title: p.Title, Nav: p.Nav, Msg: p.Msg, Err: p.Err, Wide: p.Wide, Full: p.Full, Head: p.Head, Body: p.Body, noReferrer: p.NoReferrer}
 	if sess != nil {
 		wp.User, wp.CSRF = sess.User, sess.CSRF
 	}
