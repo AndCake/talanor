@@ -34,6 +34,7 @@ Usage:
   gonext serve  [-listen :8080] [-data ./data] [-base-url https://cloud.example.com] [-tls-cert file -tls-key file]
                 [-trusted-proxies 127.0.0.1,10.0.0.0/8,... | none] [-disk-reserve bytes] [-name "Workspace name"]
                 [-smtp-host host -smtp-port 587 -smtp-user user -smtp-from "Cloud <cloud@example.com>"]
+                [-mail-domain example.com -smtp-listen 127.0.0.1:2525 -smtp-proxy-protocol=true ...] (see serve -h)
   gonext user add    [-data dir] [-display "Name"] [-email addr] [-password pw | -reset-link] <username>
   gonext user reset-link [-data dir] [-base-url URL] <username>
   gonext user passwd [-data dir] [-password pw] <username>
@@ -43,6 +44,8 @@ Usage:
   gonext user promote [-data dir] <username>      (turn a chat-only member into a full account)
   gonext user list   [-data dir]
   gonext module list|enable|disable [-data dir] [<module>]   (takes effect at the next start)
+  gonext mail check [-data dir] [-mail-domain d] [-probe]   (DNS records for the mail domain)
+  gonext mail alias add|del|list [-data dir] [<address> [<username>]]
   gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
   gonext version
 
@@ -105,6 +108,11 @@ func main() {
 			usage()
 		}
 		userCmd(os.Args[2], os.Args[3:])
+	case "mail":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		mailCmd(os.Args[2], os.Args[3:])
 	default:
 		usage()
 	}
@@ -128,6 +136,7 @@ func serve(args []string) {
 	diskReserve := fs.Int64("disk-reserve", 256<<20, "free disk space (bytes) uploads must leave on the data disk (-1 = no check)")
 	huddlePort := fs.Int("huddle-port", envInt("GONEXT_HUDDLE_PORT", 7882), "UDP port (and TCP fallback) for chat voice huddles (0 = no huddles)")
 	huddleIP := fs.String("huddle-ip", os.Getenv("GONEXT_HUDDLE_IP"), "public IP address(es) of the server for huddles, when it is behind NAT (comma separated)")
+	mailOpts := mailFlags(fs)
 	huddleSTUN := fs.String("huddle-stun", envOr("GONEXT_HUDDLE_STUN", "stun:stun.l.google.com:19302"), "STUN servers for huddles (comma separated, or \"none\")")
 	fs.Parse(args)
 	cf := campfire.Options{HuddleIPs: splitList(*huddleIP), STUN: splitList(*huddleSTUN)}
@@ -146,7 +155,7 @@ func serve(args []string) {
 	}
 
 	srv, err := server.New(server.Config{DataDir: *data, BaseURL: *baseURL, Name: *name, RescanInterval: *rescan, TrustedProxies: trusted,
-		Modules: extraModules(cf), DiskReserve: *diskReserve,
+		Modules: extraModules(moduleOptions{campfire: cf, mail: mailOpts(*smtpHost)}), DiskReserve: *diskReserve,
 		SMTP: server.SMTPConfig{Host: *smtpHost, Port: *smtpPort, User: *smtpUser, Password: os.Getenv("GONEXT_SMTP_PASSWORD"), From: *smtpFrom}})
 	if err != nil {
 		log.Fatal(err)

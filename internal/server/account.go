@@ -40,11 +40,6 @@ func (s *Server) sendMail(to, subject, body string) error {
 	if !c.enabled() {
 		return errors.New("email is not configured")
 	}
-	port := c.Port
-	if port == 0 {
-		port = 587
-	}
-	addr := net.JoinHostPort(c.Host, strconv.Itoa(port))
 	msg := "From: " + c.From + "\r\nTo: " + to + "\r\nSubject: " + subject +
 		"\r\nDate: " + time.Now().Format(time.RFC1123Z) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
@@ -53,6 +48,26 @@ func (s *Server) sendMail(to, subject, body string) error {
 	if a, err := parseAddress(c.From); err == nil {
 		from = a
 	}
+	return s.sendRaw(from, []string{to}, []byte(msg))
+}
+
+// sendRaw hands a complete message (CRLF line endings) to the configured
+// SMTP server (smarthost) for the given envelope sender and recipients.
+// When some recipients are refused, the message still goes to the others
+// and the error is a *RcptError listing the refused ones.
+func (s *Server) sendRaw(envFrom string, rcpts []string, msg []byte) error {
+	c := s.cfg.SMTP
+	if !c.enabled() {
+		return errors.New("email is not configured")
+	}
+	if len(rcpts) == 0 {
+		return errors.New("no recipients")
+	}
+	port := c.Port
+	if port == 0 {
+		port = 587
+	}
+	addr := net.JoinHostPort(c.Host, strconv.Itoa(port))
 	tlsConf := &tls.Config{ServerName: c.Host}
 	var conn net.Conn
 	var err error
@@ -64,7 +79,7 @@ func (s *Server) sendMail(to, subject, body string) error {
 	if err != nil {
 		return err
 	}
-	conn.SetDeadline(time.Now().Add(time.Minute))
+	conn.SetDeadline(time.Now().Add(time.Minute + time.Duration(len(msg)/(32<<10))*time.Second))
 	cl, err := smtp.NewClient(conn, c.Host)
 	if err != nil {
 		conn.Close()
@@ -85,23 +100,51 @@ func (s *Server) sendMail(to, subject, body string) error {
 			return err
 		}
 	}
-	if err := cl.Mail(from); err != nil {
+	if err := cl.Mail(envFrom); err != nil {
 		return err
 	}
-	if err := cl.Rcpt(to); err != nil {
-		return err
+	refused := &RcptError{}
+	ok := 0
+	for _, to := range rcpts {
+		if err := cl.Rcpt(to); err != nil {
+			refused.Rcpts = append(refused.Rcpts, to)
+			refused.Errs = append(refused.Errs, err)
+			continue
+		}
+		ok++
+	}
+	if ok == 0 {
+		return refused
 	}
 	wc, err := cl.Data()
 	if err != nil {
 		return err
 	}
-	if _, err := wc.Write([]byte(msg)); err != nil {
+	if _, err := wc.Write(msg); err != nil {
 		return err
 	}
 	if err := wc.Close(); err != nil {
 		return err
 	}
-	return cl.Quit()
+	cl.Quit()
+	if len(refused.Rcpts) > 0 {
+		return refused
+	}
+	return nil
+}
+
+// RcptError lists the recipients the SMTP server refused.
+type RcptError struct {
+	Rcpts []string
+	Errs  []error
+}
+
+func (e *RcptError) Error() string {
+	parts := make([]string, len(e.Rcpts))
+	for i, r := range e.Rcpts {
+		parts[i] = r + ": " + e.Errs[i].Error()
+	}
+	return "recipients refused: " + strings.Join(parts, "; ")
 }
 
 func parseAddress(s string) (string, error) {

@@ -11,9 +11,11 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -224,6 +226,17 @@ func (s *Server) moduleRoute(p string) (string, string) {
 
 func (s *Server) runJobs(ctx context.Context) {
 	for _, j := range s.jobs {
+		if j.interval == 0 { // Host.Background: runs once, for as long as it likes
+			go func(j moduleJob) {
+				defer func() {
+					if rec := recover(); rec != nil {
+						s.log.Printf("background task %s panicked: %v", j.name, rec)
+					}
+				}()
+				j.run(ctx)
+			}(j)
+			continue
+		}
 		go func(j moduleJob) {
 			t := time.NewTicker(j.interval)
 			defer t.Stop()
@@ -368,6 +381,162 @@ func (h *Host) AddNewFileType(t NewFileType) { h.s.newFileTypes = append(h.s.new
 func (h *Host) Every(interval time.Duration, fn func(ctx context.Context)) {
 	h.s.jobs = append(h.s.jobs, moduleJob{name: h.info.ID, interval: interval, run: fn})
 }
+
+// Background runs fn once in its own goroutine when the server starts
+// (Server.Run); fn should return when ctx is cancelled. For long running
+// tasks such as network listeners.
+func (h *Host) Background(name string, fn func(ctx context.Context)) {
+	h.s.jobs = append(h.s.jobs, moduleJob{name: h.info.ID + "/" + name, run: fn})
+}
+
+// AddUsage counts storage a module keeps for a user (outside the Files
+// tree) towards the user's quota. fn gets the user id and returns bytes.
+func (h *Host) AddUsage(fn func(userID int64) int64) { h.s.usage = append(h.s.usage, fn) }
+
+// QuotaAvailable returns the bytes u may still store, or -1 without limit.
+// The free space of the data disk (minus the reserve) is taken into
+// account too.
+func (h *Host) QuotaAvailable(u *User) int64 { return h.s.writeLimit(u, 0) }
+
+// UserDataDir is a directory for a module's own per-user data
+// (data/users/<name>/<sub>), outside the user's Files. It is removed
+// together with the user's files (user del -purge).
+func (h *Host) UserDataDir(u *User, sub string) string {
+	return filepath.Join(h.s.userDir(u), filepath.Clean("/" + sub)[1:])
+}
+
+// TrustedProxy tells whether a is one of the trusted reverse proxies
+// (-trusted-proxies).
+func (h *Host) TrustedProxy(a netip.Addr) bool { return h.s.trustedProxy(a) }
+
+// SendRaw sends a complete message (CRLF line endings) through the
+// configured SMTP server (-smtp-host). See RcptError for partly refused
+// recipients.
+func (h *Host) SendRaw(envFrom string, rcpts []string, msg []byte) error {
+	return h.s.sendRaw(envFrom, rcpts, msg)
+}
+
+// MailConfigured tells whether an SMTP server for outgoing mail is set.
+func (h *Host) MailConfigured() bool { return h.s.cfg.SMTP.enabled() }
+
+// ContactEmail is an email address from a user's address books.
+type ContactEmail struct {
+	Name  string
+	Email string
+}
+
+// ContactEmails returns the email addresses of all contacts in the address
+// books u can see (own and shared), with the contact's display name.
+func (h *Host) ContactEmails(u *User) ([]ContactEmail, error) {
+	books, err := h.s.listCollections(u, kindCard)
+	if err != nil {
+		return nil, err
+	}
+	var out []ContactEmail
+	seen := map[string]bool{}
+	for _, b := range books {
+		objs, err := h.s.listObjects(b)
+		if err != nil {
+			continue
+		}
+		for _, o := range objs {
+			card, err := parseVObject(o.Data, "VCARD")
+			if err != nil || card == nil {
+				continue
+			}
+			name := strings.TrimSpace(card.text("FN"))
+			if strings.Contains(name, "@") {
+				name = "" // collected without a name: FN is the address
+			}
+			if name == "" {
+				name = derivedName(nParts(card), firstComponent(card.prop("ORG")))
+			}
+			for _, l := range card.props("EMAIL") {
+				e := strings.TrimSpace(l.text())
+				k := strings.ToLower(e)
+				if !strings.Contains(e, "@") || seen[k+"\x00"+name] {
+					continue
+				}
+				seen[k+"\x00"+name] = true
+				out = append(out, ContactEmail{Name: name, Email: e})
+			}
+		}
+	}
+	return out, nil
+}
+
+// collectedBook is the address book people a user writes to are added to.
+const (
+	collectedBookURI  = "collected"
+	collectedBookName = "Collected contacts"
+)
+
+// CollectContact adds a contact for email to the user's "Collected
+// contacts" address book (created on first use), unless the address is in
+// one of the address books the user can see already. name is the display
+// name from the mail header (may be empty). It reports whether a contact
+// was added.
+func (h *Host) CollectContact(u *User, name, email string) (bool, error) {
+	email = strings.TrimSpace(email)
+	low := strings.ToLower(email)
+	if !strings.Contains(email, "@") || strings.ContainsAny(email, " \r\n<>") {
+		return false, nil
+	}
+	known, err := h.ContactEmails(u)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range known {
+		if strings.EqualFold(c.Email, low) {
+			return false, nil
+		}
+	}
+	book, err := h.s.ownCollection(u, kindCard, collectedBookURI)
+	if err != nil {
+		return false, err
+	}
+	if book == nil {
+		if book, err = h.s.createCollection(u, kindCard, collectedBookURI, collectedBookName, ""); err != nil {
+			return false, err
+		}
+	}
+	name = strings.TrimSpace(strings.Trim(strings.TrimSpace(name), `"'`))
+	if strings.EqualFold(name, email) || strings.Contains(name, "@") {
+		name = ""
+	}
+	fn := name
+	if fn == "" {
+		fn = email
+	}
+	// N: family;given — "Jane Doe" → Doe;Jane, "Doe, Jane" → Doe;Jane.
+	family, given := "", ""
+	if name != "" {
+		if f, g, ok := strings.Cut(name, ","); ok {
+			family, given = strings.TrimSpace(f), strings.TrimSpace(g)
+		} else if i := strings.LastIndexByte(name, ' '); i > 0 {
+			given, family = strings.TrimSpace(name[:i]), strings.TrimSpace(name[i+1:])
+		} else {
+			given = name
+		}
+	}
+	uid := newUID()
+	card := &vnode{Name: "VCARD", Props: []*vline{
+		newVLine("VERSION", "3.0"),
+		newVLine("UID", uid),
+		newVLine("FN", escapeText(fn)),
+		newVLine("N", escapeText(family)+";"+escapeText(given)+";;;"),
+		newVLine("EMAIL", email, vparam{"TYPE", []string{"INTERNET"}}),
+		newVLine("NOTE", escapeText("Added automatically when you wrote to "+email+".")),
+		newVLine("REV", time.Now().UTC().Format("20060102T150405Z")),
+	}}
+	if err := h.s.storeObject(book, h.s.freeObjectURI(book, uid, ".vcf"), card.String(), true); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// DataDir is the server's data directory.
+func (h *Host) DataDir() string { return h.s.cfg.DataDir }
 
 // Events is the server's event bus.
 func (h *Host) Events() *EventBus { return h.s.events }

@@ -84,6 +84,8 @@ gonext serve  [-listen :8080] [-data ./data] [-base-url URL] [-name GoNext]
               [-trusted-proxies LIST|none] [-disk-reserve 268435456]
               [-smtp-host H -smtp-port 587 -smtp-user U -smtp-from "Name <addr>"]
               [-huddle-port 7882] [-huddle-ip PUBLIC_IP] [-huddle-stun URL,…|none]
+              [-mail-domain D -mail-hostname mx.D -smtp-listen 127.0.0.1:2525 -smtp-proxy-protocol=true]
+              [-mail-tls-cert F -mail-tls-key F -mail-max-size 26214400 -mail-dnsbl ZONE,…]
 gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
 gonext user passwd [-password P] <user>
 gonext user reset-link [-base-url URL] <user>
@@ -92,6 +94,8 @@ gonext user del    [-purge] <user>
 gonext user 2fa-off <user>         # turn off two-factor authentication (lost phone)
 gonext user promote <user>         # give a chat-only member files, calendar and contacts
 gonext user list
+gonext mail check [-mail-domain D] [-smtp-host H] [-probe]   # DNS records (and port 25) for mail
+gonext mail alias add|del|list [-mail-domain D] [<address> [<user>]]
 gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
 gonext version
 ```
@@ -386,6 +390,269 @@ Live updates use one Server-Sent Events stream per tab, so no WebSocket setup
 is needed in a reverse proxy (it must not buffer responses; nginx honours
 `X-Accel-Buffering: no`).
 
+## Mail
+
+`/index.php/apps/mail/` is email for **one domain** of your own
+(`-mail-domain example.com`). Without that flag the Mail app stays hidden.
+
+- **Addresses**: every full account receives mail as `username@example.com`.
+  `username+anything@` works too (handy for sign-ups). Aliases point other
+  addresses at an account: `gonext mail alias add info robert`. People can
+  send from their own address and from their aliases. Chat-only members have
+  no mailbox.
+- **Web mail**: Inbox, Drafts, Sent, Archive, Junk, Trash and your own
+  folders. Conversations are shown as threads. You get full-text search,
+  stars, read/unread, move, spam/not spam, and undo for moves. Trash and
+  Junk empty themselves after 30 days.
+- **Writing**: reply, reply all, forward (with the attachments), Cc/Bcc, and
+  drafts that save automatically. Attachments come from your computer
+  (button or drag and drop) or from your Files (several at once, also from
+  different folders). Address suggestions come from your **contacts** (all
+  address books you can see) first, then from people you have exchanged
+  mail with. Ctrl+Enter sends.
+- **Contacts fill themselves**: everyone you write to (To, Cc, Bcc) or invite
+  to an event who isn't in one of your address books yet is added to the
+  address book **Collected contacts**, with the name from the address
+  ("Jane Doe <jane@…>" becomes Jane Doe). It syncs to your phone like any
+  other address book, and you can move or edit the entries in Contacts.
+- **Reading safely**: HTML mail is shown in a sandbox without scripts or
+  forms. Pictures from the web are blocked until you click "Show pictures",
+  so senders cannot tell when you read their mail. Attachments download to
+  your computer or go straight into Files (one by one, or "Save all to
+  Files"). "Show original" shows the raw message.
+- **Invitations** work between Mail and Calendar:
+  - An invitation email puts the event into your calendar right away, marked
+    as not answered yet (dashed, with "?"). The mail shows a card with the
+    time in your time zone, place, organizer, guests and their answers, and
+    other events at the same time. Yes / Maybe / No answer the organizer by
+    email.
+  - You can also answer in Calendar (the "Invitations" box above the month,
+    or on the event) or in your phone's calendar app. All three send the same
+    answer.
+  - Declined invitations disappear from the month view. Updates from the
+    organizer change the event; a new time asks you again. Cancellations
+    strike the event through.
+  - Only messages from the organizer's address (or, for answers, from the
+    guest's address) change your calendar. Others are shown, but nothing
+    happens automatically.
+  - **Inviting people**: add guests to an event in Calendar (or in a phone
+    calendar app that syncs with gonext). They get an invitation they can
+    answer in Gmail, Outlook, Apple Mail and so on (or in gonext, if they
+    are on this server). Their answers show up next to each guest.
+  - Changing the time or place sends an update. Removing a guest, deleting
+    the event or deleting one occurrence of a repeating event tells the
+    people concerned.
+- **Spam and forgery checks**: SPF, DKIM and DMARC are checked for every
+  incoming message.
+  - Mail that fails the sender domain's DMARC policy `p=reject` is refused.
+  - Doubtful mail goes to Junk: DMARC `quarantine` failures, SPF failures
+    without a valid signature, addresses on DNS block lists (optional,
+    `-mail-dnsbl`), and mail claiming to come from your own domain that
+    doesn't pass DMARC.
+  - A warning sits above messages whose sender could not be verified.
+- **Sending** goes through the SMTP server you configure with `-smtp-host`
+  (a relay such as smtp2go). Mail to other people on your own server is
+  delivered directly. When the relay is unreachable, messages wait and are
+  retried for three days ("… waiting to be sent" in the sidebar). If a
+  message cannot be delivered, a notice lands in your Inbox.
+- **Storage**: messages are files in `data/users/<name>/mail/` (outside
+  Files) and count towards the user's quota.
+- Phone and desktop mail apps (IMAP) are not supported yet; use the web app,
+  which also works on phones.
+
+### Going live
+
+Mail needs two things: other mail servers must be able to **reach** your
+server on port 25, and your outgoing mail must be **trusted**. This guide
+uses the setup gonext was built for:
+
+```
+Incoming:  sender ──:25──▶ VPS (HAProxy) ──PROXY header──▶ ssh tunnel ──▶ gonext :2525 (at home)
+Outgoing:  gonext ──▶ smtp2go (signs with DKIM) ──▶ recipient
+```
+
+Your gonext server can sit at home behind NAT, ngrok or similar. Only a
+small VPS with a public address needs port 25 open (inbound; most providers
+allow it). You never send from your home IP or the VPS, so you don't have
+to deal with IP reputation or blocked outbound port 25.
+
+Below, `example.com` is your domain, `mx.example.com` the VPS, and `robert`
+your gonext user. Replace them.
+
+#### 1. Outgoing mail: smtp2go
+
+1. In smtp2go, **Sending → Verified Senders → Sender Domains**: add
+   `example.com`. smtp2go shows a few CNAME records (DKIM and the return
+   path). Publish them at your DNS provider (step 2) and let smtp2go verify
+   them.
+2. **Sending → SMTP Users**: create a user for gonext and note the password.
+   smtp2go accepts it on `mail.smtp2go.com`, port 587 (STARTTLS) or 2525.
+
+#### 2. DNS records
+
+At your domain's DNS provider:
+
+| Name | Type | Value | Why |
+|---|---|---|---|
+| `mx.example.com` | A | public IP of the VPS | where other servers connect |
+| `example.com` | MX | `10 mx.example.com.` | "mail for example.com goes there" |
+| `example.com` | TXT | `v=spf1 include:spf.smtp2go.com -all` | only smtp2go may send as example.com |
+| `_dmarc.example.com` | TXT | `v=DMARC1; p=quarantine; adkim=r; aspf=r` | receivers junk forged mail in your name |
+| *(from smtp2go)* | CNAME | as shown by smtp2go | DKIM signatures, bounce handling |
+
+- There must be **only one** SPF record. If you already have one (for
+  example from a previous mail provider), merge them instead of adding a
+  second one.
+- Remove MX records of a previous mail provider. Otherwise part of your mail
+  keeps going there.
+- You can start DMARC with `p=none` while testing and switch to
+  `p=quarantine` once mail flows. `gonext mail check` reminds you.
+- Optional: a PTR (reverse DNS) record for the VPS IP pointing to
+  `mx.example.com`, set at your VPS provider. It's not required for
+  receiving, but tidy.
+
+#### 3. The VPS: HAProxy on port 25
+
+On the VPS (Debian/Ubuntu shown):
+
+```sh
+sudo apt install haproxy
+sudo ss -ltnp | grep ':25 '        # nothing may listen on 25 yet (remove a preinstalled Postfix/Exim)
+```
+
+Add the contents of [`scripts/mail-relay/haproxy.cfg`](scripts/mail-relay/haproxy.cfg)
+to `/etc/haproxy/haproxy.cfg`. It accepts port 25 and passes every
+connection to `127.0.0.1:2525` on the VPS, which is the end of the tunnel
+from step 4. A PROXY v2 header in front tells gonext who the real sender is.
+Then:
+
+```sh
+sudo systemctl enable --now haproxy
+sudo systemctl reload haproxy      # after later changes
+```
+
+Open TCP port 25 in the VPS firewall (`ufw allow 25/tcp`) and, if your
+provider has one, in its cloud firewall. HAProxy updates come with the
+normal system updates.
+
+Create a user for the tunnel whose key may do nothing but open that one
+port:
+
+```sh
+sudo useradd -m -s /usr/sbin/nologin tunnel
+sudo mkdir -p ~tunnel/.ssh
+# one line; the key is the public key of the gonext machine (step 4):
+echo 'restrict,port-forwarding,permitlisten="127.0.0.1:2525" ssh-ed25519 AAAA… gonext-mail' | sudo tee ~tunnel/.ssh/authorized_keys
+sudo chown -R tunnel: ~tunnel/.ssh && sudo chmod 600 ~tunnel/.ssh/authorized_keys
+```
+
+The tunnel only listens on the VPS's `127.0.0.1`, so nobody on the internet
+can reach it directly. HAProxy is the only way in, which matters because
+gonext believes the sender address in the PROXY header.
+
+#### 4. The gonext machine: the tunnel
+
+As the user that will run the tunnel (`gonext` below):
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/gonext-mail -N '' -C gonext-mail   # put the .pub into the VPS (step 3)
+ssh -i ~/.ssh/gonext-mail tunnel@mx.example.com -N -R 127.0.0.1:2525:127.0.0.1:2525   # test once, accept the host key, Ctrl+C
+```
+
+Then install [`scripts/mail-relay/gonext-mail-tunnel.service`](scripts/mail-relay/gonext-mail-tunnel.service)
+as `/etc/systemd/system/gonext-mail-tunnel.service`. Adjust `User=`, the
+VPS address and the key path if yours differ.
+Then:
+
+```sh
+sudo systemctl enable --now gonext-mail-tunnel
+systemctl status gonext-mail-tunnel
+```
+
+It reconnects by itself after network outages. While the tunnel or your
+server is down, senders get "try again later". They keep the mail and retry
+for several days, so short outages lose nothing.
+
+#### 5. Start gonext with mail
+
+```sh
+GONEXT_SMTP_PASSWORD='…' ./gonext serve -base-url https://cloud.example.com \
+  -mail-domain example.com \
+  -smtp-host mail.smtp2go.com -smtp-port 587 -smtp-user gonext \
+  -smtp-from "Cloud <cloud@example.com>"
+```
+
+- `-smtp-listen` defaults to `127.0.0.1:2525` (the tunnel's end), and
+  `-smtp-proxy-protocol` defaults to on. Connections without a PROXY
+  header, or not from `-trusted-proxies` (localhost is trusted by default),
+  are dropped.
+- `-mail-hostname` defaults to `mx.<domain>`. Set it if your MX host has
+  another name.
+- `-mail-tls-cert` / `-mail-tls-key` enable STARTTLS for incoming mail with
+  a certificate for the MX host name. For example, copy the certificate of
+  `mx.example.com` from the VPS (certbot), or use any certificate you
+  already have for that name; files are re-read when they change. Without
+  one, mail still arrives, just unencrypted between the sender and you.
+- `-mail-max-size` (default 25 MB) limits incoming and outgoing messages.
+- `-mail-dnsbl zen.spamhaus.org` turns on block lists. Spamhaus doesn't
+  answer queries through big public resolvers (8.8.8.8, 1.1.1.1). Use your
+  own resolver, or skip it.
+- Every flag also works as an environment variable: `GONEXT_MAIL_DOMAIN`,
+  `GONEXT_MAIL_HOSTNAME`, `GONEXT_SMTP_LISTEN`, `GONEXT_SMTP_PROXY_PROTOCOL`,
+  `GONEXT_MAIL_TLS_CERT`, `GONEXT_MAIL_TLS_KEY` and `GONEXT_MAIL_DNSBL`.
+
+Other mail servers expect `postmaster@` (and often `abuse@`) to reach a
+person:
+
+```sh
+./gonext mail alias add -mail-domain example.com postmaster robert
+./gonext mail alias add -mail-domain example.com abuse robert
+```
+
+#### 6. Check and test
+
+```sh
+./gonext mail check -mail-domain example.com -smtp-host mail.smtp2go.com -probe
+```
+
+This checks MX, the MX host's address, SPF, DMARC and postmaster@. With
+`-probe` it also connects to port 25 of `mx.example.com` and expects
+gonext's greeting, which tests HAProxy and the tunnel end to end. The same
+checks (without the probe) are under **Domain setup** in the Mail app. DNS
+changes can take a while to show up.
+
+Then:
+
+1. Send a mail from a Gmail (or other) account to `robert@example.com`. It
+   should appear in the Inbox within seconds. The line below the message
+   shows `spf=pass dkim=pass dmarc=pass` for Gmail.
+2. Reply from gonext. In Gmail, open the reply → ⋮ → **Show original**. SPF,
+   DKIM and DMARC should all say `PASS`. If DKIM is missing, the smtp2go
+   sender domain isn't verified yet (step 1).
+3. Optional: [mail-tester.com](https://www.mail-tester.com) scores a test
+   message you send to it.
+
+#### Troubleshooting
+
+- **Nothing arrives.** Run `gonext mail check -probe`.
+  - "Cannot connect": port 25 is closed on the VPS (firewall, provider) or
+    HAProxy isn't running.
+  - "Connected, but no greeting": the tunnel is down
+    (`systemctl status gonext-mail-tunnel`), or gonext doesn't listen on
+    `-smtp-listen`.
+- **gonext logs "not a trusted proxy" or "missing or invalid PROXY protocol
+  header".** Something other than HAProxy-through-the-tunnel connects to
+  the listener, or HAProxy lacks `send-proxy-v2`. For a quick local test
+  without HAProxy, use `-smtp-proxy-protocol=false` (never with the
+  listener reachable from outside).
+- **Incoming mail lands in Junk.** Open it. The line below the message shows
+  the sender checks, and "Not spam" moves it back.
+- **Sent mail lands in the recipient's spam.** Check that the smtp2go domain
+  verification is complete, that there is exactly one SPF record with
+  `include:spf.smtp2go.com`, and that DMARC exists.
+- **"Sending to other domains is not set up".** `-smtp-host` (and
+  `-smtp-from`) are missing.
+
 ## Passwords app and Murena backups
 
 The server implements the parts of the Nextcloud **Passwords** app API
@@ -620,7 +887,7 @@ minutes (`-rescan`).
 
 Apart from the core (accounts, WebDAV, CalDAV/CardDAV and the sync apps),
 the apps (Files, Calendar, Contacts, Tasks, Notes, Passwords, Documents,
-Sheets, Slides, Chat) are modules that can be switched off:
+Sheets, Slides, Chat, Mail) are modules that can be switched off:
 
 ```sh
 gonext module list

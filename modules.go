@@ -10,15 +10,22 @@ import (
 
 	"gonext/internal/modules/campfire"
 	"gonext/internal/modules/docs"
+	"gonext/internal/modules/mail"
 	"gonext/internal/modules/sheets"
 	"gonext/internal/modules/slides"
 	"gonext/internal/server"
 )
 
+// moduleOptions are the settings of modules that have some (from serve flags).
+type moduleOptions struct {
+	campfire campfire.Options
+	mail     mail.Options
+}
+
 // extraModules are the modules that are not part of the server package.
 // Add new modules here.
-func extraModules(cf ...campfire.Options) []server.Module {
-	return []server.Module{docs.New(), sheets.New(), slides.New(), campfire.New(cf...)}
+func extraModules(o moduleOptions) []server.Module {
+	return []server.Module{docs.New(), sheets.New(), slides.New(), campfire.New(o.campfire), mail.New(o.mail)}
 }
 
 func moduleCmd(sub string, args []string) {
@@ -33,7 +40,7 @@ func moduleCmd(sub string, args []string) {
 	if name == "" && fs.NArg() > 0 {
 		name = fs.Arg(0)
 	}
-	srv, err := server.New(server.Config{DataDir: *data, Modules: extraModules(), Logger: log.New(io.Discard, "", 0)})
+	srv, err := server.New(server.Config{DataDir: *data, Modules: extraModules(moduleOptions{}), Logger: log.New(io.Discard, "", 0)})
 	if err != nil {
 		log.Fatal(err)
 	}

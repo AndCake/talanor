@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Mail – __SERVER__</title>
+<meta name="theme-color" content="#0082c9">
+<meta name="app-version" content="__VERSION__">
+<link rel="stylesheet" href="app.css?v=__VERSION__">
+<script type="module" src="app.mjs?v=__VERSION__"></script>
+</head>
+<body>
+<header class="appnav">
+  <b id="ws-name">__SERVER__</b>
+  <nav aria-label="Apps" id="appnav"></nav>
+  <span class="sp"></span>
+  <a class="who" id="nav-user" href="../../settings/user" title="Your account and settings"></a>
+  <form method="post" action="../../logout"><input type="hidden" name="csrf" id="logout-csrf"><button>Log out</button></form>
+</header>
+<div class="app" id="app" data-view="list">
+  <aside class="side" aria-label="Mailboxes">
+    <button class="btn primary compose-btn" id="compose-btn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>Compose
+    </button>
+    <nav class="boxes" id="boxes" aria-label="Mailboxes"></nav>
+    <div class="side-foot">
+      <button class="link" id="outbox-btn" hidden></button>
+      <button class="link" id="setup-btn">Domain setup</button>
+    </div>
+  </aside>
+  <section class="listpane" aria-label="Messages">
+    <div class="listbar">
+      <button class="icon-btn only-narrow" id="menu-btn" title="Mailboxes" aria-label="Mailboxes"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <form id="search-form" class="search" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input type="search" id="search" placeholder="Search mail" aria-label="Search mail" autocomplete="off">
+      </form>
+    </div>
+    <div class="toolbar" id="toolbar">
+      <input type="checkbox" id="select-all" aria-label="Select all">
+      <span class="tb-actions" id="tb-actions" hidden></span>
+      <span class="tb-title" id="list-title"></span>
+    </div>
+    <div class="list" id="list" tabindex="-1"></div>
+  </section>
+  <section class="reader" id="reader" aria-label="Message">
+    <div class="empty" id="reader-empty">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
+      <p>Select a message to read it.</p>
+    </div>
+    <div id="reader-body" hidden></div>
+  </section>
+</div>
+<div class="compose" id="compose" hidden role="dialog" aria-label="New message"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dialog"></dialog>
+</body>
+</html>

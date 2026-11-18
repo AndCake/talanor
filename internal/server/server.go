@@ -79,6 +79,8 @@ type Server struct {
 	fileActions  []FileAction
 	newFileTypes []NewFileType
 	jobs         []moduleJob
+	usage        []func(userID int64) int64 // module storage counted towards quotas
+	addrSources  []func(u *User) []string   // users' email addresses (scheduling)
 	// memberModules are the modules limited accounts may use.
 	memberModules map[string]bool
 }

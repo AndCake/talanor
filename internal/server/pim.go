@@ -714,7 +714,7 @@ func (s *Server) pimObjectRequest(w http.ResponseWriter, r *http.Request, u *Use
 			io.WriteString(w, o.Data)
 		}
 	case http.MethodPut:
-		s.pimPut(w, r, c, uri, o)
+		s.pimPut(w, r, u, c, uri, o)
 	case http.MethodDelete:
 		if o == nil {
 			davError(w, http.StatusNotFound, "Object not found")
@@ -724,10 +724,16 @@ func (s *Server) pimObjectRequest(w http.ResponseWriter, r *http.Request, u *Use
 			davError(w, http.StatusPreconditionFailed, "Etag does not match")
 			return
 		}
+		var itips []*ITIP
+		owner := s.calOwner(u, c)
+		if c.Kind == kindCal {
+			_, itips = s.planSchedule(owner, o.Data, "")
+		}
 		if err := s.deleteObject(c, uri); err != nil {
 			s.serverError(w, err)
 			return
 		}
+		s.publishITIP(owner, itips)
 		w.WriteHeader(http.StatusNoContent)
 	case "PROPFIND":
 		if o == nil {
@@ -748,7 +754,7 @@ func (s *Server) pimObjectRequest(w http.ResponseWriter, r *http.Request, u *Use
 	}
 }
 
-func (s *Server) pimPut(w http.ResponseWriter, r *http.Request, c *collection, uri string, existing *pimObject) {
+func (s *Server) pimPut(w http.ResponseWriter, r *http.Request, u *User, c *collection, uri string, existing *pimObject) {
 	if strings.HasPrefix(uri, ".") {
 		davError(w, http.StatusForbidden, "Invalid name")
 		return
@@ -771,6 +777,23 @@ func (s *Server) pimPut(w http.ResponseWriter, r *http.Request, c *collection, u
 		return
 	}
 	data := string(body)
+	// Scheduling (invitations, answers) for calendar changes; the server may
+	// adjust the object (sequence numbers, guests' answers).
+	var itips []*ITIP
+	var owner *User
+	adjusted := false
+	if c.Kind == kindCal {
+		owner = s.calOwner(u, c)
+		old := ""
+		if existing != nil {
+			old = existing.Data
+		}
+		var planned string
+		planned, itips = s.planSchedule(owner, old, data)
+		if planned != data {
+			data, body, adjusted = planned, []byte(planned), true
+		}
+	}
 	o := &pimObject{URI: uri, Data: data, Etag: md5Hex(body), Size: int64(len(body)), LastMod: time.Now().Unix()}
 	if c.Kind == kindCal {
 		o.CompType, o.UID, o.First, o.Last, err = calendarObjectInfo(data)
@@ -789,7 +812,12 @@ func (s *Server) pimPut(w http.ResponseWriter, r *http.Request, c *collection, u
 		s.serverError(w, err)
 		return
 	}
-	w.Header().Set("ETag", `"`+o.Etag+`"`)
+	if owner != nil {
+		s.publishITIP(owner, itips)
+	}
+	if !adjusted { // a changed object has no ETag in the answer: the client fetches it again
+		w.Header().Set("ETag", `"`+o.Etag+`"`)
+	}
 	if existing == nil {
 		w.WriteHeader(http.StatusCreated)
 	} else {
