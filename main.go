@@ -7,20 +7,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/term"
 
-	"gonext/internal/modules/campfire"
 	"gonext/internal/server"
 )
 
@@ -31,10 +30,8 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `gonext - a minimal Nextcloud compatible server (files, notes, contacts, calendars)
 
 Usage:
-  gonext serve  [-listen :8080] [-data ./data] [-base-url https://cloud.example.com] [-tls-cert file -tls-key file]
-                [-trusted-proxies 127.0.0.1,10.0.0.0/8,... | none] [-disk-reserve bytes] [-name "Workspace name"]
-                [-smtp-host host -smtp-port 587 -smtp-user user -smtp-from "Cloud <cloud@example.com>"]
-                [-mail-domain example.com -smtp-listen 127.0.0.1:2525 -smtp-proxy-protocol=true ...] (see serve -h)
+  gonext serve  [-listen :8080] [-data ./data] [-tls-cert file -tls-key file]
+                (everything else is set up in the web interface: Administration)
   gonext user add    [-data dir] [-display "Name"] [-email addr] [-password pw | -reset-link] <username>
   gonext user reset-link [-data dir] [-base-url URL] <username>
   gonext user passwd [-data dir] [-password pw] <username>
@@ -42,15 +39,17 @@ Usage:
   gonext user del    [-data dir] [-purge] <username>
   gonext user 2fa-off [-data dir] <username>      (turn off two-factor authentication)
   gonext user promote [-data dir] <username>      (turn a chat-only member into a full account)
+  gonext user admin  [-data dir] [-off] <username> (make or unmake an administrator)
   gonext user list   [-data dir]
   gonext module list|enable|disable [-data dir] [<module>]   (takes effect at the next start)
-  gonext mail check [-data dir] [-mail-domain d] [-probe]   (DNS records for the mail domain)
+  gonext mail check [-data dir] [-probe]   (DNS records for the mail domain)
   gonext mail alias add|del|list [-data dir] [<address> [<username>]]
   gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
   gonext version
 
-The data directory defaults to $GONEXT_DATA or ./data. The SMTP password is
-read from $GONEXT_SMTP_PASSWORD.
+The data directory defaults to $GONEXT_DATA or ./data, the listen address to
+$GONEXT_LISTEN or :8080. On a new server, open it in a browser to create the
+first account (the administrator).
 `)
 	os.Exit(2)
 }
@@ -60,24 +59,6 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
-}
-
-func envInt(key string, def int) int {
-	var n int
-	if _, err := fmt.Sscan(os.Getenv(key), &n); err == nil {
-		return n
-	}
-	return def
-}
-
-func splitList(s string) []string {
-	var out []string
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func defaultDataDir() string {
@@ -118,53 +99,96 @@ func main() {
 	}
 }
 
+// legacyFlag is a setting that used to be a serve flag or environment
+// variable. Given ones still work: they fix the setting (shown read only in
+// the administration) and are stored, so they can be removed later.
+type legacyFlag struct {
+	flag, env, key, usage string
+	conv                  func(string) string
+}
+
+var legacyFlags = []legacyFlag{
+	{flag: "base-url", env: "GONEXT_BASE_URL", key: "general.base_url"},
+	{flag: "name", env: "GONEXT_NAME", key: "general.name"},
+	{flag: "rescan", key: "general.rescan"},
+	{flag: "trusted-proxies", env: "GONEXT_TRUSTED_PROXIES", key: "general.trusted_proxies"},
+	{flag: "disk-reserve", key: "general.disk_reserve"},
+	{flag: "smtp-host", env: "GONEXT_SMTP_HOST", key: "email.smtp_host"},
+	{flag: "smtp-port", key: "email.smtp_port"},
+	{flag: "smtp-user", env: "GONEXT_SMTP_USER", key: "email.smtp_user"},
+	{env: "GONEXT_SMTP_PASSWORD", key: "email.smtp_password"},
+	{flag: "smtp-from", env: "GONEXT_SMTP_FROM", key: "email.smtp_from"},
+	{flag: "huddle-port", env: "GONEXT_HUDDLE_PORT", key: "campfire.huddle_port"},
+	{flag: "huddle-ip", env: "GONEXT_HUDDLE_IP", key: "campfire.huddle_ips"},
+	{flag: "huddle-stun", env: "GONEXT_HUDDLE_STUN", key: "campfire.stun"},
+	{flag: "mail-domain", env: "GONEXT_MAIL_DOMAIN", key: "mail.domain"},
+	{flag: "mail-hostname", env: "GONEXT_MAIL_HOSTNAME", key: "mail.hostname"},
+	{flag: "smtp-listen", env: "GONEXT_SMTP_LISTEN", key: "mail.listen"},
+	{flag: "smtp-proxy-protocol", env: "GONEXT_SMTP_PROXY_PROTOCOL", key: "mail.proxy_protocol", conv: func(v string) string {
+		if b, err := strconv.ParseBool(v); err == nil && !b {
+			return "0"
+		}
+		return "1"
+	}},
+	{flag: "mail-tls-cert", env: "GONEXT_MAIL_TLS_CERT", key: "mail.tls_cert"},
+	{flag: "mail-tls-key", env: "GONEXT_MAIL_TLS_KEY", key: "mail.tls_key"},
+	{flag: "mail-max-size", key: "mail.max_size"},
+	{flag: "mail-dnsbl", env: "GONEXT_MAIL_DNSBL", key: "mail.dnsbl"},
+}
+
+// legacyOverrides defines the old flags on fs; the returned function
+// collects the given flags and environment variables after parsing.
+func legacyOverrides(fs *flag.FlagSet) func() map[string]string {
+	vals := map[string]*string{}
+	for _, l := range legacyFlags {
+		if l.flag != "" {
+			vals[l.flag] = fs.String(l.flag, "", "deprecated: set "+l.key+" in Administration")
+		}
+	}
+	return func() map[string]string {
+		set := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		out := map[string]string{}
+		for _, l := range legacyFlags {
+			v, from := "", ""
+			if l.env != "" && os.Getenv(l.env) != "" {
+				v, from = os.Getenv(l.env), l.env
+			}
+			if l.flag != "" && set[l.flag] {
+				v, from = *vals[l.flag], "-"+l.flag
+			}
+			if from == "" {
+				continue
+			}
+			if l.conv != nil {
+				v = l.conv(v)
+			}
+			out[l.key] = v
+			log.Printf("note: %s fixes the setting %s; it is stored now, so you can remove it and manage the setting in Administration", from, l.key)
+		}
+		return out
+	}
+}
+
 func serve(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	listen := fs.String("listen", ":8080", "address to listen on")
+	listen := fs.String("listen", envOr("GONEXT_LISTEN", ":8080"), "address to listen on (host:port)")
 	data := fs.String("data", defaultDataDir(), "data directory")
-	baseURL := fs.String("base-url", os.Getenv("GONEXT_BASE_URL"), "external URL of the server (optional, derived from requests otherwise)")
-	name := fs.String("name", envOr("GONEXT_NAME", "GoNext"), "name of this workspace, shown in the app bar, the apps, emails and 2FA entries")
-	cert := fs.String("tls-cert", "", "TLS certificate file (enables HTTPS)")
-	key := fs.String("tls-key", "", "TLS key file")
-	rescan := fs.Duration("rescan", 15*time.Minute, "interval for rescanning the data folders for external changes (0 = off)")
-	smtpHost := fs.String("smtp-host", os.Getenv("GONEXT_SMTP_HOST"), "SMTP server for password reset emails (optional)")
-	smtpPort := fs.Int("smtp-port", 587, "SMTP port (465 = TLS, otherwise STARTTLS)")
-	smtpUser := fs.String("smtp-user", os.Getenv("GONEXT_SMTP_USER"), "SMTP user name")
-	smtpFrom := fs.String("smtp-from", os.Getenv("GONEXT_SMTP_FROM"), "sender address, e.g. \"Cloud <cloud@example.com>\"")
-	proxies := fs.String("trusted-proxies", envOr("GONEXT_TRUSTED_PROXIES", server.DefaultTrustedProxies),
-		"reverse proxies (addresses or networks, comma separated, or \"none\") whose X-Forwarded-* headers are trusted")
-	diskReserve := fs.Int64("disk-reserve", 256<<20, "free disk space (bytes) uploads must leave on the data disk (-1 = no check)")
-	huddlePort := fs.Int("huddle-port", envInt("GONEXT_HUDDLE_PORT", 7882), "UDP port (and TCP fallback) for chat voice huddles (0 = no huddles)")
-	huddleIP := fs.String("huddle-ip", os.Getenv("GONEXT_HUDDLE_IP"), "public IP address(es) of the server for huddles, when it is behind NAT (comma separated)")
-	mailOpts := mailFlags(fs)
-	huddleSTUN := fs.String("huddle-stun", envOr("GONEXT_HUDDLE_STUN", "stun:stun.l.google.com:19302"), "STUN servers for huddles (comma separated, or \"none\")")
+	cert := fs.String("tls-cert", os.Getenv("GONEXT_TLS_CERT"), "TLS certificate file (enables HTTPS; usually a reverse proxy does this)")
+	key := fs.String("tls-key", os.Getenv("GONEXT_TLS_KEY"), "TLS key file")
+	overrides := legacyOverrides(fs)
 	fs.Parse(args)
-	cf := campfire.Options{HuddleIPs: splitList(*huddleIP), STUN: splitList(*huddleSTUN)}
-	if *huddlePort > 0 {
-		cf.HuddleListen = fmt.Sprintf(":%d", *huddlePort)
-	}
-	if *huddleSTUN == "none" {
-		cf.STUN = nil
-	}
-	trusted, err := server.ParseTrustedProxies(*proxies)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if *baseURL == "" {
-		log.Printf("note: -base-url is not set; the server address is taken from each request, and password reset emails are off")
-	}
 
-	srv, err := server.New(server.Config{DataDir: *data, BaseURL: *baseURL, Name: *name, RescanInterval: *rescan, TrustedProxies: trusted,
-		Modules: extraModules(moduleOptions{campfire: cf, mail: mailOpts(*smtpHost)}), DiskReserve: *diskReserve,
-		SMTP: server.SMTPConfig{Host: *smtpHost, Port: *smtpPort, User: *smtpUser, Password: os.Getenv("GONEXT_SMTP_PASSWORD"), From: *smtpFrom}})
+	srv, err := server.New(server.Config{DataDir: *data, Modules: extraModules(), Overrides: overrides(),
+		CanRestart: true, Version: version})
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer srv.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go srv.Run(ctx)
+	runCtx, cancelRun := context.WithCancel(ctx)
+	go srv.Run(runCtx)
 
 	hs := &http.Server{
 		Addr:              *listen,
@@ -172,21 +196,34 @@ func serve(args []string) {
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		hs.Shutdown(shutdownCtx)
-	}()
-
 	log.Printf("gonext %s listening on %s (data: %s)", version, *listen, *data)
-	if *cert != "" {
-		err = hs.ListenAndServeTLS(*cert, *key)
-	} else {
-		err = hs.ListenAndServe()
-	}
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+	errc := make(chan error, 1)
+	go func() {
+		if *cert != "" {
+			errc <- hs.ListenAndServeTLS(*cert, *key)
+		} else {
+			errc <- hs.ListenAndServe()
+		}
+	}()
+	restart := false
+	select {
+	case err := <-errc:
+		srv.Close()
 		log.Fatal(err)
+	case <-ctx.Done():
+	case <-srv.RestartRequested():
+		restart = true
+	}
+	cancelRun()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	hs.Shutdown(shutdownCtx)
+	cancel()
+	srv.Close()
+	if restart {
+		log.Printf("restarting")
+		if err := restartSelf(); err != nil {
+			log.Fatalf("restart failed: %v (start the server again)", err)
+		}
 	}
 }
 
@@ -220,6 +257,7 @@ func userCmd(sub string, args []string) {
 	email := fs.String("email", "", "email address")
 	password := fs.String("password", "", "password (prompted for when omitted)")
 	purge := fs.Bool("purge", false, "also delete the user's files")
+	off := fs.Bool("off", false, "user admin: take the administrator rights away")
 	resetLink := fs.Bool("reset-link", false, "create the user without a password and print a link to set one")
 	baseURL := fs.String("base-url", os.Getenv("GONEXT_BASE_URL"), "public server URL used in reset links")
 	fs.Parse(args)
@@ -293,6 +331,21 @@ func userCmd(sub string, args []string) {
 			log.Fatal(err)
 		}
 		fmt.Println("the account now has files, calendar and contacts")
+	case "admin":
+		need(1)
+		if *off {
+			err = srv.RemoveFromGroup(server.AdminGroup, fs.Arg(0))
+		} else {
+			err = srv.AddToGroup(server.AdminGroup, fs.Arg(0))
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		if *off {
+			fmt.Println("no longer an administrator")
+		} else {
+			fmt.Println("now an administrator")
+		}
 	case "del":
 		need(1)
 		if err := srv.DeleteUser(fs.Arg(0), *purge); err != nil {

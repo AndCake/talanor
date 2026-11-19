@@ -263,9 +263,9 @@ func humanSize(n int64) string {
 }
 
 func (s *Server) renderPublic(w http.ResponseWriter, status int, p publicPage) {
-	p.Server = s.cfg.Name
+	p.Server = s.name()
 	if p.Title == "" {
-		p.Title = s.cfg.Name
+		p.Title = s.name()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

@@ -289,7 +289,7 @@ func TestHuddleScreenShare(t *testing.T) {
 }
 
 func TestHuddlesOffAndAccess(t *testing.T) {
-	e := newEnv(t)
+	e := newEnv(t, Options{}) // no port (without options, the settings give the default port)
 	alice := e.login("alice", "secret-alice")
 	if alice.boot()["huddleOn"].(bool) {
 		t.Fatal("huddles on without a port")

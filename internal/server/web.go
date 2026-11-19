@@ -445,7 +445,7 @@ type bwPage struct {
 }
 
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
-	p.Server = s.cfg.Name
+	p.Server = s.name()
 	p.Prefix = s.prefix
 	p.NavItems = s.navFor(p.User)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -475,6 +475,10 @@ func safeRedirect(prefix, target string) string {
 }
 
 func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
+	if !s.hasUsers() {
+		http.Redirect(w, r, s.prefix+"/index.php/setup", http.StatusSeeOther)
+		return
+	}
 	if ws := s.webSessionFromRequest(r); ws != nil {
 		home := s.prefix + "/index.php/apps/files/"
 		if ws.user.Limited {
@@ -489,6 +493,10 @@ func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 	redirect := r.FormValue("redirect_url")
 	if r.Method != http.MethodPost {
+		if !s.hasUsers() {
+			http.Redirect(w, r, s.prefix+"/index.php/setup", http.StatusSeeOther)
+			return
+		}
 		if s.webSessionFromRequest(r) != nil {
 			http.Redirect(w, r, safeRedirect(s.prefix, redirect), http.StatusSeeOther)
 			return

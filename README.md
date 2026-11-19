@@ -16,11 +16,15 @@ dashboard, etc.).
 
 ```sh
 go build -o gonext .            # or ./build.sh for release binaries
-./gonext user add -display "Alice" -email alice@example.com alice   # prompts for a password
 ./gonext serve -listen :8080 -data ./data
 ```
 
-Then enter the server address in the app and log in with your browser.
+Open the server in a browser. On a new server you create the first account
+there: it becomes the **administrator**. Everything else — the workspace
+name, the server address, outgoing email, mail domain, chat huddles, users,
+groups and apps — is set up in **Administration** (the gear in the app bar,
+`/index.php/settings/admin`). Then enter the server address in the app and
+log in with your browser.
 
 ### HTTPS
 
@@ -41,16 +45,17 @@ cloud.example.com {
 }
 ```
 
-Set the public URL with `-base-url https://cloud.example.com` (recommended,
-and required for password reset emails). A sub-path such as
-`https://example.com/cloud` also works when the proxy forwards the full path.
-Without `-base-url`, the server derives its URL from each request.
+Set the public URL in Administration → General → Server address
+(`https://cloud.example.com`; recommended, and required for emails with
+links). A sub-path such as `https://example.com/cloud` also works when the
+proxy forwards the full path. Without it, the server derives its URL from
+each request.
 
 `X-Forwarded-For` / `-Host` / `-Proto` are only believed from trusted proxies:
 by default loopback and private networks (`127.0.0.0/8`, `10.0.0.0/8`,
-`172.16.0.0/12`, `192.168.0.0/16`, `::1`, `fc00::/7`). Change the list with
-`-trusted-proxies 192.0.2.10,10.1.0.0/16`, or `-trusted-proxies none` when
-the server is reachable directly. The proxy must send `X-Forwarded-For`
+`172.16.0.0/12`, `192.168.0.0/16`, `::1`, `fc00::/7`). Change the list in
+Administration → General → Trusted reverse proxies, or enter `none` when the
+server is reachable directly. The proxy must send `X-Forwarded-For`
 (Caddy does by default; with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), otherwise
 all clients look like the proxy to the login rate limit.
@@ -76,16 +81,40 @@ Binaries land in `dist/` together with a `SHA256SUMS` file. `armhf` means
 ARMv7 (Raspberry Pi 2 and later on a 32-bit OS); `armv6` is for the Pi Zero
 and Pi 1.
 
+### Administration
+
+Administrators (members of the group `admin`) see **Administration** in the
+app bar:
+
+- **Users**: create accounts (with a password, or a link that lets the
+  person choose one — emailed when outgoing email is set up), edit name,
+  email, quota and groups, set a password or create a reset link, turn off
+  2FA after a lost phone, log out all devices, turn chat-only members into
+  full accounts, delete accounts.
+- **Groups**: create groups and manage members. Members of `admin` are
+  administrators; the last administrator cannot be removed.
+- **General**: workspace name, server address, trusted proxies, free disk
+  space to keep, rescan interval.
+- **Outgoing email**: the SMTP server (smarthost), with a test email.
+- **Mail** and **Chat**: the mail domain and SMTP listener, aliases and the
+  DNS check; voice huddle port, public IPs and STUN servers.
+- **Apps**: switch modules on and off.
+
+Settings are stored in the database. Settings marked *restart* are read at
+startup: the page then offers **Restart now** (the process replaces itself,
+so systemd and similar keep tracking it).
+
+On a server from before the administration existed, the oldest full account
+becomes the administrator at the first start. The old `serve` flags and
+environment variables (`-base-url`, `-smtp-host`, `GONEXT_SMTP_PASSWORD`,
+`-mail-domain`, `-huddle-port`, …) still work: a given one is stored and
+shown read only in the administration. Once stored, remove it from the
+service file and manage the setting in the browser.
+
 ### Commands
 
 ```
-gonext serve  [-listen :8080] [-data ./data] [-base-url URL] [-name GoNext]
-              [-tls-cert F -tls-key F] [-rescan 15m]
-              [-trusted-proxies LIST|none] [-disk-reserve 268435456]
-              [-smtp-host H -smtp-port 587 -smtp-user U -smtp-from "Name <addr>"]
-              [-huddle-port 7882] [-huddle-ip PUBLIC_IP] [-huddle-stun URL,…|none]
-              [-mail-domain D -mail-hostname mx.D -smtp-listen 127.0.0.1:2525 -smtp-proxy-protocol=true]
-              [-mail-tls-cert F -mail-tls-key F -mail-max-size 26214400 -mail-dnsbl ZONE,…]
+gonext serve  [-listen :8080] [-data ./data] [-tls-cert F -tls-key F]
 gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
 gonext user passwd [-password P] <user>
 gonext user reset-link [-base-url URL] <user>
@@ -93,21 +122,19 @@ gonext user quota  <user> <bytes|-1>
 gonext user del    [-purge] <user>
 gonext user 2fa-off <user>         # turn off two-factor authentication (lost phone)
 gonext user promote <user>         # give a chat-only member files, calendar and contacts
+gonext user admin [-off] <user>    # make (or unmake) an administrator
 gonext user list
-gonext mail check [-mail-domain D] [-smtp-host H] [-probe]   # DNS records (and port 25) for mail
-gonext mail alias add|del|list [-mail-domain D] [<address> [<user>]]
+gonext module list|enable|disable [<module>]
+gonext mail check [-probe]         # DNS records (and port 25) for the mail domain
+gonext mail alias add|del|list [<address> [<user>]]
 gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
 gonext version
 ```
 
-All commands accept `-data` (default `$GONEXT_DATA` or `./data`).
-
-Huddle settings can also come from `$GONEXT_HUDDLE_PORT`, `$GONEXT_HUDDLE_IP`
-and `$GONEXT_HUDDLE_STUN` (default `stun:stun.l.google.com:19302`, used by
-browsers and the server to find their public addresses).
-
-`-name` is the name of this workspace, shown in the app bar, page titles, the
-Tasks app, emails and authenticator apps (default `$GONEXT_NAME` or `GoNext`).
+All commands accept `-data` (default `$GONEXT_DATA` or `./data`); `serve`
+listens on `$GONEXT_LISTEN` or `:8080` by default. The user commands are
+there for scripts and emergencies; everything they do is also in the
+administration.
 
 ## Connecting the apps
 
@@ -230,27 +257,25 @@ Passwords page uses a strict Content-Security-Policy.
 
 ### Password resets
 
-"Forgot password?" on the login page sends a reset link by email when SMTP
-and `-base-url` are configured (the link always uses `-base-url`, never an
-address taken from the request):
+"Forgot password?" on the login page sends a reset link by email when
+outgoing email and the server address are set up in the administration (the
+link always uses the configured address, never one taken from the request).
+For the SMTP server, port 465 uses TLS directly; other ports use STARTTLS.
+
+Without email, or when moving users from another server, an administrator
+creates a link instead: Administration → Users → the user → "Create a link
+to set a new password" (valid for 7 days). A new account created without a
+password gets such a link (emailed to the person when possible), so the user
+picks their own. From the command line:
 
 ```sh
-GONEXT_SMTP_PASSWORD=… ./gonext serve -smtp-host mail.example.com -smtp-port 587 \
-  -smtp-user cloud@example.com -smtp-from "Cloud <cloud@example.com>"
+./gonext user reset-link alice
+./gonext user add -reset-link -email bob@example.com bob
 ```
 
-Port 465 uses TLS directly; other ports use STARTTLS. Without SMTP, or when
-moving users from another server, the administrator creates a link instead:
-
-```sh
-./gonext user reset-link -base-url https://cloud.example.com alice      # valid for 7 days
-./gonext user add -reset-link -email bob@example.com -base-url https://cloud.example.com bob
-```
-
-`user add -reset-link` creates the account without a usable password, so
-the user picks their own. Reset links work once. Using one logs out all of
-the user's browser sessions. The reset page also offers (checked by
-default) to log out all devices: app passwords and Bitwarden clients.
+Reset links work once. Using one logs out all of the user's browser
+sessions. The reset page also offers (checked by default) to log out all
+devices: app passwords and Bitwarden clients.
 
 ## Tasks (kanban boards)
 
@@ -367,8 +392,8 @@ phones and desktops:
   a full screen button. The room notes when a huddle started and ended (how
   long, who took part). Starting a huddle notifies the people whose
   notification level for the room is "Everything". Media uses **one port, UDP 7882** (TCP 7882 as a fallback):
-  forward it to the server and, behind NAT, give the public address with
-  `-huddle-ip`. `-huddle-port 0` turns huddles off. Browsers allow the
+  forward it to the server and, behind NAT, give the public address in
+  Administration → Chat (port 0 there turns huddles off). Browsers allow the
   microphone only over HTTPS (or on localhost).
 - **Notifications**: Web Push while you are away (Profile → Notifications on
   this device), per room as you choose with the bell in the room header:
@@ -383,8 +408,8 @@ phones and desktops:
   days, also as a QR code), optionally for a private room. Whoever opens the
   link picks a name and password and gets a **chat-only account**: they can
   use the chat and their account page in the browser, nothing else (no files,
-  WebDAV, CalDAV/CardDAV, app passwords). `gonext user list` marks them;
-  `gonext user promote <user>` turns one into a full account.
+  WebDAV, CalDAV/CardDAV, app passwords). Administration → Users marks them
+  "chat only" and turns one into a full account ("Make a full account").
 
 Live updates use one Server-Sent Events stream per tab, so no WebSocket setup
 is needed in a reverse proxy (it must not buffer responses; nginx honours
@@ -393,11 +418,12 @@ is needed in a reverse proxy (it must not buffer responses; nginx honours
 ## Mail
 
 `/index.php/apps/mail/` is email for **one domain** of your own
-(`-mail-domain example.com`). Without that flag the Mail app stays hidden.
+(Administration → Mail → Mail domain, then restart). Without a domain the
+Mail app stays hidden.
 
 - **Addresses**: every full account receives mail as `username@example.com`.
   `username+anything@` works too (handy for sign-ups). Aliases point other
-  addresses at an account: `gonext mail alias add info robert`. People can
+  addresses at an account (Administration → Mail → Aliases). People can
   send from their own address and from their aliases. Chat-only members have
   no mailbox.
 - **Web mail**: Inbox, Drafts, Sent, Archive, Junk, Trash and your own
@@ -447,11 +473,11 @@ is needed in a reverse proxy (it must not buffer responses; nginx honours
   - Mail that fails the sender domain's DMARC policy `p=reject` is refused.
   - Doubtful mail goes to Junk: DMARC `quarantine` failures, SPF failures
     without a valid signature, addresses on DNS block lists (optional,
-    `-mail-dnsbl`), and mail claiming to come from your own domain that
+    Administration → Mail), and mail claiming to come from your own domain that
     doesn't pass DMARC.
   - A warning sits above messages whose sender could not be verified.
-- **Sending** goes through the SMTP server you configure with `-smtp-host`
-  (a relay such as smtp2go). Mail to other people on your own server is
+- **Sending** goes through the SMTP server set in Administration → Outgoing
+  email (a relay such as smtp2go). Mail to other people on your own server is
   delivered directly. When the relay is unreachable, messages wait and are
   retried for three days ("… waiting to be sent" in the sidebar). If a
   message cannot be delivered, a notice lands in your Inbox.
@@ -573,52 +599,45 @@ It reconnects by itself after network outages. While the tunnel or your
 server is down, senders get "try again later". They keep the mail and retry
 for several days, so short outages lose nothing.
 
-#### 5. Start gonext with mail
+#### 5. Turn mail on in gonext
 
-```sh
-GONEXT_SMTP_PASSWORD='…' ./gonext serve -base-url https://cloud.example.com \
-  -mail-domain example.com \
-  -smtp-host mail.smtp2go.com -smtp-port 587 -smtp-user gonext \
-  -smtp-from "Cloud <cloud@example.com>"
-```
+In Administration:
 
-- `-smtp-listen` defaults to `127.0.0.1:2525` (the tunnel's end), and
-  `-smtp-proxy-protocol` defaults to on. Connections without a PROXY
-  header, or not from `-trusted-proxies` (localhost is trusted by default),
+1. **General → Server address**: `https://cloud.example.com`.
+2. **Outgoing email**: SMTP server `mail.smtp2go.com`, port 587, the smtp2go
+   user and password, sender `Cloud <cloud@example.com>`. "Send a test
+   email" checks it.
+3. **Mail → Mail domain**: `example.com`, then **Restart now**.
+
+The other Mail settings:
+
+- **SMTP listen address** defaults to `127.0.0.1:2525` (the tunnel's end),
+  and **PROXY protocol header** is on. Connections without a PROXY header,
+  or not from a trusted proxy (General; localhost is trusted by default),
   are dropped.
-- `-mail-hostname` defaults to `mx.<domain>`. Set it if your MX host has
+- **MX host name** defaults to `mx.<domain>`. Set it if your MX host has
   another name.
-- `-mail-tls-cert` / `-mail-tls-key` enable STARTTLS for incoming mail with
+- **STARTTLS certificate / key file** enable STARTTLS for incoming mail with
   a certificate for the MX host name. For example, copy the certificate of
   `mx.example.com` from the VPS (certbot), or use any certificate you
   already have for that name; files are re-read when they change. Without
   one, mail still arrives, just unencrypted between the sender and you.
-- `-mail-max-size` (default 25 MB) limits incoming and outgoing messages.
-- `-mail-dnsbl zen.spamhaus.org` turns on block lists. Spamhaus doesn't
-  answer queries through big public resolvers (8.8.8.8, 1.1.1.1). Use your
-  own resolver, or skip it.
-- Every flag also works as an environment variable: `GONEXT_MAIL_DOMAIN`,
-  `GONEXT_MAIL_HOSTNAME`, `GONEXT_SMTP_LISTEN`, `GONEXT_SMTP_PROXY_PROTOCOL`,
-  `GONEXT_MAIL_TLS_CERT`, `GONEXT_MAIL_TLS_KEY` and `GONEXT_MAIL_DNSBL`.
+- **Largest message** (default 25 MB) limits incoming and outgoing messages.
+- **DNS block lists** (`zen.spamhaus.org`) turns on block lists. Spamhaus
+  doesn't answer queries through big public resolvers (8.8.8.8, 1.1.1.1).
+  Use your own resolver, or skip it.
 
 Other mail servers expect `postmaster@` (and often `abuse@`) to reach a
-person:
-
-```sh
-./gonext mail alias add -mail-domain example.com postmaster robert
-./gonext mail alias add -mail-domain example.com abuse robert
-```
+person: add them under Administration → Mail → Aliases (or
+`./gonext mail alias add postmaster robert`).
 
 #### 6. Check and test
 
-```sh
-./gonext mail check -mail-domain example.com -smtp-host mail.smtp2go.com -probe
-```
-
-This checks MX, the MX host's address, SPF, DMARC and postmaster@. With
-`-probe` it also connects to port 25 of `mx.example.com` and expects
-gonext's greeting, which tests HAProxy and the tunnel end to end. The same
-checks (without the probe) are under **Domain setup** in the Mail app. DNS
+Administration → Mail → **Check DNS records** checks MX, the MX host's
+address, SPF, DMARC and postmaster@. **Check with a test connection to port
+25** also connects to port 25 of `mx.example.com` and expects gonext's
+greeting, which tests HAProxy and the tunnel end to end. The same from the
+command line: `./gonext mail check -probe`. DNS
 changes can take a while to show up.
 
 Then:
@@ -639,19 +658,19 @@ Then:
     HAProxy isn't running.
   - "Connected, but no greeting": the tunnel is down
     (`systemctl status gonext-mail-tunnel`), or gonext doesn't listen on
-    `-smtp-listen`.
+    the SMTP listen address.
 - **gonext logs "not a trusted proxy" or "missing or invalid PROXY protocol
   header".** Something other than HAProxy-through-the-tunnel connects to
   the listener, or HAProxy lacks `send-proxy-v2`. For a quick local test
-  without HAProxy, use `-smtp-proxy-protocol=false` (never with the
+  without HAProxy, turn off the PROXY protocol setting (never with the
   listener reachable from outside).
 - **Incoming mail lands in Junk.** Open it. The line below the message shows
   the sender checks, and "Not spam" moves it back.
 - **Sent mail lands in the recipient's spam.** Check that the smtp2go domain
   verification is complete, that there is exactly one SPF record with
   `include:spf.smtp2go.com`, and that DMARC exists.
-- **"Sending to other domains is not set up".** `-smtp-host` (and
-  `-smtp-from`) are missing.
+- **"Sending to other domains is not set up".** The SMTP server (and the
+  sender) are missing in Administration → Outgoing email.
 
 ## Passwords app and Murena backups
 
@@ -785,7 +804,8 @@ with an email address get a notice for every newly connected device.
   password with it.
 - **Storage limits.** Uploads (WebDAV, chunks, public upload links, web
   uploads, notes, task attachments) stop at the user's quota, also without a
-  `Content-Length`, and always leave `-disk-reserve` bytes (256 MiB) free on
+  `Content-Length`, and always leave the free disk space set in
+  Administration → General (256 MiB) free on
   the data disk.
 - **Headers.** Every response sends `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin` and a basic
@@ -859,7 +879,7 @@ Every new user gets a "Personal" calendar and a "Contacts" address book.
 
 Files added, changed or deleted directly on disk are picked up when their
 folder is listed, by a full scan at startup, and by a rescan every 15
-minutes (`-rescan`).
+minutes (Administration → General → Rescan interval).
 
 ## Limitations
 

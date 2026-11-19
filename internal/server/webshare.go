@@ -197,7 +197,7 @@ func (s *Server) handleWebShare(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Referrer-Policy", "same-origin")
-	page.Server, page.Prefix = s.cfg.Name, s.prefix
+	page.Server, page.Prefix = s.name(), s.prefix
 	w.WriteHeader(status)
 	if err := shareTmpl.ExecuteTemplate(w, "share", page); err != nil {
 		s.log.Printf("template share: %v", err)

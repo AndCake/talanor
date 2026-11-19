@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -64,7 +65,10 @@ func TestTrustedProxies(t *testing.T) {
 	if _, err := ParseTrustedProxies("nonsense"); err == nil {
 		t.Fatal("invalid proxy accepted")
 	}
-	s.cfg.TrustedProxies = none
+	_ = none
+	if err := s.SetSetting("general.trusted_proxies", "none"); err != nil {
+		t.Fatal(err)
+	}
 	if got := s.baseURL(req("127.0.0.1:4000", "", "cloud.example.org")); got != "http://cloud.example.com" {
 		t.Errorf("proxy trusted with -trusted-proxies none: %s", got)
 	}
@@ -250,11 +254,11 @@ func TestDiskReserve(t *testing.T) {
 	if free <= 0 {
 		t.Skip("free disk space unknown")
 	}
-	e.s.cfg.DiskReserve = free + 1<<30 // pretend the disk is full
+	e.s.SetSetting("general.disk_reserve", strconv.FormatInt(free+1<<30, 10)) // pretend the disk is full
 	if code := chunkedPut(t, e, "/remote.php/dav/files/alice/x.bin", []byte("hello")); code != http.StatusInsufficientStorage {
 		t.Errorf("write on full disk: %d", code)
 	}
-	e.s.cfg.DiskReserve = -1
+	e.s.SetSetting("general.disk_reserve", "off")
 	if code := chunkedPut(t, e, "/remote.php/dav/files/alice/x.bin", []byte("hello")); code != 201 {
 		t.Errorf("write with reserve off: %d", code)
 	}

@@ -593,7 +593,7 @@ func (s *Server) handleWebContactDupes(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	page := dupesPage{webPage: s.newWebPage(ws, "Duplicate contacts", "contacts"), Book: q.Get("book")}
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	page.Msg, page.Err = q.Get("msg"), q.Get("err")
 	page.Back = s.contactsListURL(page.Book, "", "", "")
 	var err error

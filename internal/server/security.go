@@ -54,7 +54,7 @@ func ParseTrustedProxies(s string) ([]netip.Prefix, error) {
 
 func (s *Server) trustedProxy(a netip.Addr) bool {
 	a = a.Unmap()
-	for _, p := range s.cfg.TrustedProxies {
+	for _, p := range s.live().trusted {
 		if p.Contains(a) {
 			return true
 		}
@@ -292,10 +292,7 @@ var errQuota = errors.New("not enough storage space")
 // diskReserve is kept free on the data disk: uploads that would eat into
 // it are refused (also protects the database from a full disk).
 func (s *Server) diskReserve() int64 {
-	if s.cfg.DiskReserve != 0 {
-		return s.cfg.DiskReserve
-	}
-	return 256 << 20
+	return s.live().diskReserve
 }
 
 // writeLimit returns how many bytes may be written for u, when the write
@@ -354,7 +351,7 @@ func (s *Server) setSecurityHeaders(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Content-Security-Policy", "base-uri 'none'; object-src 'none'; frame-ancestors 'self'")
-	if r.TLS != nil || (s.fromTrustedProxy(r) && s.isHTTPS(r)) || strings.HasPrefix(s.cfg.BaseURL, "https://") {
+	if r.TLS != nil || (s.fromTrustedProxy(r) && s.isHTTPS(r)) || strings.HasPrefix(s.configuredBaseURL(), "https://") {
 		h.Set("Strict-Transport-Security", "max-age=31536000")
 	}
 }

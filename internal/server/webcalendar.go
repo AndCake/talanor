@@ -345,7 +345,7 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 		Today:    calMonthURL(s.prefix, ""),
 		Weekdays: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}}
 	page.Wide = true
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	page.Msg, page.Err = r.URL.Query().Get("msg"), r.URL.Query().Get("err")
 
 	cols, err := s.listCollections(u, kindCal)
@@ -751,7 +751,7 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 	u := ws.user
 	loc, _ := s.webTZ(u)
 	page := eventPage{webPage: s.newWebPage(ws, "Event", "calendar"), TZ: loc.String(), RepeatOptions: repeatOptions, CanInvite: s.schedulingOn()}
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	cols, _ := s.listCollections(u, kindCal)
 	for _, c := range cols {
 		if hasEvents(c) && !c.ReadOnly {

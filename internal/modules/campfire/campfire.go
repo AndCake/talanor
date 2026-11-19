@@ -51,13 +51,15 @@ type Module struct {
 	typing typingState
 	sfu    *sfu
 	opts   Options
+	fixed  bool // options given to New (tests), not from the settings
 }
 
-// New returns the Campfire module.
+// New returns the Campfire module. Without options it takes them from the
+// administration's settings (section "campfire") at startup.
 func New(opts ...Options) server.Module {
 	m := &Module{}
 	if len(opts) > 0 {
-		m.opts = opts[0]
+		m.opts, m.fixed = opts[0], true
 	}
 	return m
 }
@@ -72,6 +74,10 @@ func (m *Module) Init(h *server.Host) error {
 		return err
 	}
 	m.h, m.st, m.hub = h, &store{db: h.DB()}, newHub()
+	m.addSettings()
+	if !m.fixed {
+		m.opts = optionsFromSettings(h)
+	}
 	m.sfu = newSFU(m, m.opts)
 	m.hub.onGone = m.sfu.clientGone
 	if err := m.st.ensureDefaultRoom(); err != nil {

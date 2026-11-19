@@ -36,7 +36,7 @@ type SMTPConfig struct {
 func (c SMTPConfig) enabled() bool { return c.Host != "" && c.From != "" }
 
 func (s *Server) sendMail(to, subject, body string) error {
-	c := s.cfg.SMTP
+	c := s.smtp()
 	if !c.enabled() {
 		return errors.New("email is not configured")
 	}
@@ -56,7 +56,7 @@ func (s *Server) sendMail(to, subject, body string) error {
 // When some recipients are refused, the message still goes to the others
 // and the error is a *RcptError listing the refused ones.
 func (s *Server) sendRaw(envFrom string, rcpts []string, msg []byte) error {
-	c := s.cfg.SMTP
+	c := s.smtp()
 	if !c.enabled() {
 		return errors.New("email is not configured")
 	}
@@ -180,7 +180,8 @@ func (s *Server) ResetLink(username, base string) (string, error) {
 		return "", err
 	}
 	if base == "" {
-		base = s.cfg.BaseURL
+		// The configured address already contains the path prefix.
+		return s.configuredBaseURL() + "/index.php/login/reset/" + token, nil
 	}
 	return strings.TrimRight(base, "/") + s.prefix + "/index.php/login/reset/" + token, nil
 }
@@ -216,7 +217,7 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <p><a href="{{.Prefix}}/index.php/login">Back to login</a></p>
 {{else if not .MailEnabled}}
 <p>This server cannot send emails. Please ask your administrator for a password reset link.</p>
-<p class="muted">Administrators create one with <code>gonext user reset-link &lt;username&gt;</code>.</p>
+<p class="muted">Administrators create one in Administration → Users.</p>
 <p><a href="{{.Prefix}}/index.php/login">Back to login</a></p>
 {{else}}
 <p class="muted">Enter your username or email address. You will get a link to choose a new password.</p>
@@ -352,7 +353,7 @@ type accountPage struct {
 }
 
 func (s *Server) renderAccount(w http.ResponseWriter, status int, name string, p accountPage) {
-	p.Server = s.cfg.Name
+	p.Server = s.name()
 	p.Prefix = s.prefix
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -370,7 +371,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, status int, name string, p
 func (s *Server) handleForgot(w http.ResponseWriter, r *http.Request) {
 	// Reset links are only emailed with a configured server address: one
 	// derived from the request could be pointed at another site.
-	page := accountPage{webPage: webPage{Title: "Reset password"}, MailEnabled: s.cfg.SMTP.enabled() && s.cfg.BaseURL != ""}
+	page := accountPage{webPage: webPage{Title: "Reset password"}, MailEnabled: s.smtp().enabled() && s.configuredBaseURL() != ""}
 	if r.Method != http.MethodPost || !page.MailEnabled {
 		s.renderAccount(w, http.StatusOK, "forgot", page)
 		return
@@ -392,12 +393,12 @@ func (s *Server) handleForgot(w http.ResponseWriter, r *http.Request) {
 	if recent == 0 {
 		token, err := s.createResetToken(u, resetLinkTTLEmail)
 		if err == nil {
-			link := s.cfg.BaseURL + "/index.php/login/reset/" + token
+			link := s.configuredBaseURL() + "/index.php/login/reset/" + token
 			body := fmt.Sprintf("Hello %s,\n\nsomeone (hopefully you) asked to reset the password of your account %q on %s.\n\n"+
 				"Open this link to choose a new password (valid for one hour):\n%s\n\nIf you did not ask for this, you can ignore this email.\n",
-				u.DisplayName, u.Username, s.cfg.Name, link)
+				u.DisplayName, u.Username, s.name(), link)
 			go func() {
-				if err := s.sendMail(u.Email, s.cfg.Name+": reset your password", body); err != nil {
+				if err := s.sendMail(u.Email, s.name()+": reset your password", body); err != nil {
 					s.log.Printf("password reset mail to %s failed: %v", u.Username, err)
 				}
 			}()

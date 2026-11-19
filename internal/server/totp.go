@@ -181,8 +181,8 @@ func (s *Server) checkSecondFactor(uid int64, code string) bool {
 
 // totpURI returns the otpauth:// URI for authenticator apps.
 func (s *Server) totpURI(u *User, secret string) string {
-	label := url.PathEscape(s.cfg.Name + ":" + u.Username)
-	q := url.Values{"secret": {secret}, "issuer": {s.cfg.Name}, "algorithm": {"SHA1"},
+	label := url.PathEscape(s.name() + ":" + u.Username)
+	q := url.Values{"secret": {secret}, "issuer": {s.name()}, "algorithm": {"SHA1"},
 		"digits": {fmt.Sprint(totpDigits)}, "period": {fmt.Sprint(totpStep)}}
 	return "otpauth://totp/" + label + "?" + q.Encode()
 }

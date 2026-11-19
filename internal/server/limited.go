@@ -52,6 +52,9 @@ func limitedDenied(r *http.Request, u *User, basicAuth bool) bool {
 // navFor is the app bar of u.
 func (s *Server) navFor(u *User) []NavItem {
 	if u == nil || !u.Limited {
+		if s.IsAdmin(u) {
+			return append(append([]NavItem(nil), s.nav...), NavItem{Title: "Administration", Path: "/settings/admin", ID: "admin", Icon: iconAdmin})
+		}
 		return s.nav
 	}
 	var out []NavItem

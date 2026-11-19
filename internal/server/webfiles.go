@@ -461,7 +461,7 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		return
 	}
 
-	page.Server, page.Prefix = s.cfg.Name, s.prefix
+	page.Server, page.Prefix = s.name(), s.prefix
 	page.Dir = "/" + dir
 	page.Self = s.filesURL(dir, q, typ)
 	page.ClearHref = s.filesURL(dir, "", typ)

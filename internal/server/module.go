@@ -345,7 +345,7 @@ func (h *Host) Users() ([]*User, error) { return h.s.ListUsers() }
 func (h *Host) UserByName(name string) (*User, error) { return h.s.UserByName(name) }
 
 // ServerName is the name of this workspace (-name).
-func (h *Host) ServerName() string { return h.s.cfg.Name }
+func (h *Host) ServerName() string { return h.s.name() }
 
 // QRCode renders text as a QR code PNG data: URI ("" on failure).
 func (h *Host) QRCode(text string) string { return qrDataURI(text) }
@@ -417,7 +417,7 @@ func (h *Host) SendRaw(envFrom string, rcpts []string, msg []byte) error {
 }
 
 // MailConfigured tells whether an SMTP server for outgoing mail is set.
-func (h *Host) MailConfigured() bool { return h.s.cfg.SMTP.enabled() }
+func (h *Host) MailConfigured() bool { return h.s.smtp().enabled() }
 
 // ContactEmail is an email address from a user's address books.
 type ContactEmail struct {
@@ -534,6 +534,47 @@ func (h *Host) CollectContact(u *User, name, email string) (bool, error) {
 	}
 	return true, nil
 }
+
+// AddSettings adds a page of settings to the administration. The
+// section's id defaults to the module id; values are read with Setting.
+// Settings of a module are only shown while it is enabled.
+func (h *Host) AddSettings(sec SettingsSection) {
+	if sec.ID == "" {
+		sec.ID = h.info.ID
+	}
+	if sec.Title == "" {
+		sec.Title = h.info.Name
+	}
+	if sec.Order == 0 {
+		sec.Order = 100
+	}
+	sec.module = h.info.ID
+	h.s.addSettingsSection(sec)
+}
+
+// Setting returns a setting of the module ("domain"), or of another
+// section when the key contains a dot ("email.smtp_host").
+func (h *Host) Setting(key string) string {
+	if !strings.Contains(key, ".") {
+		key = h.info.ID + "." + key
+	}
+	return h.s.Setting(key)
+}
+
+// SettingBool returns a SettingBool setting.
+func (h *Host) SettingBool(key string) bool { return h.Setting(key) == "1" }
+
+// SettingSize returns a SettingSize setting in bytes (-1 = no limit).
+func (h *Host) SettingSize(key string) int64 {
+	n, err := ParseSize(h.Setting(key))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// IsAdmin tells whether u is an administrator.
+func (h *Host) IsAdmin(u *User) bool { return h.s.IsAdmin(u) }
 
 // DataDir is the server's data directory.
 func (h *Host) DataDir() string { return h.s.cfg.DataDir }

@@ -119,12 +119,12 @@ func (s *Server) handleTasksApp(w http.ResponseWriter, r *http.Request, name str
 		nav := string(navLinks(s.prefix, "tasks", s.nav))
 		// The server name and app bar are part of the cached files, so they
 		// count for the service worker's cache version too.
-		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(tasksVersion()+"-"+md5Hex([]byte(s.cfg.Name + "\x00" + nav))[:6]))
+		data = bytes.ReplaceAll(data, []byte("__VERSION__"), []byte(tasksVersion()+"-"+md5Hex([]byte(s.name() + "\x00" + nav))[:6]))
 		if name == "manifest.webmanifest" {
-			js, _ := json.Marshal(s.cfg.Name)
+			js, _ := json.Marshal(s.name())
 			data = bytes.ReplaceAll(data, []byte("__SERVER__"), js[1:len(js)-1])
 		} else {
-			data = bytes.ReplaceAll(data, []byte("__SERVER__"), []byte(htmlEscaper.Replace(s.cfg.Name)))
+			data = bytes.ReplaceAll(data, []byte("__SERVER__"), []byte(htmlEscaper.Replace(s.name())))
 		}
 		data = bytes.ReplaceAll(data, []byte("__NAV__"), []byte(nav))
 	}

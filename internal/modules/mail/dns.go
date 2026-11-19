@@ -22,7 +22,7 @@ type Check struct {
 func (m *Module) CheckDNS(ctx context.Context, probe bool) []Check {
 	d, host := m.opts.Domain, m.opts.Hostname
 	if d == "" {
-		return []Check{{Name: "Mail domain", Status: "fail", Hint: "Set -mail-domain (or GONEXT_MAIL_DOMAIN)."}}
+		return []Check{{Name: "Mail domain", Status: "fail", Hint: "Set the mail domain in Administration → Mail and restart."}}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -69,8 +69,9 @@ func (m *Module) CheckDNS(ctx context.Context, probe bool) []Check {
 
 	// SPF
 	want := "v=spf1 include:<SPF domain of your SMTP relay> -all"
-	if m.opts.SPFInclude != "" {
-		want = "v=spf1 include:" + m.opts.SPFInclude + " -all"
+	spfInclude := m.spfInclude()
+	if spfInclude != "" {
+		want = "v=spf1 include:" + spfInclude + " -all"
 	}
 	c = Check{Name: "SPF", Record: d + ". TXT \"" + want + "\""}
 	txts, _ := m.res.LookupTXT(ctx, d)
@@ -87,8 +88,8 @@ func (m *Module) CheckDNS(ctx context.Context, probe bool) []Check {
 		c.Status, c.Found, c.Hint = "fail", strings.Join(spfs, " | "), "There must be exactly one SPF record; merge them."
 	default:
 		c.Found, c.Status = spfs[0], "ok"
-		if m.opts.SPFInclude != "" && !strings.Contains(strings.ToLower(spfs[0]), "include:"+strings.ToLower(m.opts.SPFInclude)) {
-			c.Status, c.Hint = "warn", "The SPF record does not allow the SMTP relay ("+m.opts.SPFInclude+")."
+		if spfInclude != "" && !strings.Contains(strings.ToLower(spfs[0]), "include:"+strings.ToLower(spfInclude)) {
+			c.Status, c.Hint = "warn", "The SPF record does not allow the SMTP relay ("+spfInclude+")."
 		}
 	}
 	out = append(out, c)

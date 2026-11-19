@@ -72,12 +72,13 @@ type Options struct {
 
 // Module is the Mail module.
 type Module struct {
-	h    *server.Host
-	st   *store
-	hub  *hub
-	opts Options
-	res  Resolver
-	rate rateLimiter
+	h     *server.Host
+	st    *store
+	hub   *hub
+	opts  Options
+	fixed bool // options given to New (tests), not from the settings
+	res   Resolver
+	rate  rateLimiter
 
 	sendMu   sync.Mutex    // one outbox run at a time
 	kick     chan struct{} // starts an outbox run
@@ -86,12 +87,18 @@ type Module struct {
 	ready    chan struct{}
 }
 
-// New returns the Mail module.
+// New returns the Mail module. Without options it takes them from the
+// administration's settings (section "mail") at startup.
 func New(opts ...Options) server.Module {
 	m := &Module{kick: make(chan struct{}, 1), ready: make(chan struct{})}
 	if len(opts) > 0 {
-		m.opts = opts[0]
+		m.opts, m.fixed = opts[0], true
+		m.normalize()
 	}
+	return m
+}
+
+func (m *Module) normalize() {
 	o := &m.opts
 	o.Domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(o.Domain), "."))
 	if o.Hostname == "" && o.Domain != "" {
@@ -105,7 +112,17 @@ func New(opts ...Options) server.Module {
 	if m.res == nil {
 		m.res = net.DefaultResolver
 	}
-	return m
+}
+
+// spfInclude is the include: the SPF record needs for the smarthost.
+func (m *Module) spfInclude() string {
+	if m.opts.SPFInclude != "" || m.fixed {
+		return m.opts.SPFInclude
+	}
+	if strings.Contains(strings.ToLower(m.h.Setting("email.smtp_host")), "smtp2go") {
+		return "spf.smtp2go.com"
+	}
+	return ""
 }
 
 func (m *Module) Info() server.ModuleInfo {
@@ -122,8 +139,15 @@ func (m *Module) Init(h *server.Host) error {
 	}
 	m.h, m.hub = h, newHub()
 	m.st = &store{db: h.DB(), h: h}
+	m.addSettings()
+	if !m.fixed {
+		m.opts = Options{Domain: h.Setting("domain"), Hostname: h.Setting("hostname"), Listen: h.Setting("listen"),
+			ProxyProtocol: h.SettingBool("proxy_protocol"), TLSCert: h.Setting("tls_cert"), TLSKey: h.Setting("tls_key"),
+			MaxSize: h.SettingSize("max_size"), DNSBL: server.SplitList(h.Setting("dnsbl"))}
+		m.normalize()
+	}
 	if m.opts.Domain == "" {
-		h.Logf("no mail domain set (-mail-domain); mail is off")
+		h.Logf("no mail domain set (Administration → Mail); mail is off")
 		return nil
 	}
 	h.AddUsage(m.st.usage)
@@ -224,7 +248,7 @@ func (m *Module) AddAlias(address, username string) error {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if !strings.Contains(address, "@") {
 		if m.opts.Domain == "" {
-			return errors.New("give the full address, or set -mail-domain")
+			return errors.New("give the full address, or set the mail domain")
 		}
 		address += "@" + m.opts.Domain
 	}

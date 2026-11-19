@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +50,16 @@ type Config struct {
 	Logger      *log.Logger
 	// Modules are added to the built-in ones (Files, Calendar, …).
 	Modules []Module
+	// Overrides fix settings ("email.smtp_host" -> value) from outside,
+	// e.g. from the old command line flags; they are stored as well when
+	// no value is stored yet. The fields above (Name, BaseURL, SMTP, …)
+	// also override the settings when set, without being stored.
+	Overrides map[string]string
+	// CanRestart tells that the program restarts the server when
+	// RestartRequested fires (the admin pages then offer a restart).
+	CanRestart bool
+	// Version of the program, shown in the administration.
+	Version string
 }
 
 type Server struct {
@@ -83,21 +92,19 @@ type Server struct {
 	addrSources  []func(u *User) []string   // users' email addresses (scheduling)
 	// memberModules are the modules limited accounts may use.
 	memberModules map[string]bool
+
+	settings    settingsStore
+	setupMu     sync.Mutex // first account
+	restartOnce sync.Once
+	restart     chan struct{}
 }
 
 func New(cfg Config) (*Server, error) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = "data"
 	}
-	if cfg.Name == "" {
-		cfg.Name = "GoNext"
-	}
 	if cfg.Logger == nil {
 		cfg.Logger = log.New(os.Stderr, "", log.LstdFlags)
-	}
-	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if cfg.TrustedProxies == nil {
-		cfg.TrustedProxies, _ = ParseTrustedProxies(DefaultTrustedProxies)
 	}
 	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "users"), 0o750); err != nil {
 		return nil, err
@@ -106,35 +113,56 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4)}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{})}
 	s.events = newEventBus(s.log.Printf)
-	if cfg.BaseURL != "" {
-		u, err := url.Parse(cfg.BaseURL)
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			return nil, fmt.Errorf("invalid base URL %q", cfg.BaseURL)
-		}
-		s.prefix = strings.TrimRight(u.Path, "/")
+	fail := func(err error) (*Server, error) {
+		db.Close()
+		return nil, err
 	}
+	if err := s.loadSettings(); err != nil {
+		return fail(err)
+	}
+	if err := s.applyOverrides(cfg); err != nil {
+		return fail(err)
+	}
+	s.coreSettings()
+	s.refreshLive()
+	if base := s.configuredBaseURL(); base != "" {
+		if err := validBaseURL(base); err != nil {
+			return fail(fmt.Errorf("invalid server address %q", base))
+		}
+		s.prefix = pathPrefix(base)
+	}
+	s.cfg.RescanInterval, _ = time.ParseDuration(s.Setting("general.rescan"))
 	s.instanceID, err = s.configValue("instanceid", func() string {
 		return "oc" + randString(10, "abcdefghijklmnopqrstuvwxyz0123456789")
 	})
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	if s.secret, err = s.configValue("secret", func() string { return randHex(32) }); err != nil {
-		return nil, err
+		return fail(err)
 	}
-	if cfg.SMTP.enabled() && cfg.BaseURL == "" {
-		cfg.Logger.Printf("warning: password reset emails are disabled until the server address is set with -base-url")
+	if err := s.ensureAdminGroup(); err != nil {
+		return fail(err)
 	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		s.ffmpeg = p
 	}
 	if err := s.initModules(append(builtinModules(), cfg.Modules...)); err != nil {
-		db.Close()
-		return nil, err
+		return fail(err)
 	}
 	return s, nil
+}
+
+// RestartRequested fires when an administrator asked for a restart.
+func (s *Server) RestartRequested() <-chan struct{} { return s.restart }
+
+func (s *Server) requestRestart() {
+	s.restartOnce.Do(func() {
+		s.log.Printf("restart requested in the administration")
+		close(s.restart)
+	})
 }
 
 func (s *Server) Close() error { return s.db.Close() }
@@ -322,6 +350,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleReset(w, r, p[len("/login/reset/"):])
 	case p == "/settings/user" || p == "/settings/personal" || p == "/settings":
 		s.handleAccount(w, r)
+	case p == "/settings/admin" || strings.HasPrefix(p, "/settings/admin/"):
+		s.handleAdmin(w, r, strings.Trim(p[len("/settings/admin"):], "/"))
+	case p == "/setup":
+		s.handleSetup(w, r)
 	case p == "/favicon.ico":
 		s.handleLogo(w, r)
 	case p == "/logout":
@@ -339,8 +371,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 
 // baseURL returns the externally visible URL of the server, without trailing slash.
 func (s *Server) baseURL(r *http.Request) string {
-	if s.cfg.BaseURL != "" {
-		return s.cfg.BaseURL
+	if base := s.configuredBaseURL(); base != "" {
+		return base
 	}
 	scheme := "http"
 	if r.TLS != nil {
