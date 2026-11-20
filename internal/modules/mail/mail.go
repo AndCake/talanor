@@ -82,6 +82,10 @@ type Options struct {
 	MaxSize int64
 	// DNSBL are DNS block lists (zones) checked for every client address.
 	DNSBL []string
+	// JunkScore is the spam score from which mail goes to Junk (default 4).
+	JunkScore float64
+	// Greylist asks unknown senders to retry later (greylist.go).
+	Greylist bool
 	// SPFInclude is the include: the domain's SPF record should contain
 	// for the smarthost (spf.smtp2go.com); only used by the DNS check.
 	SPFInclude string
@@ -98,6 +102,7 @@ type Module struct {
 	fixed bool // options given to New (tests), not from the settings
 	res   Resolver
 	rate  rateLimiter
+	bayes bayes // the learned junk filter
 
 	sendMu      sync.Mutex    // one outbox run at a time
 	kick        chan struct{} // starts an outbox run
@@ -235,6 +240,8 @@ func (m *Module) cleanup() {
 	if err := m.st.purgeOld(cutoff); err != nil {
 		m.h.Logf("cleanup: %v", err)
 	}
+	m.cleanupGreylist()
+	m.bayes.prune(m.st)
 	m.st.db.Exec(`DELETE FROM mail_uploads WHERE created < ?`, time.Now().Add(-24*time.Hour).Unix())
 }
 

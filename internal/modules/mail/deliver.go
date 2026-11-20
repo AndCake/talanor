@@ -17,6 +17,7 @@ var errQuota = errors.New("not enough storage space")
 type deliverOpts struct {
 	spam  float64
 	auth  string
+	why   string // JSON spamWhy
 	seen  bool
 	draft bool
 }
@@ -52,7 +53,7 @@ func (m *Module) deliverTo(u *server.User, box int64, raw []byte, o deliverOpts)
 		return nil, err
 	}
 	s, err := m.st.insert(newMessage{user: u.ID, mailbox: box, blob: blob, size: int64(len(raw)),
-		p: parseMessage(raw), seen: o.seen, draft: o.draft, spam: o.spam, auth: o.auth})
+		p: parseMessage(raw), seen: o.seen, draft: o.draft, spam: o.spam, auth: o.auth, why: o.why})
 	if err != nil {
 		m.st.removeBlob(u.ID, blob)
 		return nil, err

@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -165,6 +166,10 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 			return nil
 		}
 	}
+	if s.m.greylisting() && !s.m.greylist(s.ip, s.from, to, u) {
+		s.m.h.Logf("smtp: greylisted %s [%s] -> %s", orNone(s.from), s.ip, to)
+		return errGreylisted
+	}
 	s.rcpts = append(s.rcpts, to)
 	s.users = append(s.users, u)
 	return nil
@@ -201,13 +206,23 @@ func (s *session) Data(r io.Reader) error {
 	full = append(full, v.header(s.m.opts.Hostname, s.from)...)
 	full = append(full, received...)
 	full = append(full, raw...)
-	box := boxInbox
-	if v.Junk {
-		box = boxJunk
+	var hdrFrom string
+	if e, err := readMessage(raw); err == nil {
+		if f := addrList(gomailHeader(e), "From"); len(f) > 0 {
+			hdrFrom = f[0].Email
+		}
 	}
-	delivered, full_ := 0, 0
+	toks := tokenize(raw)
+	delivered, full_, junked := 0, 0, 0
 	for _, u := range s.users {
-		_, err := s.m.deliver(u, box, full, deliverOpts{spam: v.Score, auth: v.summary()})
+		why := s.m.judge(u, v, hdrFrom, toks)
+		box := boxInbox
+		if why.Junk {
+			box = boxJunk
+			junked++
+		}
+		wj, _ := json.Marshal(why)
+		_, err := s.m.deliver(u, box, full, deliverOpts{spam: why.Score, auth: v.summary(), why: string(wj)})
 		switch {
 		case err == nil:
 			delivered++
@@ -223,7 +238,7 @@ func (s *session) Data(r io.Reader) error {
 		}
 		return errTemp
 	}
-	s.m.h.Logf("smtp: %s from %s [%s] to %d mailbox(es), %s, %s", id, orNone(s.from), s.ip, delivered, box, v.summary())
+	s.m.h.Logf("smtp: %s from %s [%s] to %d mailbox(es) (%d to Junk), checks %.1f, %s", id, orNone(s.from), s.ip, delivered, junked, v.Score, v.summary())
 	return nil
 }
 

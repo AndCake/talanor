@@ -98,6 +98,41 @@ CREATE TABLE mail_uploads (
 	// 3: IMAP (\Deleted until EXPUNGE; changes since a modseq)
 	`ALTER TABLE mail_messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX mail_messages_modseq ON mail_messages(mailbox_id, modseq);`,
+	// 4: junk filter (spam.go, bayes.go, greylist.go)
+	`ALTER TABLE mail_messages ADD COLUMN spam_why TEXT NOT NULL DEFAULT '';
+ALTER TABLE mail_messages ADD COLUMN learned INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE mail_senders (
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	pattern TEXT NOT NULL,
+	action  TEXT NOT NULL,
+	created INTEGER NOT NULL,
+	PRIMARY KEY(user_id, pattern)
+);
+CREATE TABLE mail_bayes (
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	token   TEXT NOT NULL,
+	spam    INTEGER NOT NULL DEFAULT 0,
+	ham     INTEGER NOT NULL DEFAULT 0,
+	updated INTEGER NOT NULL,
+	PRIMARY KEY(user_id, token)
+) WITHOUT ROWID;
+CREATE TABLE mail_bayes_users (
+	user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	spam         INTEGER NOT NULL DEFAULT 0,
+	ham          INTEGER NOT NULL DEFAULT 0,
+	bootstrapped INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE mail_greylist (
+	key    TEXT PRIMARY KEY,
+	first  INTEGER NOT NULL,
+	last   INTEGER NOT NULL,
+	passed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE mail_greylist_nets (
+	net    TEXT PRIMARY KEY,
+	passes INTEGER NOT NULL DEFAULT 0,
+	last   INTEGER NOT NULL
+);`,
 }
 
 // Special mailboxes (IMAP SPECIAL-USE), created for every account.
@@ -424,7 +459,8 @@ type newMessage struct {
 	// set by IMAP APPEND and COPY
 	flagged, answered, deleted bool
 	keywords                   string
-	received                   int64 // 0: now
+	received                   int64  // 0: now
+	why                        string // spam check reasons (JSON spamWhy)
 }
 
 // insert adds a message and returns its summary.
@@ -449,12 +485,12 @@ func (st *store) insert(n newMessage) (*Summary, error) {
 	cc, _ := json.Marshal(p.cc)
 	res, err := tx.Exec(`INSERT INTO mail_messages(user_id, mailbox_id, uid, modseq, blob, size, received, date, message_id,
 		in_reply_to, refs, thread_id, subject, from_addr, from_name, to_json, cc_json, snippet, attachments, seen, draft, spam, auth, itip,
-		flagged, answered, deleted, keywords)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		flagged, answered, deleted, keywords, spam_why)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.user, n.mailbox, uidNext, modseq, n.blob, n.size, received, p.date.Unix(), p.messageID,
 		p.inReplyTo, strings.Join(p.refs, " "), thread, p.subject, p.from.Email, p.from.Name, string(to), string(cc),
 		p.snippet, p.attachments, n.seen, n.draft, n.spam, n.auth, p.itip,
-		n.flagged, n.answered, n.deleted, n.keywords)
+		n.flagged, n.answered, n.deleted, n.keywords, n.why)
 	if err != nil {
 		return nil, err
 	}

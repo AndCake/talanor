@@ -1199,6 +1199,7 @@ func (s *imapSession) Copy(numSet imap.NumSet, dest string) (*imap.CopyData, err
 		return nil, err
 	}
 	data := &imap.CopyData{UIDValidity: b.uidValidity}
+	var copies []*Summary
 	for _, seq := range seqs {
 		x := msgs[v.uids[seq-1]]
 		if x == nil {
@@ -1215,7 +1216,10 @@ func (s *imapSession) Copy(numSet imap.NumSet, dest string) (*imap.CopyData, err
 		}
 		data.SourceUIDs.AddNum(x.uid)
 		data.DestUIDs.AddNum(imap.UID(sum.UID))
+		copies = append(copies, sum)
 	}
+	srcSpecial, _ := s.st.mailbox(s.u.ID, v.id)
+	s.m.learnCopies(s.u, copies, srcSpecial)
 	s.changed()
 	return data, nil
 }
@@ -1249,6 +1253,11 @@ func (s *imapSession) Move(w *imapserver.MoveWriter, numSet imap.NumSet, dest st
 	if err != nil {
 		return err
 	}
+	from := map[int64]int64{}
+	for _, id := range ids {
+		from[id] = v.id
+	}
+	s.m.learnMoves(s.u, moved, from)
 	if len(moved) == 0 {
 		return nil
 	}
