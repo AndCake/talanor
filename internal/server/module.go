@@ -11,9 +11,11 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,7 +52,8 @@ type ModuleInfo struct {
 // ModuleState is a module and whether it is enabled.
 type ModuleState struct {
 	ModuleInfo
-	Enabled bool
+	Enabled  bool
+	Inactive string // why an enabled module switched itself off (Host.Inactive), e.g. missing settings
 }
 
 // NavItem is an entry in the web interface's app bar.
@@ -224,6 +227,17 @@ func (s *Server) moduleRoute(p string) (string, string) {
 
 func (s *Server) runJobs(ctx context.Context) {
 	for _, j := range s.jobs {
+		if j.interval == 0 { // Host.Background: runs once, for as long as it likes
+			go func(j moduleJob) {
+				defer func() {
+					if rec := recover(); rec != nil {
+						s.log.Printf("background task %s panicked: %v", j.name, rec)
+					}
+				}()
+				j.run(ctx)
+			}(j)
+			continue
+		}
 		go func(j moduleJob) {
 			t := time.NewTicker(j.interval)
 			defer t.Stop()
@@ -311,6 +325,17 @@ func (h *Host) HandlePrefix(prefix string, fn RouteFunc) {
 	h.s.prefixes = append(h.s.prefixes, prefixRoute{prefix, fn, h.info.ID})
 }
 
+// Inactive tells the administration that the module is enabled but
+// switched itself off in Init, e.g. because a required setting is missing.
+// The reason is shown on the Apps page ("No mail domain set").
+func (h *Host) Inactive(reason string) {
+	for i := range h.s.modules {
+		if h.s.modules[i].ID == h.info.ID {
+			h.s.modules[i].Inactive = reason
+		}
+	}
+}
+
 // OpenToMembers lets limited accounts (User.Limited, e.g. people who
 // joined through a chat invite) use this module's pages and API.
 func (h *Host) OpenToMembers() { h.s.memberModules[h.info.ID] = true }
@@ -332,7 +357,7 @@ func (h *Host) Users() ([]*User, error) { return h.s.ListUsers() }
 func (h *Host) UserByName(name string) (*User, error) { return h.s.UserByName(name) }
 
 // ServerName is the name of this workspace (-name).
-func (h *Host) ServerName() string { return h.s.cfg.Name }
+func (h *Host) ServerName() string { return h.s.name() }
 
 // QRCode renders text as a QR code PNG data: URI ("" on failure).
 func (h *Host) QRCode(text string) string { return qrDataURI(text) }
@@ -368,6 +393,245 @@ func (h *Host) AddNewFileType(t NewFileType) { h.s.newFileTypes = append(h.s.new
 func (h *Host) Every(interval time.Duration, fn func(ctx context.Context)) {
 	h.s.jobs = append(h.s.jobs, moduleJob{name: h.info.ID, interval: interval, run: fn})
 }
+
+// Background runs fn once in its own goroutine when the server starts
+// (Server.Run); fn should return when ctx is cancelled. For long running
+// tasks such as network listeners.
+func (h *Host) Background(name string, fn func(ctx context.Context)) {
+	h.s.jobs = append(h.s.jobs, moduleJob{name: h.info.ID + "/" + name, run: fn})
+}
+
+// AddUsage counts storage a module keeps for a user (outside the Files
+// tree) towards the user's quota. fn gets the user id and returns bytes.
+func (h *Host) AddUsage(fn func(userID int64) int64) { h.s.usage = append(h.s.usage, fn) }
+
+// QuotaAvailable returns the bytes u may still store, or -1 without limit.
+// The free space of the data disk (minus the reserve) is taken into
+// account too.
+func (h *Host) QuotaAvailable(u *User) int64 { return h.s.writeLimit(u, 0) }
+
+// UserDataDir is a directory for a module's own per-user data
+// (data/users/<name>/<sub>), outside the user's Files. It is removed
+// together with the user's files (user del -purge).
+func (h *Host) UserDataDir(u *User, sub string) string {
+	return filepath.Join(h.s.userDir(u), filepath.Clean("/" + sub)[1:])
+}
+
+// ErrNeeds2FA is returned by CheckLogin when the account password was
+// right but the account has two-factor authentication on: such clients
+// need an app password.
+var ErrNeeds2FA = errNeeds2FA
+
+// CheckLogin checks the credentials a mail program (or another non-HTTP
+// client) sent from remote (the real client address). It works like HTTP
+// basic auth: the brute force limiter applies, app passwords are accepted,
+// the account password only without 2FA (ErrNeeds2FA), and limited
+// accounts are always refused.
+func (h *Host) CheckLogin(ctx context.Context, remote netip.Addr, login, password string) (*User, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	if err != nil {
+		return nil, err
+	}
+	r.RemoteAddr = netip.AddrPortFrom(remote, 0).String()
+	ai, err := h.s.checkCredentials(r, login, password, true)
+	if err != nil {
+		return nil, err
+	}
+	return ai.user, nil
+}
+
+// TwoFactorEnabled tells whether u has two-factor authentication on (then
+// non-browser clients need an app password).
+func (h *Host) TwoFactorEnabled(u *User) bool { return h.s.totpEnabled(u.ID) }
+
+// CreateAppPassword creates an app password for u named name, after
+// checking u's current password (rate limited like every login). The
+// token is returned once and never stored.
+func (h *Host) CreateAppPassword(r *http.Request, u *User, name, password string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("please enter a name for the app password")
+	}
+	ai, err := h.s.checkCredentials(r, u.Username, password, false)
+	if err != nil || ai.user.ID != u.ID {
+		return "", errors.New("the current password is not right")
+	}
+	return h.s.createAppPassword(u, name)
+}
+
+// TrustedProxy tells whether a is one of the trusted reverse proxies
+// (-trusted-proxies).
+func (h *Host) TrustedProxy(a netip.Addr) bool { return h.s.trustedProxy(a) }
+
+// SendRaw sends a complete message (CRLF line endings) through the
+// configured SMTP server (-smtp-host). See RcptError for partly refused
+// recipients.
+func (h *Host) SendRaw(envFrom string, rcpts []string, msg []byte) error {
+	return h.s.sendRaw(envFrom, rcpts, msg)
+}
+
+// MailConfigured tells whether an SMTP server for outgoing mail is set.
+func (h *Host) MailConfigured() bool { return h.s.smtp().enabled() }
+
+// ContactEmail is an email address from a user's address books.
+type ContactEmail struct {
+	Name  string
+	Email string
+}
+
+// ContactEmails returns the email addresses of all contacts in the address
+// books u can see (own and shared), with the contact's display name.
+func (h *Host) ContactEmails(u *User) ([]ContactEmail, error) {
+	books, err := h.s.listCollections(u, kindCard)
+	if err != nil {
+		return nil, err
+	}
+	var out []ContactEmail
+	seen := map[string]bool{}
+	for _, b := range books {
+		objs, err := h.s.listObjects(b)
+		if err != nil {
+			continue
+		}
+		for _, o := range objs {
+			card, err := parseVObject(o.Data, "VCARD")
+			if err != nil || card == nil {
+				continue
+			}
+			name := strings.TrimSpace(card.text("FN"))
+			if strings.Contains(name, "@") {
+				name = "" // collected without a name: FN is the address
+			}
+			if name == "" {
+				name = derivedName(nParts(card), firstComponent(card.prop("ORG")))
+			}
+			for _, l := range card.props("EMAIL") {
+				e := strings.TrimSpace(l.text())
+				k := strings.ToLower(e)
+				if !strings.Contains(e, "@") || seen[k+"\x00"+name] {
+					continue
+				}
+				seen[k+"\x00"+name] = true
+				out = append(out, ContactEmail{Name: name, Email: e})
+			}
+		}
+	}
+	return out, nil
+}
+
+// collectedBook is the address book people a user writes to are added to.
+const (
+	collectedBookURI  = "collected"
+	collectedBookName = "Collected contacts"
+)
+
+// CollectContact adds a contact for email to the user's "Collected
+// contacts" address book (created on first use), unless the address is in
+// one of the address books the user can see already. name is the display
+// name from the mail header (may be empty). It reports whether a contact
+// was added.
+func (h *Host) CollectContact(u *User, name, email string) (bool, error) {
+	email = strings.TrimSpace(email)
+	low := strings.ToLower(email)
+	if !strings.Contains(email, "@") || strings.ContainsAny(email, " \r\n<>") {
+		return false, nil
+	}
+	known, err := h.ContactEmails(u)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range known {
+		if strings.EqualFold(c.Email, low) {
+			return false, nil
+		}
+	}
+	book, err := h.s.ownCollection(u, kindCard, collectedBookURI)
+	if err != nil {
+		return false, err
+	}
+	if book == nil {
+		if book, err = h.s.createCollection(u, kindCard, collectedBookURI, collectedBookName, ""); err != nil {
+			return false, err
+		}
+	}
+	name = strings.TrimSpace(strings.Trim(strings.TrimSpace(name), `"'`))
+	if strings.EqualFold(name, email) || strings.Contains(name, "@") {
+		name = ""
+	}
+	fn := name
+	if fn == "" {
+		fn = email
+	}
+	// N: family;given — "Jane Doe" → Doe;Jane, "Doe, Jane" → Doe;Jane.
+	family, given := "", ""
+	if name != "" {
+		if f, g, ok := strings.Cut(name, ","); ok {
+			family, given = strings.TrimSpace(f), strings.TrimSpace(g)
+		} else if i := strings.LastIndexByte(name, ' '); i > 0 {
+			given, family = strings.TrimSpace(name[:i]), strings.TrimSpace(name[i+1:])
+		} else {
+			given = name
+		}
+	}
+	uid := newUID()
+	card := &vnode{Name: "VCARD", Props: []*vline{
+		newVLine("VERSION", "3.0"),
+		newVLine("UID", uid),
+		newVLine("FN", escapeText(fn)),
+		newVLine("N", escapeText(family)+";"+escapeText(given)+";;;"),
+		newVLine("EMAIL", email, vparam{"TYPE", []string{"INTERNET"}}),
+		newVLine("NOTE", escapeText("Added automatically when you wrote to "+email+".")),
+		newVLine("REV", time.Now().UTC().Format("20060102T150405Z")),
+	}}
+	if err := h.s.storeObject(book, h.s.freeObjectURI(book, uid, ".vcf"), card.String(), true); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// AddSettings adds a page of settings to the administration. The
+// section's id defaults to the module id; values are read with Setting.
+// Settings of a module are only shown while it is enabled.
+func (h *Host) AddSettings(sec SettingsSection) {
+	if sec.ID == "" {
+		sec.ID = h.info.ID
+	}
+	if sec.Title == "" {
+		sec.Title = h.info.Name
+	}
+	if sec.Order == 0 {
+		sec.Order = 100
+	}
+	sec.module = h.info.ID
+	h.s.addSettingsSection(sec)
+}
+
+// Setting returns a setting of the module ("domain"), or of another
+// section when the key contains a dot ("email.smtp_host").
+func (h *Host) Setting(key string) string {
+	if !strings.Contains(key, ".") {
+		key = h.info.ID + "." + key
+	}
+	return h.s.Setting(key)
+}
+
+// SettingBool returns a SettingBool setting.
+func (h *Host) SettingBool(key string) bool { return h.Setting(key) == "1" }
+
+// SettingSize returns a SettingSize setting in bytes (-1 = no limit).
+func (h *Host) SettingSize(key string) int64 {
+	n, err := ParseSize(h.Setting(key))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// IsAdmin tells whether u is an administrator.
+func (h *Host) IsAdmin(u *User) bool { return h.s.IsAdmin(u) }
+
+// DataDir is the server's data directory.
+func (h *Host) DataDir() string { return h.s.cfg.DataDir }
 
 // Events is the server's event bus.
 func (h *Host) Events() *EventBus { return h.s.events }

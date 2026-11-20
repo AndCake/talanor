@@ -196,6 +196,14 @@ code{font-size:12px;word-break:break-all}
 .agenda{display:none}
 .ag-day{margin-bottom:12px}.ag-date{font-weight:600;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
 .ag-day.today .ag-date{color:var(--c)}
+.ev.inv{background:transparent;border:1px dashed var(--ec);border-left:3px dashed var(--ec)}.ev.inv::before{content:"? ";font-weight:700}
+.ev.cxl,.ag-ev.cxl{text-decoration:line-through;opacity:.6}.ag-ev.inv b::before{content:"? "}
+.invites h2{margin-top:0}.inv-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.inv-row a{color:inherit;text-decoration:none;min-width:200px}.inv-row .grow{flex:1}
+.rsvp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
+.invite-box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 14px;background:var(--bg)}.invite-box p{margin:0 0 8px}
+.notice-cxl{color:#c62828;font-weight:600}
+.guests{margin:4px 0 14px}.guests ul{list-style:none;margin:6px 0 0;padding:0}.guests li{padding:3px 0}.guests .gi{display:inline-block;width:1.4em;text-align:center;font-weight:700}
+.g-ACCEPTED .gi{color:#2f7d32}.g-DECLINED .gi{color:#c62828}.g-TENTATIVE .gi{color:#b26a00}.g-NEEDS-ACTION .gi{color:var(--muted)}
 .ag-ev{display:block;padding:8px 2px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;font-size:15px}
 .ag-t{color:var(--muted);font-size:13px;display:inline-block;min-width:92px}
 .swatch{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--ec);margin-right:8px;vertical-align:middle}
@@ -437,7 +445,7 @@ type bwPage struct {
 }
 
 func (s *Server) renderWeb(w http.ResponseWriter, status int, name string, p webPage) {
-	p.Server = s.cfg.Name
+	p.Server = s.name()
 	p.Prefix = s.prefix
 	p.NavItems = s.navFor(p.User)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -467,6 +475,10 @@ func safeRedirect(prefix, target string) string {
 }
 
 func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
+	if !s.hasUsers() {
+		http.Redirect(w, r, s.prefix+"/index.php/setup", http.StatusSeeOther)
+		return
+	}
 	if ws := s.webSessionFromRequest(r); ws != nil {
 		home := s.prefix + "/index.php/apps/files/"
 		if ws.user.Limited {
@@ -481,6 +493,10 @@ func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 	redirect := r.FormValue("redirect_url")
 	if r.Method != http.MethodPost {
+		if !s.hasUsers() {
+			http.Redirect(w, r, s.prefix+"/index.php/setup", http.StatusSeeOther)
+			return
+		}
 		if s.webSessionFromRequest(r) != nil {
 			http.Redirect(w, r, safeRedirect(s.prefix, redirect), http.StatusSeeOther)
 			return

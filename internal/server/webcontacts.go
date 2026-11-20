@@ -546,7 +546,7 @@ func (s *Server) handleWebContacts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page := contactsPage{webPage: s.newWebPage(ws, "Contacts", "contacts"), Book: q.Get("book"), Q: strings.TrimSpace(q.Get("q"))}
 	page.Wide = true
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	page.Msg, page.Err = q.Get("msg"), q.Get("err")
 	books, err := s.listCollections(u, kindCard)
 	if err != nil {
@@ -1019,7 +1019,7 @@ func (s *Server) handleWebContactEdit(w http.ResponseWriter, r *http.Request) {
 	u := ws.user
 	books, _ := s.listCollections(u, kindCard)
 	page := contactEditPage{webPage: s.newWebPage(ws, "Contact", "contacts")}
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	for _, b := range books {
 		name := b.DisplayName
 		if name == "" {

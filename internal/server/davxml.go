@@ -417,7 +417,7 @@ const privilegeSet = `<d:privilege><d:read/></d:privilege>` +
 	`<d:privilege><cal:read-free-busy/></d:privilege>`
 
 func davOptions(w http.ResponseWriter) {
-	w.Header().Set("DAV", "1, 3, extended-mkcol, access-control, calendar-access, addressbook, nextcloud-checksum-update")
+	w.Header().Set("DAV", "1, 3, extended-mkcol, access-control, calendar-access, calendar-auto-schedule, addressbook, nextcloud-checksum-update")
 	w.Header().Set("MS-Author-Via", "DAV")
 	w.Header().Set("Allow", "OPTIONS, GET, HEAD, DELETE, PROPFIND, PUT, PROPPATCH, COPY, MOVE, REPORT, MKCOL, MKCALENDAR, SEARCH")
 	w.Header().Set("Accept-Ranges", "bytes")

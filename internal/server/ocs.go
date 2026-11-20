@@ -298,7 +298,7 @@ func (s *Server) capabilities(r *http.Request, u *User) map[string]any {
 			},
 			"notes": map[string]any{"api_version": []string{"0.2", "1.3"}, "version": "4.11.0", "notes_path": notesPath},
 			"theming": map[string]any{
-				"name":                 s.cfg.Name,
+				"name":                 s.name(),
 				"url":                  base,
 				"slogan":               "Your files, notes, contacts and calendars",
 				"color":                color,
@@ -358,7 +358,7 @@ func (s *Server) userData(u *User) map[string]any {
 		"headline":            "",
 		"biography":           "",
 		"profile_enabled":     "0",
-		"groups":              []any{},
+		"groups":              s.UserGroups(u),
 		"language":            "en",
 		"locale":              "",
 		"notify_email":        nil,

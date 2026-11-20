@@ -443,7 +443,11 @@ func (s *Server) applyFavorites(viewerID int64, files []*fileInfo) {
 func (s *Server) usedBytes(uid int64) int64 {
 	var n sql.NullInt64
 	s.db.QueryRow(`SELECT SUM(size) FROM files WHERE user_id=? AND is_dir=0`, uid).Scan(&n)
-	return n.Int64
+	used := n.Int64
+	for _, fn := range s.usage {
+		used += fn(uid)
+	}
+	return used
 }
 
 func (s *Server) dirSize(uid int64, rel string) int64 {

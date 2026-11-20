@@ -271,7 +271,7 @@ func bwCORS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) bwPublicURL(r *http.Request) string {
 	base := s.baseURL(r)
-	if s.cfg.BaseURL == "" {
+	if s.configuredBaseURL() == "" {
 		base += s.prefix
 	}
 	return base + bwPrefix
@@ -910,6 +910,6 @@ func (s *Server) bwLandingPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
 	bwLandingTmpl.Execute(w, map[string]string{
-		"Name": s.cfg.Name, "URL": s.bwPublicURL(r), "Passwords": s.prefix + "/index.php/apps/passwords/",
+		"Name": s.name(), "URL": s.bwPublicURL(r), "Passwords": s.prefix + "/index.php/apps/passwords/",
 	})
 }

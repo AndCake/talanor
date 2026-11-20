@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"math"
 	"net/http"
@@ -29,6 +30,11 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="timezone"><input type="hidden" name="auto" value="1">
 <input type="hidden" name="date" value="{{.Date}}"><input type="hidden" name="tz"></form>
 <script>try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone,f=document.getElementById('tz-auto');if(z&&!sessionStorage.getItem('tzauto')){sessionStorage.setItem('tzauto','1');f.tz.value=z;f.submit()}}catch(e){}</script>{{end}}
+{{if .Invites}}<div class="card invites"><h2>Invitations</h2>
+{{range .Invites}}<div class="inv-row"><a class="grow" href="{{.Href}}"><b>{{.Title}}</b> <span class="muted">{{.When}}{{if .Organizer}} · from {{.Organizer}}{{end}}</span></a>
+<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" class="rsvp"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="rsvp"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="col" value="{{.Col}}"><input type="hidden" name="uri" value="{{.URI}}">
+<button class="btn small" name="status" value="ACCEPTED">Yes</button><button class="btn small light" name="status" value="TENTATIVE">Maybe</button><button class="btn small light" name="status" value="DECLINED">No</button></form></div>{{end}}
+</div>{{end}}
 <div class="card">
 <div class="cal-nav">
 <h1>{{.Month}}</h1>
@@ -41,12 +47,12 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 {{range .Weekdays}}<div class="wd">{{.}}</div>{{end}}
 {{range .Days}}<div class="cal-day{{if not .InMonth}} out{{end}}{{if .Today}} today{{end}}">
 <div class="num"><b>{{.Num}}</b>{{if $.CanAdd}}<a class="add" href="{{.NewHref}}" title="New event on {{.Label}}">+</a>{{end}}</div>
-{{range .Events}}<a class="ev{{if .AllDay}} all{{end}}" style="--ec:{{.Color}};--et:{{.TextColor}}" href="{{.Href}}" title="{{.Tip}}">{{if .Time}}<span class="t">{{.Time}}</span> {{end}}{{.Title}}</a>{{end}}
+{{range .Events}}<a class="ev{{if .AllDay}} all{{end}}{{if .Invite}} inv{{end}}{{if .Cancelled}} cxl{{end}}" style="--ec:{{.Color}};--et:{{.TextColor}}" href="{{.Href}}" title="{{.Tip}}">{{if .Time}}<span class="t">{{.Time}}</span> {{end}}{{.Title}}</a>{{end}}
 </div>{{end}}
 </div>
 <div class="agenda">
 {{range .Days}}{{if and .InMonth .Events}}<div class="ag-day{{if .Today}} today{{end}}"><div class="ag-date">{{.Label}}</div>
-{{range .Events}}<a class="ag-ev" href="{{.Href}}"><span class="swatch" style="--ec:{{.Color}}"></span><span class="ag-t">{{if .AllDay}}All day{{else}}{{.Range}}{{end}}</span> <b>{{.Title}}</b>{{if .Location}} <span class="muted">· {{.Location}}</span>{{end}}</a>{{end}}
+{{range .Events}}<a class="ag-ev{{if .Invite}} inv{{end}}{{if .Cancelled}} cxl{{end}}" href="{{.Href}}"><span class="swatch" style="--ec:{{.Color}}"></span><span class="ag-t">{{if .AllDay}}All day{{else}}{{.Range}}{{end}}</span> <b>{{.Title}}</b>{{if .Location}} <span class="muted">· {{.Location}}</span>{{end}}</a>{{end}}
 </div>{{end}}{{else}}{{end}}
 {{if not .HasEvents}}<p class="muted">No events this month.</p>{{end}}
 </div>
@@ -101,12 +107,17 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 {{define "event"}}{{template "top" .}}
 <div class="card" style="max-width:640px">
 <div class="crumbs"><a href="{{.Back}}">← Calendar</a></div>
-<h1>{{if .IsNew}}New event{{else if .ReadOnly}}Event{{else}}Edit event{{end}}</h1>
+<h1>{{if .IsNew}}New event{{else if .IsInvite}}Invitation{{else if .ReadOnly}}Event{{else}}Edit event{{end}}</h1>
+{{if .CancelledNote}}<p class="notice-cxl">This event was cancelled{{if .IsInvite}} by the organizer{{end}}.</p>{{end}}
+{{if .IsInvite}}<div class="invite-box"><p>Invitation from <b>{{.Organizer.Display}}</b>{{if .Organizer.Name}} <span class="muted">&lt;{{.Organizer.Email}}&gt;</span>{{end}}</p>
+{{if not .CancelledNote}}{{if not .ReadOnly}}<form method="post" action="{{.Prefix}}/index.php/apps/calendar/" class="rsvp"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="rsvp"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><input type="hidden" name="date" value="{{.F.StartDate}}"><input type="hidden" name="back" value="{{.Prefix}}/index.php/apps/calendar/event?col={{.F.Col}}&amp;uri={{.F.URI}}">
+<span class="muted">Going?</span>
+<button class="btn small{{if ne .MyStatus "ACCEPTED"}} light{{end}}" name="status" value="ACCEPTED">Yes</button><button class="btn small{{if ne .MyStatus "TENTATIVE"}} light{{end}}" name="status" value="TENTATIVE">Maybe</button><button class="btn small{{if ne .MyStatus "DECLINED"}} light{{end}}" name="status" value="DECLINED">No</button></form>{{end}}{{end}}</div>{{end}}
 {{if .ReadOnly}}<p class="muted">This calendar is shared with you by {{.Owner}} and can't be changed.</p>{{else if .Recurring}}<p class="muted">This is a repeating event. Changes apply to all occurrences.</p>{{end}}
 <form method="post" class="stack" action="{{.Prefix}}/index.php/apps/calendar/event">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="save">
 <input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><input type="hidden" name="etag" value="{{.F.Etag}}">
-<fieldset class="plain"{{if .ReadOnly}} disabled{{end}}>
+<fieldset class="plain"{{if or .ReadOnly .IsInvite}} disabled{{end}}>
 <label>Title<input type="text" name="title" value="{{.F.Title}}" required {{if .IsNew}}autofocus{{end}}></label>
 <label class="row" style="margin:0 0 10px"><input type="checkbox" name="allday" id="allday" value="1" {{if .F.AllDay}}checked{{end}}> All day</label>
 <div class="frow"><label>Starts<input type="date" name="sdate" value="{{.F.StartDate}}" required></label><label class="tm">&nbsp;<input type="time" name="stime" value="{{.F.StartTime}}"></label></div>
@@ -114,18 +125,21 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <p class="muted tm">Times are in {{.TZ}}.</p>
 <label>Location<input type="text" name="location" value="{{.F.Location}}"></label>
 <label>Description<textarea name="description" rows="4">{{.F.Description}}</textarea></label>
+{{if not .IsInvite}}<label>Guests<input type="text" name="guests" value="{{.F.Guests}}" placeholder="name@example.com, …" autocomplete="off" autocapitalize="none"></label>
+{{if not .CanInvite}}<p class="muted">Guests are not notified: Mail is not set up on this server.</p>{{else}}<p class="muted">Guests get an invitation by email; their answers show up here.</p>{{end}}{{end}}
+{{if .Attendees}}<div class="guests"><b>Guests</b><ul>{{range .Attendees}}<li class="g-{{.Status}}"><span class="gi" title="{{.Label}}">{{.Icon}}</span> {{.Display}}{{if .Name}} <span class="muted">{{.Email}}</span>{{end}}{{if eq .Role "CHAIR"}} <span class="muted">· organizer</span>{{end}} <span class="muted">· {{.Label}}</span></li>{{end}}</ul></div>{{end}}
 <label>Repeat<select name="repeat">
 {{range .RepeatOptions}}<option value="{{.Value}}" {{if eq .Value $.F.Repeat}}selected{{end}}>{{.Label}}</option>{{end}}
 </select></label>
 <label>Calendar<select name="target">{{range .Cals}}<option value="{{.URI}}" {{if eq .URI $.F.Col}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
 </fieldset>
-<div class="row">{{if not .ReadOnly}}<button class="btn" type="submit">Save</button><a class="btn light" href="{{.Back}}">Cancel</a>{{else}}<a class="btn light" href="{{.Back}}">Back</a>{{end}}</div>
+<div class="row">{{if not (or .ReadOnly .IsInvite)}}<button class="btn" type="submit">Save</button><a class="btn light" href="{{.Back}}">Cancel</a>{{else}}<a class="btn light" href="{{.Back}}">Back</a>{{end}}</div>
 </form>
 <script>(function(){var a=document.getElementById('allday');function u(){document.querySelectorAll('.tm').forEach(function(e){e.style.display=a.checked?'none':''})}a.addEventListener('change',u);u()})()</script>
 </div>
 {{if not (or .IsNew .ReadOnly)}}<div class="card row" style="max-width:640px">
 {{if .OccLabel}}<form method="post" action="{{.Prefix}}/index.php/apps/calendar/event" onsubmit="return confirm('Delete the occurrence on {{.OccLabel}}?')"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete-occ"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><input type="hidden" name="occ" value="{{.Occ}}"><button class="btn danger">Delete only {{.OccLabel}}</button></form>{{end}}
-<form method="post" action="{{.Prefix}}/index.php/apps/calendar/event" onsubmit="return confirm('Delete this event{{if .Recurring}} and all its occurrences{{end}}?')"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><button class="btn danger">{{if .Recurring}}Delete all occurrences{{else}}Delete event{{end}}</button></form>
+<form method="post" action="{{.Prefix}}/index.php/apps/calendar/event" onsubmit="return confirm('Delete this event{{if .Recurring}} and all its occurrences{{end}}?{{if .IsInvite}}{{if ne .MyStatus "DECLINED"}} The organizer is told that you decline.{{end}}{{else if .Attendees}} The guests are told that it is cancelled.{{end}}')"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="col" value="{{.F.Col}}"><input type="hidden" name="uri" value="{{.F.URI}}"><button class="btn danger">{{if .Recurring}}Delete all occurrences{{else}}Delete event{{end}}</button></form>
 </div>{{end}}
 {{template "bottom" .}}{{end}}
 `))
@@ -140,7 +154,7 @@ type calDay struct {
 
 type calEv struct {
 	Time, Range, Title, Location, Tip, Color, TextColor, Href string
-	AllDay                                                    bool
+	AllDay, Invite, Cancelled                                 bool
 	start                                                     time.Time
 }
 
@@ -152,8 +166,14 @@ type calRow struct {
 	Shares                               []calShare
 }
 
+type calInvite struct {
+	Title, When, Href, Col, URI, Organizer string
+	start                                  time.Time
+}
+
 type calPage struct {
 	webPage
+	Invites                                     []calInvite
 	Month, Date, Prev, Next, Today, NewHref, TZ string
 	TZSet, CanAdd, HasEvents                    bool
 	Weekdays                                    []string
@@ -165,6 +185,8 @@ type calPage struct {
 type eventForm struct {
 	Col, URI, Etag               string
 	Title, Location, Description string
+	Guests                       string // comma separated addresses
+	GuestsSet                    bool   // the form had a guests field
 	AllDay                       bool
 	StartDate, StartTime         string
 	EndDate, EndTime, Repeat     string
@@ -181,6 +203,13 @@ type eventPage struct {
 	IsNew, Recurring        bool
 	TZ, Back, OccLabel, Occ string
 	RepeatOptions           []option
+	// Guests and invitations.
+	Organizer     *Attendee
+	Attendees     []Attendee
+	IsInvite      bool // someone else's invitation: answer it instead of editing
+	MyStatus      string
+	CanInvite     bool // invitations are sent (Mail is set up)
+	CancelledNote bool
 }
 
 func (s *Server) renderCal(w http.ResponseWriter, name string, p any) {
@@ -271,6 +300,26 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 			err = s.setUserSetting(u.ID, calHiddenSetting, strings.Join(hidden, "/"))
 		case "share", "share-access", "unshare":
 			msg, err = s.calShareAction(u, r)
+		case "rsvp":
+			c, _ := s.getCollection(u, kindCal, r.FormValue("col"))
+			var o *pimObject
+			if c != nil {
+				o, _ = s.getObject(c, r.FormValue("uri"))
+			}
+			if o == nil {
+				err = errors.New("the event no longer exists")
+				break
+			}
+			if err = s.respondEvent(u, c, o, r.FormValue("status")); err == nil {
+				msg = map[string]string{"ACCEPTED": "You accepted the invitation.", "TENTATIVE": "You answered maybe.",
+					"DECLINED": "You declined the invitation."}[strings.ToUpper(r.FormValue("status"))]
+				if s.schedulingOn() {
+					msg += " The organizer is told by email."
+				}
+			}
+			if back2 := r.FormValue("back"); err == nil && strings.HasPrefix(back2, s.prefix+calURL) {
+				back = back2
+			}
 		default:
 			msg, err = s.collectionAction(u, kindCal, r)
 		}
@@ -296,7 +345,7 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 		Today:    calMonthURL(s.prefix, ""),
 		Weekdays: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}}
 	page.Wide = true
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page.Prefix, page.Server = s.prefix, s.name()
 	page.Msg, page.Err = r.URL.Query().Get("msg"), r.URL.Query().Get("err")
 
 	cols, err := s.listCollections(u, kindCal)
@@ -348,7 +397,12 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 		page.Days = append(page.Days, calDay{t: d, Date: d.Format("2006-01-02"), Num: d.Day(), Label: d.Format("Mon, 2 Jan"),
 			InMonth: d.Month() == month.Month(), Today: sameDay(d, now), NewHref: newHref(d)})
 	}
+	mine := s.myAddresses(u)
 	for _, in := range s.calInstances(shown, gridStart, gridEnd, loc) {
+		guest, answer := inviteStatus(in.ev, mine)
+		if guest && answer == "DECLINED" {
+			continue
+		}
 		color := webColor(in.col.Color)
 		first, last := in.days(loc)
 		for i := range page.Days {
@@ -357,7 +411,7 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			ev := calEv{Title: in.summary, Location: in.location, Color: color, TextColor: textOn(color), AllDay: in.allDay,
-				Href: in.href(s.prefix), start: in.start}
+				Href: in.href(s.prefix), start: in.start, Invite: guest && answer == "NEEDS-ACTION", Cancelled: eventStatus(in.ev) == "CANCELLED"}
 			if ev.Title == "" {
 				ev.Title = "(no title)"
 			}
@@ -380,12 +434,18 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 			if ev.Location != "" {
 				ev.Tip += " · " + ev.Location
 			}
+			if ev.Invite {
+				ev.Tip += " (invitation, not answered yet)"
+			} else if ev.Cancelled {
+				ev.Tip += " (cancelled)"
+			}
 			day.Events = append(day.Events, ev)
 			if day.InMonth {
 				page.HasEvents = true
 			}
 		}
 	}
+	page.Invites = s.pendingInvites(u, cols, loc)
 	for i := range page.Days {
 		slices.SortStableFunc(page.Days[i].Events, func(a, b calEv) int {
 			if a.AllDay != b.AllDay {
@@ -414,7 +474,8 @@ type calInstance struct {
 	summary, location string
 	col               *collection
 	uri               string
-	occ               int64 // start of this occurrence (recurring events only)
+	occ               int64  // start of this occurrence (recurring events only)
+	ev                *vnode // the VEVENT (master or override)
 }
 
 func (in *calInstance) href(prefix string) string {
@@ -567,7 +628,7 @@ func expandEvents(cal *vnode, from, to time.Time, view *time.Location) []calInst
 			return
 		}
 		out = append(out, calInstance{start: start, end: end, allDay: allDay, occ: occ,
-			summary: ev.text("SUMMARY"), location: ev.text("LOCATION")})
+			summary: ev.text("SUMMARY"), location: ev.text("LOCATION"), ev: ev})
 	}
 	if master != nil {
 		if start, allDay, ok := lineTime(master.prop("DTSTART"), view); ok {
@@ -670,7 +731,8 @@ func formFromRequest(r *http.Request) eventForm {
 	return eventForm{Col: r.FormValue("col"), URI: r.FormValue("uri"), Etag: r.FormValue("etag"),
 		Title: strings.TrimSpace(r.FormValue("title")), Location: r.FormValue("location"), Description: r.FormValue("description"),
 		AllDay: r.FormValue("allday") != "", StartDate: r.FormValue("sdate"), StartTime: r.FormValue("stime"),
-		EndDate: r.FormValue("edate"), EndTime: r.FormValue("etime"), Repeat: r.FormValue("repeat")}
+		EndDate: r.FormValue("edate"), EndTime: r.FormValue("etime"), Repeat: r.FormValue("repeat"),
+		Guests: r.FormValue("guests"), GuestsSet: r.Form.Has("guests")}
 }
 
 func (f *eventForm) sameTimes(o eventForm) bool {
@@ -688,8 +750,8 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	u := ws.user
 	loc, _ := s.webTZ(u)
-	page := eventPage{webPage: s.newWebPage(ws, "Event", "calendar"), TZ: loc.String(), RepeatOptions: repeatOptions}
-	page.Prefix, page.Server = s.prefix, s.cfg.Name
+	page := eventPage{webPage: s.newWebPage(ws, "Event", "calendar"), TZ: loc.String(), RepeatOptions: repeatOptions, CanInvite: s.schedulingOn()}
+	page.Prefix, page.Server = s.prefix, s.name()
 	cols, _ := s.listCollections(u, kindCal)
 	for _, c := range cols {
 		if hasEvents(c) && !c.ReadOnly {
@@ -738,7 +800,7 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 			if o == nil {
 				break
 			}
-			err := s.deleteObject(c, o.URI)
+			err := s.storeScheduled(s.calOwner(u, c), o.Data, "", func(string) error { return s.deleteObject(c, o.URI) })
 			redirectWith(w, r, s.prefix+calURL, "Event deleted.", err)
 			return
 		case "delete-occ":
@@ -746,7 +808,7 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			occ, _ := strconv.ParseInt(r.FormValue("occ"), 10, 64)
-			err := s.deleteOccurrence(c, o, occ, loc)
+			err := s.deleteOccurrence(u, c, o, occ, loc)
 			redirectWith(w, r, calMonthURL(s.prefix, time.Unix(occ, 0).In(loc).Format("2006-01-02")), "Occurrence deleted.", err)
 			return
 		case "save":
@@ -758,7 +820,7 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 				redirectWith(w, r, s.prefix+calURL, "", readOnly)
 				return
 			}
-			if err := s.saveEvent(c, o, target, f, loc); err != nil {
+			if err := s.saveEvent(u, c, o, target, f, loc); err != nil {
 				page.Err = err.Error()
 				page.F, page.IsNew = f, o == nil
 				page.F.Col = target.URI
@@ -803,6 +865,23 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 		}
 		page.F = formFromEvent(master, loc)
 		page.F.Col, page.F.URI, page.F.Etag = c.URI, o.URI, o.Etag
+		mine := s.myAddresses(s.calOwner(u, c))
+		if l := master.prop("ORGANIZER"); l != nil {
+			a := lineAttendee(l)
+			a.Status = ""
+			page.Organizer = &a
+		}
+		var guestList []string
+		for _, l := range master.props("ATTENDEE") {
+			a := lineAttendee(l)
+			page.Attendees = append(page.Attendees, a)
+			if page.Organizer == nil || a.Email != page.Organizer.Email {
+				guestList = append(guestList, a.Email)
+			}
+		}
+		page.F.Guests = strings.Join(guestList, ", ")
+		page.IsInvite, page.MyStatus = inviteStatus(master, mine)
+		page.CancelledNote = eventStatus(master) == "CANCELLED"
 		if c.ReadOnly {
 			page.ReadOnly, page.Owner = true, c.OwnerName
 			page.Cals = []*collection{c}
@@ -845,7 +924,8 @@ func (s *Server) handleWebEvent(w http.ResponseWriter, r *http.Request) {
 
 // saveEvent creates or updates an event from the form. c and o are nil for
 // new events.
-func (s *Server) saveEvent(c *collection, o *pimObject, target *collection, f eventForm, loc *time.Location) error {
+func (s *Server) saveEvent(u *User, c *collection, o *pimObject, target *collection, f eventForm, loc *time.Location) error {
+	owner := s.calOwner(u, target)
 	if f.Title == "" {
 		return errors.New("please enter a title")
 	}
@@ -888,6 +968,9 @@ func (s *Server) saveEvent(c *collection, o *pimObject, target *collection, f ev
 		if ev, _ = splitEvents(cal); ev == nil {
 			return errors.New("this event can't be edited here")
 		}
+		if guest, _ := inviteStatus(ev, s.myAddresses(s.calOwner(u, c))); guest {
+			return errors.New("this is an invitation from someone else; answer it instead of changing it")
+		}
 	} else {
 		cal = &vnode{Name: "VCALENDAR", Props: []*vline{newVLine("VERSION", "2.0"), newVLine("PRODID", "-//GoNext//Web//EN"), newVLine("CALSCALE", "GREGORIAN")}}
 		ev = &vnode{Name: "VEVENT", Props: []*vline{newVLine("UID", newUID()), newVLine("CREATED", now)}}
@@ -896,6 +979,11 @@ func (s *Server) saveEvent(c *collection, o *pimObject, target *collection, f ev
 	ev.setText("SUMMARY", f.Title)
 	ev.setText("LOCATION", f.Location)
 	ev.setText("DESCRIPTION", f.Description)
+	if f.GuestsSet {
+		if err := s.applyGuests(owner, ev, f.Guests); err != nil {
+			return err
+		}
+	}
 
 	if old := formFromEvent(ev, loc); o == nil || !f.sameTimes(old) {
 		var ds, de *vline
@@ -932,19 +1020,96 @@ func (s *Server) saveEvent(c *collection, o *pimObject, target *collection, f ev
 		seq, _ := strconv.Atoi(ev.text("SEQUENCE"))
 		ev.setProp("SEQUENCE", newVLine("SEQUENCE", strconv.Itoa(seq+1)))
 	}
-	data := cal.String()
-	if o == nil {
-		return s.storeObject(target, s.freeObjectURI(target, ev.text("UID"), ".ics"), data, true)
+	old := ""
+	if o != nil {
+		old = o.Data
 	}
-	if target.ID != c.ID {
-		_, err := s.moveObject(c, target, o.URI, data)
-		return err
+	return s.storeScheduled(owner, old, cal.String(), func(data string) error {
+		if o == nil {
+			return s.storeObject(target, s.freeObjectURI(target, ev.text("UID"), ".ics"), data, true)
+		}
+		if target.ID != c.ID {
+			_, err := s.moveObject(c, target, o.URI, data)
+			return err
+		}
+		return s.storeObject(c, o.URI, data, false)
+	})
+}
+
+// applyGuests sets the guest list of an event from a comma separated list
+// of addresses. The first guest makes the user the organizer; guests that
+// stay keep their answers.
+func (s *Server) applyGuests(owner *User, ev *vnode, list string) error {
+	mine := s.myAddresses(owner)
+	var emails []string
+	names := map[string]string{}
+	for _, part := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+		a := strings.ToLower(strings.TrimSpace(part))
+		name := ""
+		if i := strings.LastIndexByte(a, '<'); i >= 0 {
+			name = strings.Trim(strings.TrimSpace(strings.TrimSpace(part)[:i]), `"' `)
+			a = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(a[i+1:]), ">"))
+		}
+		a = strings.Trim(a, "<>\" ")
+		if a == "" || slices.Contains(emails, a) || slices.Contains(mine, a) {
+			continue
+		}
+		if !strings.Contains(a, "@") || strings.ContainsAny(a, " ,;<>\"") || strings.HasPrefix(a, "@") || strings.HasSuffix(a, "@") {
+			return fmt.Errorf("%q is not an email address", part)
+		}
+		emails = append(emails, a)
+		if name != "" {
+			names[a] = name
+		}
 	}
-	return s.storeObject(c, o.URI, data, false)
+	if len(emails) > 100 {
+		return errors.New("too many guests (at most 100)")
+	}
+	existing := map[string]*vline{}
+	for _, l := range ev.props("ATTENDEE") {
+		existing[calAddr(l)] = l
+	}
+	if len(emails) == 0 {
+		if len(existing) > 0 || ev.prop("ORGANIZER") != nil {
+			ev.removeProps("ATTENDEE")
+			ev.removeProps("ORGANIZER")
+		}
+		return nil
+	}
+	org := organizerOf(ev)
+	if org == "" {
+		if len(mine) == 0 {
+			return errors.New("your account has no email address to send invitations from")
+		}
+		org = mine[0]
+		ev.setProp("ORGANIZER", newVLine("ORGANIZER", "mailto:"+org, vparam{"CN", []string{owner.DisplayName}}))
+	}
+	var lines []*vline
+	if l := existing[org]; l != nil {
+		lines = append(lines, l)
+	} else {
+		lines = append(lines, newVLine("ATTENDEE", "mailto:"+org, vparam{"CN", []string{owner.DisplayName}},
+			vparam{"ROLE", []string{"CHAIR"}}, vparam{"PARTSTAT", []string{"ACCEPTED"}}))
+	}
+	for _, a := range emails {
+		if l := existing[a]; l != nil {
+			lines = append(lines, l)
+			continue
+		}
+		var params []vparam
+		if names[a] != "" {
+			params = append(params, vparam{"CN", []string{names[a]}})
+		}
+		params = append(params, vparam{"ROLE", []string{"REQ-PARTICIPANT"}}, vparam{"PARTSTAT", []string{"NEEDS-ACTION"}}, vparam{"RSVP", []string{"TRUE"}})
+		lines = append(lines, newVLine("ATTENDEE", "mailto:"+a, params...))
+	}
+	ev.removeProps("ATTENDEE")
+	ev.Props = append(ev.Props, lines...)
+	return nil
 }
 
 // deleteOccurrence removes one occurrence of a repeating event (EXDATE).
-func (s *Server) deleteOccurrence(c *collection, o *pimObject, occ int64, view *time.Location) error {
+func (s *Server) deleteOccurrence(u *User, c *collection, o *pimObject, occ int64, view *time.Location) error {
 	cal, err := parseVObject(o.Data, "VCALENDAR")
 	if err != nil {
 		return err
@@ -982,7 +1147,9 @@ func (s *Server) deleteOccurrence(c *collection, o *pimObject, occ int64, view *
 			cal.Children = kept
 		}
 	}
-	return s.storeObject(c, o.URI, cal.String(), false)
+	return s.storeScheduled(s.calOwner(u, c), o.Data, cal.String(), func(data string) error {
+		return s.storeObject(c, o.URI, data, false)
+	})
 }
 
 // handleCalendarFile serves /index.php/apps/calendar/import and /export.
@@ -1062,4 +1229,48 @@ func (s *Server) calShareAction(u *User, r *http.Request) (string, error) {
 		id, _ := strconv.ParseInt(r.FormValue("share"), 10, 64)
 		return "No longer shared.", s.updateCalShare(c, id, nil)
 	}
+}
+
+// pendingInvites lists upcoming invitations the user has not answered.
+func (s *Server) pendingInvites(u *User, cols []*collection, loc *time.Location) []calInvite {
+	var evCols []*collection
+	for _, c := range cols {
+		if hasEvents(c) && !c.ReadOnly {
+			evCols = append(evCols, c)
+		}
+	}
+	mine := s.myAddresses(u)
+	now := time.Now()
+	seen := map[string]bool{}
+	var out []calInvite
+	for _, in := range s.calInstances(evCols, now, now.AddDate(1, 0, 0), loc) {
+		if in.ev == nil || eventStatus(in.ev) == "CANCELLED" {
+			continue
+		}
+		guest, answer := inviteStatus(in.ev, mine)
+		k := strconv.FormatInt(in.col.ID, 10) + "/" + in.uri
+		if !guest || answer != "NEEDS-ACTION" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		inv := calInvite{Title: in.summary, Href: in.href(s.prefix), Col: in.col.URI, URI: in.uri, start: in.start}
+		if inv.Title == "" {
+			inv.Title = "(no title)"
+		}
+		st := in.start.In(loc)
+		if in.allDay {
+			inv.When = in.start.Format("Mon, 2 Jan 2006")
+		} else {
+			inv.When = st.Format("Mon, 2 Jan 2006, 15:04")
+		}
+		if l := in.ev.prop("ORGANIZER"); l != nil {
+			inv.Organizer = lineAttendee(l).Display()
+		}
+		out = append(out, inv)
+	}
+	slices.SortStableFunc(out, func(a, b calInvite) int { return a.start.Compare(b.start) })
+	if len(out) > 10 {
+		out = out[:10]
+	}
+	return out
 }

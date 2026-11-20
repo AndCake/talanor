@@ -221,6 +221,9 @@ func (s *Server) DeleteUser(username string, removeFiles bool) error {
 	if err != nil {
 		return err
 	}
+	if s.IsAdmin(u) && s.adminCount() <= 1 {
+		return errLastAdmin
+	}
 	if _, err := s.db.Exec(`DELETE FROM users WHERE id=?`, u.ID); err != nil {
 		return err
 	}

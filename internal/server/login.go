@@ -80,7 +80,7 @@ type pageData struct {
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, status int, d pageData) {
-	d.Name = s.cfg.Name
+	d.Name = s.name()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
@@ -325,7 +325,7 @@ func (s *Server) handleLoginV1(w http.ResponseWriter, r *http.Request) {
 // notifyNewDevice emails the user when a device was connected (if email
 // is configured and the user has an address).
 func (s *Server) notifyNewDevice(u *User, client, ip string) {
-	if !s.cfg.SMTP.enabled() || u.Email == "" {
+	if !s.smtp().enabled() || u.Email == "" {
 		return
 	}
 	where := ""
@@ -333,14 +333,14 @@ func (s *Server) notifyNewDevice(u *User, client, ip string) {
 		where = " from the address " + ip
 	}
 	manage := "the account page"
-	if s.cfg.BaseURL != "" {
-		manage = s.cfg.BaseURL + "/index.php/settings/user"
+	if s.configuredBaseURL() != "" {
+		manage = s.configuredBaseURL() + "/index.php/settings/user"
 	}
 	body := fmt.Sprintf("Hello %s,\n\na new device was connected to your account %q on %s:\n\n  %s\n  %s%s\n\n"+
 		"If this was you, there is nothing to do. Otherwise revoke the device on %s and change your password.\n",
-		u.DisplayName, u.Username, s.cfg.Name, client, time.Now().Format("2006-01-02 15:04 MST"), where, manage)
+		u.DisplayName, u.Username, s.name(), client, time.Now().Format("2006-01-02 15:04 MST"), where, manage)
 	go func() {
-		if err := s.sendMail(u.Email, s.cfg.Name+": new device connected", body); err != nil {
+		if err := s.sendMail(u.Email, s.name()+": new device connected", body); err != nil {
 			s.log.Printf("device notification to %s failed: %v", u.Username, err)
 		}
 	}()
