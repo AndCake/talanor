@@ -100,8 +100,16 @@ func TestWebSharing(t *testing.T) {
 	mustContain(t, post("action=update&id="+id+"&perm=15&expire=&note=", 200), "Share updated")
 	bob.expect("PUT", "/remote.php/dav/files/bob/Holiday/new.txt", "x", nil, 201)
 
+	// Shared folders get their own icon, for the owner and the recipient.
+	if strings.Contains(page, `class="icon k-folder-shared"`) {
+		t.Fatal("shared folder icon before sharing")
+	}
+	mustContain(t, anon.expect("GET", "/index.php/apps/files/?dir=%2F", "", cookie, 200), `class="icon k-folder-shared"`)
+	mustContain(t, anon.expect("GET", "/index.php/apps/files/folders?dir=%2F", "", cookie, 200), `"name":"Holiday"`, `"shared":true`)
+
 	// Bob sees it as received and cannot reshare.
 	bobCookie, _ := bob.webLogin(t, "bob", "bobpw")
+	mustContain(t, anon.expect("GET", "/index.php/apps/files/?dir=%2F", "", bobCookie, 200), `class="icon k-folder-shared"`)
 	mustContain(t, anon.expect("GET", "/index.php/apps/files/share?path=%2FHoliday", "", bobCookie, 200), "shared with you by")
 
 	// Public link with password, then remove the password, then delete.

@@ -48,7 +48,7 @@ type filesChip struct {
 
 type webEntry struct {
 	Name, Path, Dir, Href, Download, Thumb, Owner, ShareHref, Kind, Where, WhereHref string
-	Mime, View, Big, Edit, EditLabel                                                 string
+	Mime, View, Big, Edit, EditLabel, Icon                                           string
 	IsDir, Shared, SharedOut, CanRename, CanDelete                                   bool
 	Size, Mtime                                                                      int64
 }
@@ -99,16 +99,21 @@ func kindMatches(filter, kind string) bool {
 }
 
 var kindIcons = map[string]string{
-	"folder":   `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>`,
-	"image":    `<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M20 15l-4.5-4.5L6 20"/>`,
-	"video":    `<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>`,
-	"audio":    `<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`,
-	"pdf":      `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 13h7M8.5 16.5h5"/>`,
-	"archive":  `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M11 4v2h2v2h-2v2h2v2h-2M11 15h2v2h-2z"/>`,
-	"document": `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 12.5h7M8.5 15.5h7M8.5 18.5h4"/>`,
-	"text":     `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>`,
-	"file":     `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>`,
+	"folder": `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>`,
+	// Shared with others or by others: the folder with two people on it.
+	"folder-shared": `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>` + sharedGlyph,
+	"image":         `<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M20 15l-4.5-4.5L6 20"/>`,
+	"video":         `<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>`,
+	"audio":         `<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`,
+	"pdf":           `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 13h7M8.5 16.5h5"/>`,
+	"archive":       `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M11 4v2h2v2h-2v2h2v2h-2M11 15h2v2h-2z"/>`,
+	"document":      `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 12.5h7M8.5 15.5h7M8.5 18.5h4"/>`,
+	"text":          `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>`,
+	"file":          `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>`,
 }
+
+// sharedGlyph is drawn on a filled folder (class "glyph": the card colour).
+const sharedGlyph = `<g class="glyph"><circle cx="10" cy="11.4" r="1.9"/><path d="M6.6 17a3.4 3.4 0 0 1 6.8 0"/><circle cx="15.3" cy="11.9" r="1.6"/><path d="M14.9 14.5a2.9 2.9 0 0 1 3.3 2.5"/></g>`
 
 func kindIcon(kind string) template.HTML {
 	d, ok := kindIcons[kind]
@@ -161,7 +166,8 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .where{font-size:12px;color:var(--muted);margin-top:1px}.where a{color:inherit!important}.where a:hover{text-decoration:underline!important}
 .icon{background:transparent;color:var(--muted)}
 .icon svg{width:30px;height:30px;stroke-width:1.5}
-.icon.k-folder{color:var(--c)}.icon.k-folder svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
+.icon.k-folder,.icon.k-folder-shared{color:var(--c)}.icon svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
+.icon svg .glyph,.fx-folders svg .glyph{stroke:var(--card);stroke-width:1.4}
 .icon.k-image{color:#2e9d6a}.icon.k-video{color:#b03ab8}.icon.k-audio{color:#e07a00}.icon.k-pdf{color:#d93a2b}
 .icon.k-archive{color:#8a6d3b}.icon.k-document{color:#2f6fd6}.icon.k-text{color:#5c6b7a}
 td.m{width:40px;text-align:right}
@@ -265,7 +271,7 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 {{range .Entries}}
 <tr class="fx-row" data-name="{{.Name}}" data-path="{{.Path}}" data-href="{{.Href}}"{{if not .IsDir}} data-mime="{{.Mime}}" data-view="{{.View}}" data-dl="{{.Download}}" data-big="{{.Big}}" data-size="{{.Size}}"{{end}}>
 <td class="ck js-only"><input type="checkbox" name="path" value="{{.Path}}" form="fx-bulk-del" aria-label="Select {{.Name}}"></td>
-<td class="ic">{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon k-{{.Kind}}">{{kicon .Kind}}</div>{{end}}</td>
+<td class="ic">{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon k-{{.Icon}}"{{if eq .Icon "folder-shared"}} title="Shared folder"{{end}}>{{kicon .Icon}}</div>{{end}}</td>
 <td class="n"><a class="fx-name" href="{{if .Edit}}{{.Edit}}{{else}}{{.Href}}{{end}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
 {{if .Where}}<div class="where"><a href="{{.WhereHref}}">in {{.Where}}</a></div>{{end}}</td>
 <td class="r hide"><time data-t="{{.Mtime}}">{{date .Mtime}}</time></td>
@@ -496,6 +502,10 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 			Size: c.fi.Size, Mtime: c.fi.Mtime, Shared: c.mountRoot, Owner: c.owner.DisplayName,
 			SharedOut: len(v.outgoingShares(c.fi.ID)) > 0,
 			CanRename: c.mountRoot || c.perms&permUpdate != 0, CanDelete: c.mountRoot || c.perms&permDelete != 0}
+		e.Icon = kind
+		if c.fi.IsDir && (e.Shared || e.SharedOut) {
+			e.Icon = "folder-shared"
+		}
 		if c.mount == nil {
 			e.ShareHref = s.prefix + "/index.php/apps/files/share?path=" + url.QueryEscape("/"+c.vpath)
 		}
@@ -860,7 +870,7 @@ func (s *Server) webFolders(w http.ResponseWriter, r *http.Request, v *view) {
 	folders := []folder{}
 	for _, c := range children {
 		if c.fi.IsDir {
-			folders = append(folders, folder{Name: c.name(), Path: "/" + c.vpath, Writable: c.perms&permCreate != 0, Shared: c.mount != nil})
+			folders = append(folders, folder{Name: c.name(), Path: "/" + c.vpath, Writable: c.perms&permCreate != 0, Shared: c.mountRoot || len(v.outgoingShares(c.fi.ID)) > 0})
 		}
 	}
 	sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].Name) < strings.ToLower(folders[j].Name) })

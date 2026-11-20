@@ -413,6 +413,8 @@ if (upForm) {
 
 const moveDlg = $('fx-move');
 const FOLDER = 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z';
+// The people drawn on a shared folder (kindIcons["folder-shared"] in webfiles.go).
+const SHARED_GLYPH = '<circle cx="10" cy="11.4" r="1.9"/><path d="M6.6 17a3.4 3.4 0 0 1 6.8 0"/><circle cx="15.3" cy="11.9" r="1.6"/><path d="M14.9 14.5a2.9 2.9 0 0 1 3.3 2.5"/>';
 let moving = null; // {paths, dir}
 
 function svgIcon(d, cls) {
@@ -477,7 +479,14 @@ async function loadFolders(dir) {
     const b = el('button');
     b.type = 'button';
     b.disabled = inside(f.path);
-    b.append(svgIcon(FOLDER), f.name);
+    const icon = svgIcon(FOLDER);
+    if (f.shared) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'glyph');
+      g.innerHTML = SHARED_GLYPH;
+      icon.append(g);
+    }
+    b.append(icon, f.name);
     if (f.shared) b.append(el('span', 'badge', 'shared'));
     b.append(svgIcon('M9 6l6 6-6 6', 'chev'));
     b.addEventListener('click', () => loadFolders(f.path));
