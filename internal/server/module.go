@@ -52,7 +52,8 @@ type ModuleInfo struct {
 // ModuleState is a module and whether it is enabled.
 type ModuleState struct {
 	ModuleInfo
-	Enabled bool
+	Enabled  bool
+	Inactive string // why an enabled module switched itself off (Host.Inactive), e.g. missing settings
 }
 
 // NavItem is an entry in the web interface's app bar.
@@ -324,6 +325,17 @@ func (h *Host) HandlePrefix(prefix string, fn RouteFunc) {
 	h.s.prefixes = append(h.s.prefixes, prefixRoute{prefix, fn, h.info.ID})
 }
 
+// Inactive tells the administration that the module is enabled but
+// switched itself off in Init, e.g. because a required setting is missing.
+// The reason is shown on the Apps page ("No mail domain set").
+func (h *Host) Inactive(reason string) {
+	for i := range h.s.modules {
+		if h.s.modules[i].ID == h.info.ID {
+			h.s.modules[i].Inactive = reason
+		}
+	}
+}
+
 // OpenToMembers lets limited accounts (User.Limited, e.g. people who
 // joined through a chat invite) use this module's pages and API.
 func (h *Host) OpenToMembers() { h.s.memberModules[h.info.ID] = true }
@@ -403,6 +415,48 @@ func (h *Host) QuotaAvailable(u *User) int64 { return h.s.writeLimit(u, 0) }
 // together with the user's files (user del -purge).
 func (h *Host) UserDataDir(u *User, sub string) string {
 	return filepath.Join(h.s.userDir(u), filepath.Clean("/" + sub)[1:])
+}
+
+// ErrNeeds2FA is returned by CheckLogin when the account password was
+// right but the account has two-factor authentication on: such clients
+// need an app password.
+var ErrNeeds2FA = errNeeds2FA
+
+// CheckLogin checks the credentials a mail program (or another non-HTTP
+// client) sent from remote (the real client address). It works like HTTP
+// basic auth: the brute force limiter applies, app passwords are accepted,
+// the account password only without 2FA (ErrNeeds2FA), and limited
+// accounts are always refused.
+func (h *Host) CheckLogin(ctx context.Context, remote netip.Addr, login, password string) (*User, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	if err != nil {
+		return nil, err
+	}
+	r.RemoteAddr = netip.AddrPortFrom(remote, 0).String()
+	ai, err := h.s.checkCredentials(r, login, password, true)
+	if err != nil {
+		return nil, err
+	}
+	return ai.user, nil
+}
+
+// TwoFactorEnabled tells whether u has two-factor authentication on (then
+// non-browser clients need an app password).
+func (h *Host) TwoFactorEnabled(u *User) bool { return h.s.totpEnabled(u.ID) }
+
+// CreateAppPassword creates an app password for u named name, after
+// checking u's current password (rate limited like every login). The
+// token is returned once and never stored.
+func (h *Host) CreateAppPassword(r *http.Request, u *User, name, password string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("please enter a name for the app password")
+	}
+	ai, err := h.s.checkCredentials(r, u.Username, password, false)
+	if err != nil || ai.user.ID != u.ID {
+		return "", errors.New("the current password is not right")
+	}
+	return h.s.createAppPassword(u, name)
 }
 
 // TrustedProxy tells whether a is one of the trusted reverse proxies

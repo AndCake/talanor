@@ -54,6 +54,7 @@ const ICONS = {
   save: '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2.5H19A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M12 10.5v6M9.5 14l2.5 2.5 2.5-2.5"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
   file: '<path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -988,6 +989,73 @@ async function showSetup() {
   } catch (e) { body.replaceChildren(h('p', e.message)); }
 }
 
+// --- mail programs (IMAP) ---
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied');
+  } catch {
+    toast('Select the text and copy it');
+  }
+}
+
+// kv is one setting to type into a mail program, with a copy button.
+const kv = (label, value, hint) => h('div.kv',
+  h('span.k', label),
+  h('span.v', h('code', String(value)), iconBtn('copy', 'Copy ' + label.toLowerCase(), () => copyText(String(value)))),
+  hint ? h('span.hint', hint) : null);
+
+function showIMAP() {
+  const i = S.imap;
+  const result = h('div');
+  const nameIn = h('input', { type: 'text', maxlength: 100, placeholder: 'e.g. Thunderbird on my laptop', 'aria-label': 'Device name' });
+  const pwIn = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Your current password', 'aria-label': 'Current password' });
+  const create = async () => {
+    try {
+      const r = await api('apppassword', { name: nameIn.value.trim() || 'Mail program', password: pwIn.value });
+      pwIn.value = '';
+      result.replaceChildren(h('div.apppw',
+        h('p', h('b', 'Your app password'), ' — enter it as the password in the mail app. It is shown only now:'),
+        kv('App password', r.password)));
+      form.hidden = true;
+    } catch (e) { fail(e); }
+  };
+  pwIn.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') create(); });
+  const form = h('div.apppw-form', nameIn, pwIn, h('button.btn.primary', { type: 'button', onclick: create }, 'Create app password'));
+  const body = h('div.imap',
+    h('p', i.smtp ? 'Read and send your mail with Thunderbird, Apple Mail, Outlook or your phone\'s mail app. Add a new mail account, choose '
+      : 'Read and organise your mail in Thunderbird, Apple Mail, Outlook or your phone\'s mail app. Add a new mail account, choose ',
+      h('b', 'manual setup'), ' and ', h('b', 'IMAP'), ', and enter:'),
+    h('h3', 'Incoming mail (IMAP)'),
+    kv('Server', i.host),
+    kv('Port', i.port),
+    kv('Security', i.security, 'Also called "SSL" or "TLS". Do not choose "none".'),
+    kv('User name', i.username, `${i.email} works too.`),
+    kv('Email address', i.email),
+    h('h3', 'Password'),
+    i.twoFactor
+      ? h('p', 'Two-factor authentication is on for your account, so mail apps need an ', h('b', 'app password'), ' instead of your normal password. Create one here (one per device):')
+      : h('p', 'Your normal password works. Safer: give each device its own ', h('b', 'app password'),
+        ' — if you lose the device, you log out just that one without changing your password.'),
+    form, result,
+    h('p.hint', 'You can see and revoke app passwords under ', h('a', { href: i.devices }, 'your account → Devices'), '.'),
+    ...(i.smtp ? [
+      h('h3', 'Outgoing mail (SMTP)'),
+      kv('Server', i.smtp.host),
+      kv('Port', i.smtp.port),
+      kv('Security', i.smtp.security),
+      kv('User name', i.username),
+      h('p.hint', 'Password: the same as for incoming mail. Turn on "authentication" (normal password) if the app asks.'),
+      i.smtp.remote ? null : h('p.hint', 'This server can only send to addresses @' + S.domain + ' for now.'),
+    ] : [
+      h('h3', 'Sending mail'),
+      h('p', 'Sending from other mail apps is not set up on this server. Write new mail here in the web app; everything you send shows up in the Sent folder on all your devices.'),
+    ]));
+  dialog('Use your mail in other apps', body, [['Done', null]]);
+  nameIn.focus();
+}
+
 async function checkOutbox() {
   const list = await api('outbox').catch(() => []);
   const btn = $('outbox-btn');
@@ -1079,7 +1147,7 @@ async function start() {
     document.body.replaceChildren(h('p.none', e.message));
     return;
   }
-  Object.assign(S, { me: b.me, csrf: b.csrf, addresses: b.addresses, domain: b.domain, canSend: b.canSend, maxSize: b.maxSize, server: b.server });
+  Object.assign(S, { me: b.me, csrf: b.csrf, addresses: b.addresses, domain: b.domain, canSend: b.canSend, maxSize: b.maxSize, server: b.server, imap: b.imap });
   S.boxes = b.mailboxes;
   S.boxById = new Map(S.boxes.map((x) => [x.id, x]));
   $('appnav').innerHTML = b.nav; // trusted: the server's app bar links
@@ -1091,6 +1159,10 @@ async function start() {
   }
   $('compose-btn').addEventListener('click', () => { $('app').classList.remove('menu'); openCompose(); });
   $('setup-btn').addEventListener('click', showSetup);
+  if (S.imap && S.addresses.length) {
+    $('imap-btn').hidden = false;
+    $('imap-btn').addEventListener('click', () => { $('app').classList.remove('menu'); showIMAP(); });
+  }
   $('menu-btn').addEventListener('click', () => $('app').classList.toggle('menu'));
   $('select-all').addEventListener('change', (ev) => {
     S.selected = ev.target.checked ? new Set(S.messages.map((m) => m.id)) : new Set();

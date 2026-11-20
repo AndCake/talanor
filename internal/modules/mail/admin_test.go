@@ -68,3 +68,44 @@ func TestSettingsAndAdminPage(t *testing.T) {
 		t.Errorf("aliases: %v", list)
 	}
 }
+
+// Without a mail domain the module stays enabled but switches itself off;
+// the Apps page says so and links to the Mail settings.
+func TestAppsPageShowsUnconfiguredMail(t *testing.T) {
+	m := New().(*Module)
+	s, err := server.New(server.Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0), Modules: []server.Module{m}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, st := range s.Modules() {
+		if st.ID == "mail" && (!st.Enabled || st.Inactive == "") {
+			t.Fatalf("mail state: %+v", st)
+		}
+	}
+	s.CreateUser("alice", "secret-alice", "Alice", "")
+	if err := s.AddToGroup(server.AdminGroup, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	if _, err := c.PostForm(ts.URL+"/index.php/login", url.Values{"user": {"alice"}, "password": {"secret-alice"}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Get(ts.URL + "/index.php/settings/admin/modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	for _, want := range []string{"not active", "No mail domain set", `href="/index.php/settings/admin/mail"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Apps page misses %q", want)
+		}
+	}
+	if strings.Count(string(b), "not active") != 1 {
+		t.Error("other modules marked as not active")
+	}
+}

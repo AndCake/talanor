@@ -57,8 +57,27 @@ type Options struct {
 	// header from a trusted proxy on every connection, carrying the real
 	// client address. Connections without one are closed.
 	ProxyProtocol bool
-	// TLSCert and TLSKey enable STARTTLS (files are re-read when they change).
+	// TLSCert and TLSKey enable STARTTLS (files are re-read when they
+	// change); IMAP uses them too.
 	TLSCert, TLSKey string
+	// IMAPListen is the address of the IMAP listener for mail programs
+	// (127.0.0.1:1143); empty means no IMAP. ProxyProtocol applies to it
+	// as well.
+	IMAPListen string
+	// IMAPTLS makes the IMAP listener speak TLS right away (IMAPS, port
+	// 993 style) with TLSCert/TLSKey. Without it the listener is plain
+	// IMAP with STARTTLS (when there is a certificate).
+	IMAPTLS bool
+	// IMAPPublic is the address mail programs connect to (host or
+	// host:port, through the relay), shown in the web client; empty means
+	// <Hostname>:993.
+	IMAPPublic string
+	// SubmitListen is the address of the SMTP submission listener for mail
+	// programs (127.0.0.1:1587); empty means none. SubmitTLS and
+	// SubmitPublic work like their IMAP counterparts (default port 465).
+	SubmitListen string
+	SubmitTLS    bool
+	SubmitPublic string
 	// MaxSize is the largest message accepted (default 25 MiB).
 	MaxSize int64
 	// DNSBL are DNS block lists (zones) checked for every client address.
@@ -80,17 +99,22 @@ type Module struct {
 	res   Resolver
 	rate  rateLimiter
 
-	sendMu   sync.Mutex    // one outbox run at a time
-	kick     chan struct{} // starts an outbox run
-	listenMu sync.Mutex
-	addr     net.Addr // the SMTP listener's address once it runs (tests)
-	ready    chan struct{}
+	sendMu      sync.Mutex    // one outbox run at a time
+	kick        chan struct{} // starts an outbox run
+	listenMu    sync.Mutex
+	addr        net.Addr // the SMTP listener's address once it runs (tests)
+	ready       chan struct{}
+	imapAddr    net.Addr // the IMAP listener's address once it runs (tests)
+	imapReady   chan struct{}
+	imapConns   map[int64]int // open IMAP sessions per user
+	submitAddr  net.Addr      // the submission listener's address once it runs (tests)
+	submitReady chan struct{}
 }
 
 // New returns the Mail module. Without options it takes them from the
 // administration's settings (section "mail") at startup.
 func New(opts ...Options) server.Module {
-	m := &Module{kick: make(chan struct{}, 1), ready: make(chan struct{})}
+	m := &Module{kick: make(chan struct{}, 1), ready: make(chan struct{}), imapReady: make(chan struct{}), submitReady: make(chan struct{}), imapConns: map[int64]int{}}
 	if len(opts) > 0 {
 		m.opts, m.fixed = opts[0], true
 		m.normalize()
@@ -143,11 +167,14 @@ func (m *Module) Init(h *server.Host) error {
 	if !m.fixed {
 		m.opts = Options{Domain: h.Setting("domain"), Hostname: h.Setting("hostname"), Listen: h.Setting("listen"),
 			ProxyProtocol: h.SettingBool("proxy_protocol"), TLSCert: h.Setting("tls_cert"), TLSKey: h.Setting("tls_key"),
-			MaxSize: h.SettingSize("max_size"), DNSBL: server.SplitList(h.Setting("dnsbl"))}
+			MaxSize: h.SettingSize("max_size"), DNSBL: server.SplitList(h.Setting("dnsbl")),
+			IMAPListen: h.Setting("imap_listen"), IMAPTLS: h.SettingBool("imap_tls"),
+			SubmitListen: h.Setting("submit_listen"), SubmitTLS: h.SettingBool("submit_tls")}
 		m.normalize()
 	}
 	if m.opts.Domain == "" {
 		h.Logf("no mail domain set (Administration → Mail); mail is off")
+		h.Inactive("No mail domain set. Set one in Administration → Mail and restart the server.")
 		return nil
 	}
 	h.AddUsage(m.st.usage)
@@ -161,6 +188,12 @@ func (m *Module) Init(h *server.Host) error {
 	h.Events().Subscribe(server.EventUserDeleted, func(ev server.Event) { m.hub.kick(ev.UserID) })
 	if m.opts.Listen != "" {
 		h.Background("smtp", m.runSMTP)
+	}
+	if m.opts.IMAPListen != "" {
+		h.Background("imap", m.runIMAP)
+	}
+	if m.opts.SubmitListen != "" {
+		h.Background("submission", m.runSubmission)
 	}
 	h.Background("outbox", func(ctx context.Context) {
 		for {

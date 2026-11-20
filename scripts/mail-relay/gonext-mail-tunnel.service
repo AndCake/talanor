@@ -1,9 +1,10 @@
-# On the gonext machine: keeps the tunnel from the VPS's 127.0.0.1:2525 to
-# gonext's SMTP listener (-smtp-listen 127.0.0.1:2525) open.
+# On the gonext machine: keeps the tunnels from the VPS's 127.0.0.1:2525 to
+# gonext's SMTP listener, from 127.0.0.1:1143 to its IMAP listener and from
+# 127.0.0.1:1587 to its submission listener (Administration -> Mail) open.
 #
-# On the VPS, give the tunnel its own user whose key may only forward this
-# one port (~tunnel/.ssh/authorized_keys):
-#   restrict,port-forwarding,permitlisten="127.0.0.1:2525" ssh-ed25519 AAAA… gonext-mail
+# On the VPS, give the tunnel its own user whose key may only forward these
+# ports (~tunnel/.ssh/authorized_keys):
+#   restrict,port-forwarding,permitlisten="127.0.0.1:2525",permitlisten="127.0.0.1:1143",permitlisten="127.0.0.1:1587" ssh-ed25519 AAAA… gonext-mail
 #
 # Install: copy to /etc/systemd/system/, adjust User and the VPS address, then
 #   systemctl enable --now gonext-mail-tunnel
@@ -17,7 +18,8 @@ Wants=network-online.target
 User=gonext
 ExecStart=/usr/bin/ssh -N -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
   -o ExitOnForwardFailure=yes -o BatchMode=yes -i /home/gonext/.ssh/gonext-mail \
-  -R 127.0.0.1:2525:127.0.0.1:2525 tunnel@vps.example.com
+  -R 127.0.0.1:2525:127.0.0.1:2525 -R 127.0.0.1:1143:127.0.0.1:1143 \
+  -R 127.0.0.1:1587:127.0.0.1:1587 tunnel@vps.example.com
 Restart=always
 RestartSec=10
 

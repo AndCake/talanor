@@ -161,11 +161,15 @@ type env struct {
 	url string
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, mod ...func(*Options)) *env {
 	t.Helper()
 	dns := newDNS()
 	sh := startSmarthost(t)
-	m := New(Options{Domain: "example.test", Listen: "127.0.0.1:0", ProxyProtocol: true, MaxSize: 1 << 20, Resolver: dns}).(*Module)
+	opts := Options{Domain: "example.test", Listen: "127.0.0.1:0", ProxyProtocol: true, MaxSize: 1 << 20, Resolver: dns}
+	for _, f := range mod {
+		f(&opts)
+	}
+	m := New(opts).(*Module)
 	host, port, _ := net.SplitHostPort(sh.addr)
 	p, _ := strconv.Atoi(port)
 	s, err := server.New(server.Config{DataDir: t.TempDir(), Logger: log.New(io.Discard, "", 0), Modules: []server.Module{m},

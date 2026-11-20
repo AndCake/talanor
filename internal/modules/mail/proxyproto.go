@@ -59,7 +59,7 @@ func (p *proxyListener) loop() {
 func (p *proxyListener) handshake(c net.Conn) {
 	src, ok := c.RemoteAddr().(*net.TCPAddr)
 	if !ok || !p.trusted(src.AddrPort().Addr().Unmap()) {
-		p.logf("smtp: connection from %s refused: not a trusted proxy", c.RemoteAddr())
+		p.logf("connection from %s refused: not a trusted proxy", c.RemoteAddr())
 		c.Close()
 		return
 	}
@@ -67,7 +67,7 @@ func (p *proxyListener) handshake(c net.Conn) {
 	remote, err := readProxyHeader(c)
 	c.SetReadDeadline(time.Time{})
 	if err != nil {
-		p.logf("smtp: connection from %s refused: %v", c.RemoteAddr(), err)
+		p.logf("connection from %s refused: %v", c.RemoteAddr(), err)
 		c.Close()
 		return
 	}

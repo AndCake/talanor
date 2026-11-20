@@ -36,11 +36,55 @@ func (m *Module) addSettings() {
 					_, _, err := net.SplitHostPort(v)
 					return err
 				}},
+			{Key: "imap_listen", Label: "IMAP listen address", Default: "127.0.0.1:1143", Restart: true,
+				Help: "Where mail programs (Thunderbird, phone mail apps) connect with IMAP, usually the end of a relay tunnel. They log in with the user name (or username@domain) and the password, or an app password when 2FA is on. Empty: no IMAP.",
+				Validate: func(v string) error {
+					if v == "" {
+						return nil
+					}
+					_, _, err := net.SplitHostPort(v)
+					return err
+				}},
+			{Key: "imap_tls", Label: "IMAP over TLS (IMAPS, like port 993)", Type: server.SettingBool, Restart: true,
+				Help: "On: the IMAP listener speaks TLS right away with the certificate below (the relay just forwards the connection). Off: plain IMAP with STARTTLS when there is a certificate; logins without TLS are only allowed through the relay or from this machine (the relay should then terminate TLS)."},
+			{Key: "imap_public", Label: "IMAP address for mail programs", Placeholder: "mail.example.com:993",
+				Help: "What people enter in their mail programs (shown in Mail → Mail programs): the relay's host name and port. Port 993 is shown as SSL/TLS, 143 as STARTTLS. Empty: the MX host name and port 993.",
+				Validate: func(v string) error {
+					if v == "" {
+						return nil
+					}
+					if _, _, err := imapHostPort(v); err != nil {
+						return errors.New("enter a host name, optionally with a port, like mail.example.com:993")
+					}
+					return nil
+				}},
+			{Key: "submit_listen", Label: "SMTP submission listen address", Default: "127.0.0.1:1587", Restart: true,
+				Help: "Where mail programs connect to send mail (usually the end of a relay tunnel; port 465 on the public side). Same login as IMAP. Empty: mail programs cannot send.",
+				Validate: func(v string) error {
+					if v == "" {
+						return nil
+					}
+					_, _, err := net.SplitHostPort(v)
+					return err
+				}},
+			{Key: "submit_tls", Label: "Submission over TLS (like port 465)", Type: server.SettingBool, Restart: true,
+				Help: "Like \"IMAP over TLS\": on when gonext itself should speak TLS; off when the relay terminates TLS."},
+			{Key: "submit_public", Label: "Submission address for mail programs", Placeholder: "mail.example.com:465",
+				Help: "Shown in Mail → Use in other mail apps. Port 465 is shown as SSL/TLS, 587 as STARTTLS. Empty: the MX host name and port 465.",
+				Validate: func(v string) error {
+					if v == "" {
+						return nil
+					}
+					if _, _, err := imapHostPort(v); err != nil {
+						return errors.New("enter a host name, optionally with a port, like mail.example.com:465")
+					}
+					return nil
+				}},
 			{Key: "proxy_protocol", Label: "Connections come with a PROXY protocol header", Type: server.SettingBool, Default: "1", Restart: true,
-				Help: "On when HAProxy forwards with send-proxy-v2 from a trusted proxy (General → Trusted reverse proxies), so the checks see the real sender address."},
-			{Key: "tls_cert", Label: "STARTTLS certificate file", Restart: true, Placeholder: "/etc/letsencrypt/live/mx.example.com/fullchain.pem",
-				Help: "Optional; the file is re-read when it changes."},
-			{Key: "tls_key", Label: "STARTTLS key file", Restart: true},
+				Help: "On when HAProxy forwards with send-proxy-v2 from a trusted proxy (General → Trusted reverse proxies), so the checks see the real client address. Applies to the SMTP and IMAP listeners."},
+			{Key: "tls_cert", Label: "TLS certificate file", Restart: true, Placeholder: "/etc/letsencrypt/live/mx.example.com/fullchain.pem",
+				Help: "For STARTTLS on SMTP and IMAP, and for IMAPS. Optional; the file is re-read when it changes."},
+			{Key: "tls_key", Label: "TLS key file", Restart: true},
 			{Key: "max_size", Label: "Largest message", Type: server.SettingSize, Default: "25 MB", Restart: true},
 			{Key: "dnsbl", Label: "DNS block lists", Type: server.SettingList, Restart: true, Placeholder: "zen.spamhaus.org",
 				Help: "Zones checked for every sending server; listed senders go to Junk."},

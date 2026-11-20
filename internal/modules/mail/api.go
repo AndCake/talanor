@@ -165,16 +165,17 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 	var body struct {
-		IDs     []int64 `json:"ids"`
-		ID      int64   `json:"id"`
-		Seen    *bool   `json:"seen"`
-		Flagged *bool   `json:"flagged"`
-		Spam    bool    `json:"spam"`
-		Mailbox int64   `json:"mailbox"`
-		Name    string  `json:"name"`
-		Part    string  `json:"part"`
-		Dir     string  `json:"dir"`
-		Status  string  `json:"status"`
+		IDs      []int64 `json:"ids"`
+		ID       int64   `json:"id"`
+		Seen     *bool   `json:"seen"`
+		Flagged  *bool   `json:"flagged"`
+		Spam     bool    `json:"spam"`
+		Mailbox  int64   `json:"mailbox"`
+		Name     string  `json:"name"`
+		Part     string  `json:"part"`
+		Dir      string  `json:"dir"`
+		Status   string  `json:"status"`
+		Password string  `json:"password"`
 		composeReq
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
@@ -227,6 +228,14 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		writeJSON(w, http.StatusOK, s)
 	case "rsvp":
 		m.rsvp(w, u, body.ID, body.Status)
+	case "apppassword":
+		tok, err := m.h.CreateAppPassword(r, u, body.Name, body.Password)
+		if err != nil {
+			msg := err.Error()
+			m.fail(w, uerr("%s%s.", strings.ToUpper(msg[:1]), msg[1:]))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"password": tok})
 	case "savefile":
 		m.saveFile(w, u, body.ID, body.Part, body.Dir)
 	case "mailboxes/create":
@@ -276,6 +285,7 @@ func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 		"nav":       string(m.h.NavLinks(u, "mail")),
 		"account":   m.h.URL("/settings/user"),
 		"files":     m.h.FilesURL("/"),
+		"imap":      m.imapInfo(u),
 	})
 }
 

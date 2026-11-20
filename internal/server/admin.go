@@ -64,7 +64,8 @@ type adminPage struct {
 	QuotaText   string
 	CanEmail    bool
 	Modules     []ModuleState
-	ModuleState map[string]bool // stored (next start)
+	ModuleState map[string]bool   // stored (next start)
+	ModuleLinks map[string]string // module id → its settings page
 }
 
 // requireAdmin returns the session of an administrator, or answers.
@@ -649,6 +650,12 @@ func (s *Server) adminModules(w http.ResponseWriter, r *http.Request, ws *webSes
 	for _, m := range p.Modules {
 		p.ModuleState[m.ID] = m.Required || !disabled[m.ID]
 	}
+	p.ModuleLinks = map[string]string{}
+	for _, sec := range s.settingsSections() {
+		if sec.module != "" && p.ModuleLinks[sec.module] == "" {
+			p.ModuleLinks[sec.module] = s.adminURL(sec.ID)
+		}
+	}
 	s.renderAdmin(w, status, "adm-modules", p)
 }
 
@@ -916,7 +923,8 @@ const adminTemplates = `
 
 {{define "adm-modules"}}{{template "adm-top" .}}
 <div class="card"><h1>Apps</h1><p class="muted">Switching an app on or off takes effect after a restart. Data of a switched-off app stays.</p>
-<table>{{range .Modules}}<tr><td class="n"><b>{{.Name}}</b>{{if .Required}} <span class="badge">required</span>{{else if ne .Enabled (index $.ModuleState .ID)}} <span class="badge">{{if index $.ModuleState .ID}}on{{else}}off{{end}} after restart</span>{{end}}<div class="muted">{{.Description}}</div></td>
+<table>{{range .Modules}}<tr><td class="n"><b>{{.Name}}</b>{{if .Required}} <span class="badge">required</span>{{else if ne .Enabled (index $.ModuleState .ID)}} <span class="badge">{{if index $.ModuleState .ID}}on{{else}}off{{end}} after restart</span>{{end}}{{if and .Enabled .Inactive (index $.ModuleState .ID)}} <span class="badge">not active</span>{{end}}<div class="muted">{{.Description}}</div>
+{{if and .Enabled .Inactive (index $.ModuleState .ID)}}<div class="todo">{{.Inactive}}{{with index $.ModuleLinks .ID}} — <a href="{{.}}">settings</a>{{end}}</div>{{end}}</td>
 <td class="r">{{if not .Required}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="module" value="{{.ID}}">
 {{if index $.ModuleState .ID}}<button class="btn small light" name="action" value="disable">Switch off</button>{{else}}<button class="btn small" name="action" value="enable">Switch on</button>{{end}}</form>{{end}}</td></tr>{{end}}</table></div>
 {{template "adm-bottom" .}}{{end}}

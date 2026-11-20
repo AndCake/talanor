@@ -34,7 +34,7 @@ func (m *Module) runSMTP(ctx context.Context) {
 		return
 	}
 	if m.opts.ProxyProtocol {
-		l = newProxyListener(l, m.h.TrustedProxy, 10*time.Second, m.h.Logf)
+		l = newProxyListener(l, m.h.TrustedProxy, 10*time.Second, prefixLogf(m.h.Logf, "smtp: "))
 	}
 	srv := smtp.NewServer(&backend{m: m, sem: make(chan struct{}, maxSessionCount)})
 	srv.Domain = m.opts.Hostname
@@ -70,6 +70,10 @@ type logger struct{ logf func(string, ...any) }
 
 func (l logger) Printf(format string, v ...any) { l.logf("smtp: "+format, v...) }
 func (l logger) Println(v ...any)               { l.logf("smtp: %s", strings.TrimSpace(fmt.Sprintln(v...))) }
+
+func prefixLogf(logf func(string, ...any), prefix string) func(string, ...any) {
+	return func(format string, v ...any) { logf(prefix+format, v...) }
+}
 
 type backend struct {
 	m   *Module
