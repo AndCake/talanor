@@ -491,8 +491,8 @@ function renderMsg(t, expanded) {
           d.querySelectorAll('img').forEach((img) => img.addEventListener('load', fit));
         } catch { /* ignore */ }
       });
-      if (t.remoteImages) {
-        const n = h('div.notice', 'Pictures from the web are hidden to protect your privacy.',
+      if (t.images || t.remoteImages) {
+        const n = h('div.notice', 'Pictures are hidden to protect your privacy and your device.',
           h('button.btn', { type: 'button', onclick: () => { frame.src = 'api/html?images=1&id=' + t.id; n.remove(); } }, 'Show pictures'));
         bodyEl.append(n);
       }

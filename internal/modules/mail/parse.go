@@ -260,6 +260,7 @@ type View struct {
 	Text        string `json:"text"`
 	HasHTML     bool   `json:"hasHtml"`
 	RemoteImgs  bool   `json:"remoteImages"`
+	Images      bool   `json:"images"` // remote or embedded pictures (or fonts): hidden until the reader asks
 	Attachments []Part `json:"attachments"`
 	ReplyTo     []Addr `json:"replyTo,omitempty"`
 	ListUnsub   string `json:"listUnsubscribe,omitempty"`
@@ -314,6 +315,9 @@ func cleanFileName(name string) string {
 	}
 	return name
 }
+
+// reEmbedded finds pictures or fonts that come with the message itself.
+var reEmbedded = regexp.MustCompile(`(?i)cid:|data:\s*(image|font|application)/`)
 
 var reRemote = regexp.MustCompile(`(?i)(src|background)\s*=\s*["']?\s*(https?:)?//|url\(\s*["']?\s*(https?:)?//`)
 
@@ -377,6 +381,7 @@ func viewMessage(raw []byte) *View {
 	}
 	if v.HasHTML {
 		v.RemoteImgs = reRemote.MatchString(v.html)
+		v.Images = v.RemoteImgs || reEmbedded.MatchString(v.html)
 	}
 	return v
 }
