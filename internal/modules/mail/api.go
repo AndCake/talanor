@@ -400,7 +400,7 @@ func (m *Module) loadRaw(u *server.User, id int64) (*Summary, []byte, error) {
 	return s, raw, err
 }
 
-const htmlFrameStyle = `<style>html{background:#fff;color:#222}body{margin:0;padding:12px 16px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex}</style>`
+const htmlFrameCSS = `html{background:#fff;color:#222}body{margin:0;padding:12px 16px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex}`
 
 // serveHTML serves the HTML body for an <iframe>. The CSP sandbox keeps it
 // away from scripts, forms and plugins. Unless images=1 no picture or font
@@ -408,6 +408,8 @@ const htmlFrameStyle = `<style>html{background:#fff;color:#222}body{margin:0;pad
 // ones embedded in the message (cid: parts, data: URLs), so that a crafted
 // file never reaches the browser's image or font decoders before the reader
 // asks for it. Even with images=1 only pictures and embedded fonts load.
+// The HTML itself is sanitized too (sanitize.go) for what a CSP cannot
+// stop: meta refresh, prefetching, links that replace the message.
 func (m *Module) serveHTML(w http.ResponseWriter, r *http.Request, u *server.User, id int64, images bool) {
 	_, raw, err := m.loadRaw(u, id)
 	if err != nil {
@@ -428,9 +430,7 @@ func (m *Module) serveHTML(w http.ResponseWriter, r *http.Request, u *server.Use
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+img+
 		"; font-src "+font+"; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	io.WriteString(w, "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\">"+htmlFrameStyle+"</head><body>")
-	io.WriteString(w, body)
-	io.WriteString(w, "</body></html>")
+	io.WriteString(w, sanitizeHTML(body, htmlFrameCSS))
 }
 
 func contentDisposition(kind, name string) string {
