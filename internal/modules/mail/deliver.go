@@ -64,11 +64,36 @@ func (m *Module) deliverTo(u *server.User, box int64, raw []byte, o deliverOpts)
 // --- live updates (one Server-Sent Events stream per tab) ---
 
 type hub struct {
-	mu      sync.Mutex
-	clients map[int64]map[chan []byte]bool
+	mu       sync.Mutex
+	clients  map[int64]map[chan []byte]bool
+	watchers map[int64]map[chan struct{}]bool // IMAP sessions in IDLE
 }
 
-func newHub() *hub { return &hub{clients: map[int64]map[chan []byte]bool{}} }
+func newHub() *hub {
+	return &hub{clients: map[int64]map[chan []byte]bool{}, watchers: map[int64]map[chan struct{}]bool{}}
+}
+
+// watch returns a channel that is signalled whenever something changes in
+// the user's mail (every send); IMAP IDLE waits on it.
+func (h *hub) watch(uid int64) chan struct{} {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.watchers[uid] == nil {
+		h.watchers[uid] = map[chan struct{}]bool{}
+	}
+	h.watchers[uid][ch] = true
+	return ch
+}
+
+func (h *hub) unwatch(uid int64, ch chan struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.watchers[uid], ch)
+	if len(h.watchers[uid]) == 0 {
+		delete(h.watchers, uid)
+	}
+}
 
 func (h *hub) join(uid int64) chan []byte {
 	ch := make(chan []byte, 64)
@@ -110,6 +135,12 @@ func (h *hub) send(uid int64, name string, v any) {
 		case ch <- msg:
 		default:
 			h.dropLocked(uid, ch)
+		}
+	}
+	for ch := range h.watchers[uid] {
+		select {
+		case ch <- struct{}{}:
+		default: // already signalled
 		}
 	}
 }

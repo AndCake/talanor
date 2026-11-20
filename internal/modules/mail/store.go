@@ -95,6 +95,9 @@ CREATE TABLE mail_uploads (
 );`,
 	// 2: invitations (METHOD of the calendar part)
 	`ALTER TABLE mail_messages ADD COLUMN itip TEXT NOT NULL DEFAULT ''`,
+	// 3: IMAP (\Deleted until EXPUNGE; changes since a modseq)
+	`ALTER TABLE mail_messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX mail_messages_modseq ON mail_messages(mailbox_id, modseq);`,
 }
 
 // Special mailboxes (IMAP SPECIAL-USE), created for every account.
@@ -418,6 +421,10 @@ type newMessage struct {
 	draft   bool
 	spam    float64
 	auth    string
+	// set by IMAP APPEND and COPY
+	flagged, answered, deleted bool
+	keywords                   string
+	received                   int64 // 0: now
 }
 
 // insert adds a message and returns its summary.
@@ -433,15 +440,21 @@ func (st *store) insert(n newMessage) (*Summary, error) {
 		return nil, err
 	}
 	p := n.p
+	received := n.received
+	if received == 0 {
+		received = time.Now().Unix()
+	}
 	thread := st.findThread(tx, n.user, p)
 	to, _ := json.Marshal(p.to)
 	cc, _ := json.Marshal(p.cc)
 	res, err := tx.Exec(`INSERT INTO mail_messages(user_id, mailbox_id, uid, modseq, blob, size, received, date, message_id,
-		in_reply_to, refs, thread_id, subject, from_addr, from_name, to_json, cc_json, snippet, attachments, seen, draft, spam, auth, itip)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.user, n.mailbox, uidNext, modseq, n.blob, n.size, time.Now().Unix(), p.date.Unix(), p.messageID,
+		in_reply_to, refs, thread_id, subject, from_addr, from_name, to_json, cc_json, snippet, attachments, seen, draft, spam, auth, itip,
+		flagged, answered, deleted, keywords)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.user, n.mailbox, uidNext, modseq, n.blob, n.size, received, p.date.Unix(), p.messageID,
 		p.inReplyTo, strings.Join(p.refs, " "), thread, p.subject, p.from.Email, p.from.Name, string(to), string(cc),
-		p.snippet, p.attachments, n.seen, n.draft, n.spam, n.auth, p.itip)
+		p.snippet, p.attachments, n.seen, n.draft, n.spam, n.auth, p.itip,
+		n.flagged, n.answered, n.deleted, n.keywords)
 	if err != nil {
 		return nil, err
 	}
