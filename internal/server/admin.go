@@ -40,7 +40,7 @@ type adminPage struct {
 
 	// overview
 	Version, DataDir    string
-	DiskFree            int64
+	DiskFree, DiskTotal int64
 	UserCount, Admins   int
 	Restarting          bool
 	MailOK, BaseURLSet  bool
@@ -145,6 +145,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request, sub string)
 	switch {
 	case sub == "":
 		s.adminOverview(w, r, ws)
+	case sub == "stats":
+		s.adminStats(w, r)
 	case sub == "restart":
 		s.adminRestart(w, r, ws)
 	case first == "users" && rest == "":
@@ -173,7 +175,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request, ws *webSe
 	if p.Version == "" {
 		p.Version = "dev"
 	}
-	p.DiskFree = diskFree(s.cfg.DataDir)
+	p.DiskFree, p.DiskTotal = diskSpace(s.cfg.DataDir)
 	s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&p.UserCount)
 	p.Admins = s.adminCount()
 	p.MailOK = s.smtp().enabled()
@@ -744,6 +746,13 @@ var adminTmpl = template.Must(template.Must(webTmpl.Clone()).Funcs(template.Func
 		return false
 	},
 	"itoa": strconv.Itoa,
+	"sub":  func(a, b int64) int64 { return a - b },
+	"pct": func(a, b int64) string {
+		if b <= 0 {
+			return "0"
+		}
+		return strconv.FormatFloat(100*float64(a)/float64(b), 'f', 1, 64)
+	},
 }).Parse(adminTemplates))
 
 const adminTemplates = `
@@ -770,6 +779,18 @@ const adminTemplates = `
 .flag.admin{background:var(--c);color:#fff}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
 .stat{background:var(--bg);border-radius:10px;padding:12px 14px}.stat b{display:block;font-size:20px;margin-top:2px}.stat span{color:var(--muted);font-size:13px}
+.sys .stats{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+.stat small{display:block;color:var(--muted);font-size:12px;margin-top:2px;min-height:1em}
+.stat .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.stat .bar i{display:block;height:100%;background:var(--c)}
+.sys h3{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.charts{display:grid;gap:18px;margin-top:18px}
+.chart{display:grid;grid-template-columns:minmax(0,1fr) 190px;grid-template-rows:auto 1fr;column-gap:14px}
+.chart h3{grid-column:1/-1}.plot{height:150px;min-width:0}.plot svg{display:block;width:100%;height:100%}
+.plot .grid{stroke:var(--line);stroke-width:1}.plot text{fill:var(--muted);font-size:10px;font-family:inherit}
+.legend{list-style:none;margin:0;padding:0;font-size:12px;font-variant-numeric:tabular-nums;max-height:150px;overflow:auto}
+.legend li{display:flex;gap:6px;align-items:center;padding:1px 0;white-space:nowrap}.legend li i{width:10px;height:3px;border-radius:2px;flex:none}
+.legend li span{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis}.legend.cols{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+@media (max-width:760px){.chart{grid-template-columns:minmax(0,1fr)}.legend{max-height:none;margin-top:6px}.legend.cols{grid-template-columns:repeat(auto-fill,minmax(90px,1fr))}}
 .checklist li{margin:4px 0}.ok{color:#2f7d32}.todo{color:#b26a00}
 .linkbox{padding:10px 12px;border-radius:8px;margin-bottom:14px;background:var(--bg);border:1px solid var(--line)}
 .linkbox code{font-size:14px;user-select:all}
@@ -793,10 +814,26 @@ const adminTemplates = `
 <div class="stat"><span>Version</span><b>{{.Version}}</b></div>
 <div class="stat"><span>Accounts</span><b>{{.UserCount}}</b></div>
 <div class="stat"><span>Administrators</span><b>{{.Admins}}</b></div>
-<div class="stat"><span>Free disk space</span><b>{{if .DiskFree}}{{size .DiskFree}}{{else}}?{{end}}</b></div>
 </div>
 <p class="muted">Data directory: <code>{{.DataDir}}</code></p>
 </div>
+<div class="card sys" id="sys" data-url="{{.Prefix}}/index.php/settings/admin/stats"><h2>System</h2>
+<div class="stats">
+<div class="stat"><span>CPU</span><b id="s-cpu">…</b><small id="s-load"></small></div>
+<div class="stat"><span>Memory</span><b id="s-mem">…</b><small id="s-mem2"></small></div>
+<div class="stat"><span>Disk (data directory)</span><b id="s-disk">{{if .DiskTotal}}{{size (sub .DiskTotal .DiskFree)}}{{else}}?{{end}}</b><small id="s-disk2">{{if .DiskTotal}}of {{size .DiskTotal}} · {{size .DiskFree}} free{{end}}</small><div class="bar"><i id="s-diskbar" style="width:{{pct (sub .DiskTotal .DiskFree) .DiskTotal}}%"></i></div></div>
+<div class="stat"><span>Network</span><b id="s-net">…</b><small id="s-net2"></small></div>
+<div class="stat"><span>Uptime</span><b id="s-up">…</b><small id="s-proc"></small></div>
+</div>
+<div class="charts">
+<section class="chart"><h3>CPU</h3><div class="plot" id="c-cpu"></div><ul class="legend" id="l-cpu"></ul></section>
+<section class="chart"><h3>Memory</h3><div class="plot" id="c-mem"></div><ul class="legend" id="l-mem"></ul></section>
+<section class="chart"><h3>Network</h3><div class="plot" id="c-net"></div><ul class="legend" id="l-net"></ul></section>
+</div>
+<p class="muted" id="s-na" hidden>CPU, memory and network figures are only available on Linux.</p>
+<noscript><p class="muted">The live figures need JavaScript.</p></noscript>
+</div>
+<script>{{template "adm-sysjs"}}</script>
 <div class="card"><h2>Setup checklist</h2><ul class="checklist">
 <li>{{if .BaseURLSet}}<span class="ok">✓</span> The server address is set{{else}}<span class="todo">!</span> <a href="{{.Prefix}}/index.php/settings/admin/general">Set the server address</a> — needed for links in emails{{end}}</li>
 <li>{{if .MailOK}}<span class="ok">✓</span> Outgoing email is set up{{else}}<span class="todo">!</span> <a href="{{.Prefix}}/index.php/settings/admin/email">Set up outgoing email</a> — for password resets, invitations and new-device notices{{end}}</li>
@@ -805,6 +842,72 @@ const adminTemplates = `
 {{if .CanRestart}}<div class="card"><h2>Restart</h2><p class="muted">Restarts the server process, e.g. after changing settings that are read at startup. Connected apps reconnect by themselves.</p>
 <form method="post" action="{{.Prefix}}/index.php/settings/admin/restart"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn light">Restart the server</button></form></div>{{end}}
 {{template "adm-bottom" .}}{{end}}
+
+{{define "adm-sysjs"}}(function(){
+var root=document.getElementById("sys");if(!root)return;
+var url=root.getAttribute("data-url"),since=0,data=[],keep=150,interval=2000,timer=0,info={};
+var NS="http://www.w3.org/2000/svg";
+var CORE=["#e5534b","#d4a72c","#57ab5a","#39c5cf","#539bf5","#b083f0","#e275ad","#f69d50","#8ddb8c","#96d0ff","#dcbdfb","#ff938a"];
+function $(id){return document.getElementById(id)}
+function size(n){var u=["B","KB","MB","GB","TB"],i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return (i&&n<10?n.toFixed(1):Math.round(n))+" "+u[i]}
+function rate(n){return size(n)+"/s"}
+function dur(s){var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+"d "+h+"h":h?h+"h "+m+"m":m+"m"}
+function el(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e}
+// nice upper bound for the network axis
+function niceMax(v){var m=1024;while(m<v)m*=2;return m}
+function chart(id,series,ymax,fmt){
+  var box=$(id),w=box.clientWidth||600,h=box.clientHeight||150,L=44,R=4,T=6,B=16,pw=w-L-R,ph=h-T-B;
+  var svg=el("svg",{viewBox:"0 0 "+w+" "+h,role:"img"});
+  for(var g=0;g<=4;g++){var y=T+ph*g/4;svg.appendChild(el("line",{x1:L,x2:w-R,y1:y,y2:y,"class":"grid"}));
+    var t=el("text",{x:L-6,y:y+3,"text-anchor":"end"});t.textContent=fmt(ymax*(4-g)/4);svg.appendChild(t)}
+  var span=keep*interval,now=data.length?data[data.length-1].t:Date.now();
+  [["5m",0],["4m",.2],["3m",.4],["2m",.6],["1m",.8],["now",1]].forEach(function(x){var t=el("text",{x:L+pw*x[1],y:h-3,"text-anchor":x[1]==0?"start":x[1]==1?"end":"middle"});t.textContent=x[0];svg.appendChild(t)});
+  series.forEach(function(s){var d="";data.forEach(function(p){var v=s.get(p);if(v==null)return;var x=L+pw*(1-(now-p.t)/span),y=T+ph*(1-Math.min(v,ymax)/ymax);if(x<L)return;d+=(d?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)});
+    if(d)svg.appendChild(el("path",{d:d,fill:"none",stroke:s.color,"stroke-width":s.width||1.5,"stroke-linejoin":"round","stroke-opacity":s.opacity||1}))});
+  box.replaceChildren(svg)}
+function legend(id,rows,cols){var ul=$(id);ul.className="legend"+(cols?" cols":"");ul.replaceChildren.apply(ul,rows.map(function(r){var li=document.createElement("li"),i=document.createElement("i"),s=document.createElement("span"),b=document.createElement("b");i.style.background=r[0];s.textContent=r[1];b.textContent=r[2];li.append(i,s,b);return li}))}
+function pct(v){return v==null?"–":Math.round(v)+"%"}
+function draw(){
+  var last=data.length?data[data.length-1]:null;
+  var cpuOK=last&&last.cpu!=null,memOK=last&&last.mem,netOK=last&&last.rx!=null;
+  $("s-na").hidden=!(info.loaded&&!cpuOK&&!memOK&&!netOK);
+  // CPU
+  if(cpuOK){var n=last.cores?last.cores.length:0,series=[];
+    for(var c=0;c<n;c++)(function(c){series.push({color:CORE[c%CORE.length],width:1,opacity:.75,get:function(p){return p.cores?p.cores[c]:null}})})(c);
+    series.push({color:"var(--fg)",width:2,get:function(p){return p.cpu}});
+    chart("c-cpu",series,100,function(v){return v+"%"});
+    var rows=[["var(--fg)","AVG",pct(last.cpu)]];for(c=0;c<n;c++)rows.push([CORE[c%CORE.length],"CPU"+c,pct(last.cores[c])]);
+    legend("l-cpu",rows,n>6);$("s-cpu").textContent=pct(last.cpu);
+  }else{$("s-cpu").textContent=info.loaded?"–":"…"}
+  if(info.load)$("s-load").textContent="load "+info.load.map(function(x){return x.toFixed(2)}).join(" · ")+(info.cores?" ("+info.cores+" cores)":"");
+  // memory
+  if(memOK){var m=last.mem,sw=m.swapTotal>0;
+    var ms=[{color:"#57ab5a",width:2,get:function(p){return p.mem?100*p.mem.used/p.mem.total:null}}];
+    if(sw)ms.push({color:"#d4a72c",width:2,get:function(p){return p.mem&&p.mem.swapTotal?100*p.mem.swapUsed/p.mem.swapTotal:null}});
+    chart("c-mem",ms,100,function(v){return v+"%"});
+    var mr=[["#57ab5a","RAM",pct(100*m.used/m.total)+"  "+size(m.used)+"/"+size(m.total)]];
+    mr.push(["#d4a72c","SWP",sw?pct(100*m.swapUsed/m.swapTotal)+"  "+size(m.swapUsed)+"/"+size(m.swapTotal):"none"]);
+    legend("l-mem",mr);$("s-mem").textContent=size(m.used)+" / "+size(m.total);$("s-mem2").textContent=pct(100*m.used/m.total)+" used"+(sw?" · swap "+size(m.swapUsed):"");
+  }else{$("s-mem").textContent=info.loaded?"–":"…"}
+  // network
+  if(netOK){var mx=0;data.forEach(function(p){if(p.rx!=null)mx=Math.max(mx,p.rx,p.tx)});mx=niceMax(mx);
+    chart("c-net",[{color:"#539bf5",width:2,get:function(p){return p.rx}},{color:"#e5534b",width:2,get:function(p){return p.tx}}],mx,function(v){return v?size(v):"0"});
+    legend("l-net",[["#539bf5","RX",rate(last.rx)],["#e5534b","TX",rate(last.tx)],["transparent","Total RX",size(info.rxTotal||0)],["transparent","Total TX",size(info.txTotal||0)]]);
+    $("s-net").textContent="↓ "+rate(last.rx);$("s-net2").textContent="↑ "+rate(last.tx);
+  }else{$("s-net").textContent=info.loaded?"–":"…"}
+  if(info.uptime!=null)$("s-up").textContent=dur(info.uptime);else if(info.loaded)$("s-up").textContent="–";
+  if(info.procMem)$("s-proc").textContent="gonext uses "+size(info.procMem);
+  if(info.diskTotal){var used=info.diskTotal-info.diskFree;$("s-disk").textContent=size(used);$("s-disk2").textContent="of "+size(info.diskTotal)+" · "+size(info.diskFree)+" free";$("s-diskbar").style.width=(100*used/info.diskTotal).toFixed(1)+"%"}
+}
+function poll(){clearTimeout(timer);if(document.hidden)return;
+  fetch(url+"?since="+since,{cache:"no-store",credentials:"same-origin"}).then(function(r){if(!r.ok)throw r;return r.json()}).then(function(j){
+    info=j;info.loaded=true;keep=j.keep||keep;interval=j.interval||interval;
+    (j.samples||[]).forEach(function(p){data.push(p);since=p.t});
+    var cut=since-keep*interval;while(data.length&&data[0].t<=cut)data.shift();
+    draw();timer=setTimeout(poll,interval)}).catch(function(){timer=setTimeout(poll,10000)})}
+document.addEventListener("visibilitychange",function(){if(!document.hidden)poll()});
+var rt;window.addEventListener("resize",function(){clearTimeout(rt);rt=setTimeout(draw,150)});
+poll()})();{{end}}
 
 {{define "adm-restarting"}}{{template "top" .}}
 <div class="card" style="max-width:460px;margin:40px auto;text-align:center"><h1>Restarting…</h1><p class="muted" id="st">The page reloads when the server is back.</p></div>

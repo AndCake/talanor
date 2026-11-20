@@ -1,11 +1,14 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -100,6 +103,7 @@ func TestAdminAccess(t *testing.T) {
 	anon := e.as("", "")
 	anon.expect("GET", "/index.php/settings/admin", "", cookie, http.StatusForbidden)
 	anon.expect("GET", "/index.php/settings/admin/users", "", cookie, http.StatusForbidden)
+	anon.expect("GET", "/index.php/settings/admin/stats", "", cookie, http.StatusForbidden)
 	if b := anon.expect("GET", "/index.php/settings/user", "", cookie, 200); strings.Contains(b, "/settings/admin") {
 		t.Error("non-admin sees the administration link")
 	}
@@ -264,4 +268,49 @@ func resetPath(body string) string {
 	j := i + strings.IndexAny(body[i:], "<\" ")
 	u, _ := url.Parse(body[i:j])
 	return u.Path
+}
+
+func TestAdminSystemStats(t *testing.T) {
+	_, anon, form, _ := adminEnv(t)
+	cookie := map[string]string{"Cookie": form["Cookie"]}
+	b := anon.expect("GET", "/index.php/settings/admin", "", cookie, 200)
+	mustContain(t, b, `id="sys"`, "free", "/index.php/settings/admin/stats", "Disk (data directory)")
+
+	var j struct {
+		Samples   []sysSample `json:"samples"`
+		DiskTotal int64       `json:"diskTotal"`
+		Keep      int         `json:"keep"`
+		Load      []float64   `json:"load"`
+	}
+	get := func(since int64) {
+		t.Helper()
+		j.Samples = nil
+		body := anon.expect("GET", "/index.php/settings/admin/stats?since="+strconv.FormatInt(since, 10), "", cookie, 200)
+		if err := json.Unmarshal([]byte(body), &j); err != nil {
+			t.Fatalf("stats: %v %s", err, body)
+		}
+	}
+	get(0)
+	if j.DiskTotal <= 0 || j.Keep != sysKeep {
+		t.Errorf("stats: disk %d keep %d", j.DiskTotal, j.Keep)
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if len(j.Load) != 3 {
+		t.Errorf("load: %v", j.Load)
+	}
+	time.Sleep(sysInterval + 500*time.Millisecond)
+	get(0)
+	if len(j.Samples) == 0 {
+		t.Fatal("no samples after one interval")
+	}
+	x := j.Samples[len(j.Samples)-1]
+	if x.CPU == nil || *x.CPU < 0 || *x.CPU > 100 || len(x.Cores) == 0 || x.Mem == nil || x.Mem.Used > x.Mem.Total || x.RX == nil {
+		t.Errorf("sample: %+v", x)
+	}
+	get(x.T)
+	if len(j.Samples) != 0 {
+		t.Errorf("since: %d old samples again", len(j.Samples))
+	}
 }

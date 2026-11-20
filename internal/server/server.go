@@ -79,6 +79,7 @@ type Server struct {
 	previewSem   chan struct{}
 	ffmpeg       string
 	log          *log.Logger
+	sysmon       sysMonitor // admin overview: CPU, memory, network
 
 	events       *EventBus
 	modules      []ModuleState

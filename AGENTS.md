@@ -37,7 +37,8 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `limited.go` | Limited (chat-only) accounts: the router marks requests outside their area; sessions and credential checks of limited accounts fail for marked requests |
 | `itip.go` | Scheduling (iTIP/iMIP): `planSchedule` diffs old/new versions of a calendar object (CalDAV PUT/DELETE, web calendar save/delete, answers) into REQUEST/CANCEL/REPLY messages published as `calendar.itip` (`*ITIP`, sent by the Mail module); `Host.Calendar(u)` `Inspect`/`Process`/`Respond` for incoming invitations; `Host.AddAddresses` (users' mail addresses, turns scheduling on) |
 | `settings.go` | Instance settings: `SettingsSection`/`SettingField` registry (core sections `general`, `email`; modules add theirs with `Host.AddSettings`), stored in `config` as `setting:<section>.<key>`, typed validation (size, duration, list, bool, password), overrides (`Config.Overrides` from the old flags/env vars, stored once and shown read only; old `Config` fields like `Name`/`SMTP` only override), live values (`s.name()`, `s.smtp()`, trusted proxies, disk reserve), `Restart` fields read at startup and `restartPending` |
-| `admin.go` | Administration (`/settings/admin`, admins only): overview + checklist, users (create with password or set-password link, profile/quota/groups, password, 2FA off, log out, promote, delete), groups, generic settings pages (+ a section's `Extra`/`Action`), apps on/off, restart (`Config.CanRestart`, `RestartRequested`); first-run `/setup` creates the first administrator |
+| `admin.go` | Administration (`/settings/admin`, admins only): overview + checklist + live system monitor, users (create with password or set-password link, profile/quota/groups, password, 2FA off, log out, promote, delete), groups, generic settings pages (+ a section's `Extra`/`Action`), apps on/off, restart (`Config.CanRestart`, `RestartRequested`); first-run `/setup` creates the first administrator |
+| `sysstats.go` | System monitor of the overview (`/settings/admin/stats`, JSON polled every 2 s): CPU per core, memory/swap, network rates and totals, load, uptime, disk; sampled only while someone looks (stops 5 min after the last request), 5 minutes of history; readers in `sysstats_linux.go` (`/proc`), other systems show only disk space |
 | `groups.go` | Groups (`user_groups`, `user_group_members`); members of `admin` are administrators (`IsAdmin`); the last admin cannot be removed or deleted; on servers without admins the oldest full account becomes admin at start |
 | `navbar.go` | App bar icons and links (icon with the title below it on hover), shared by the web layout and the Tasks app |
 
@@ -110,7 +111,7 @@ Key test files:
 - `webpim_test.go` — Web PIM operations
 - `webdupes_test.go` — Duplicate handling
 - `dirmtime_test.go` — Directory mtime
-- `admin_test.go` — First-run setup, admin migration and last-admin guard, access control, settings (validation, live values, passwords kept/removed, overrides stored), users and groups pages, apps and restart
+- `admin_test.go` — First-run setup, admin migration and last-admin guard, access control, system monitor, settings (validation, live values, passwords kept/removed, overrides stored), users and groups pages, apps and restart
 - `internal/modules/mail/admin_test.go` — Mail options from settings, admin page with aliases
 - `security_test.go` — Trusted proxies, security headers, direct links, brute force throttling, quotas, 2FA, logout everywhere
 - `internal/collab/hub_test.go` — Relay: seeding, numbering, saves/compaction, resets, pruning, slow clients
