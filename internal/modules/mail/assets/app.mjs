@@ -70,7 +70,7 @@ const S = {
   me: null, csrf: '', addresses: [], boxes: [], domain: '', canSend: false, maxSize: 0,
   box: 0, query: '', messages: [], next: '', loading: false,
   selected: new Set(), open: 0, view: null,
-  boxById: new Map(),
+  boxById: new Map(), junkScore: 4,
 };
 
 // --- API ---
@@ -361,13 +361,74 @@ async function del(ids) {
   } catch (e) { fail(e); }
 }
 
+// senderOf finds the sender of a message in the list or the reader.
+function senderOf(id) {
+  const m = S.messages.find((x) => x.id === id) || (S.view && S.view.thread.find((x) => x.id === id));
+  return m && m.from && m.from.email ? m.from.email.toLowerCase() : '';
+}
+
 async function spam(ids, isSpam) {
   try {
+    const senders = [...new Set(ids.map(senderOf).filter(Boolean))];
     await api('spam', { ids, spam: isSpam });
     dropFromList(ids);
     loadBoxes();
-    toast(isSpam ? 'Moved to Junk.' : 'Moved to Inbox.');
+    if (!isSpam && senders.length === 1 && !mine(senders[0])) {
+      toast('Moved to Inbox. The junk filter learns from this.', 'Always allow ' + senders[0], () => senderRule(senders[0], 'allow'));
+    } else {
+      toast(isSpam ? 'Moved to Junk. The junk filter learns from this.' : 'Moved to Inbox. The junk filter learns from this.');
+    }
   } catch (e) { fail(e); }
+}
+
+// senderRule allows or blocks an address or domain ('' removes the rule).
+async function senderRule(pattern, action, quiet) {
+  try {
+    const r = await api('junk', { pattern, action });
+    if (!quiet) toast(action === 'allow' ? `Mail from ${pattern} will not go to Junk.` : action === 'block' ? `Mail from ${pattern} goes to Junk.` : `Removed ${pattern}.`);
+    return r;
+  } catch (e) { fail(e); return null; }
+}
+
+async function blockSender(t) {
+  const addr = (t.from.email || '').toLowerCase();
+  const dom = addr.split('@')[1] || '';
+  const choice = await dialog('Block sender',
+    h('div', h('p', 'Future mail from this sender goes straight to Junk. ', t.id && !inSpecial(t, 'junk') ? 'This message moves to Junk too.' : ''),
+      h('ul.files',
+        h('li', h('button', { type: 'button', onclick: () => $('dialog')._done(addr) }, icon('junk'), 'Block ', h('b', addr))),
+        dom ? h('li', h('button', { type: 'button', onclick: () => $('dialog')._done(dom) }, icon('junk'), 'Block everyone at ', h('b', dom))) : null)),
+    [['Cancel', null]]);
+  if (!choice) return;
+  if (!(await senderRule(choice, 'block', true))) return;
+  if (!inSpecial(t, 'junk')) {
+    await api('spam', { ids: [t.id], spam: true }).catch(fail);
+    dropFromList([t.id]);
+    loadBoxes();
+    if (S.open === t.id) closeReader();
+  }
+  toast(`Blocked ${choice}. Its mail goes to Junk from now on.`);
+}
+
+function inSpecial(t, sp) {
+  const b = S.boxById.get(t.mailbox);
+  return !!b && b.special === sp;
+}
+
+const fmtPoints = (p) => (p > 0 ? '+' : p < 0 ? '−' : '±') + Math.abs(Math.round(p * 10) / 10);
+
+// whyPanel lists the findings of the spam check of a message.
+function whyPanel(t, noScore) {
+  const w = t.why;
+  const box = h('div.why');
+  if (w) {
+    if (!noScore) box.append(h('p', h('b', 'Spam score ' + (Math.round(w.score * 10) / 10)), ` — mail goes to Junk at ${w.threshold} or more.`));
+    if (w.reasons && w.reasons.length) {
+      box.append(h('ul', w.reasons.map((r) => h('li', h('span.pts' + (r.points > 0 ? '.up' : r.points < 0 ? '.down' : ''), fmtPoints(r.points)), h('span', r.text)))));
+    } else box.append(h('p.muted', 'Nothing suspicious was found.'));
+  }
+  if (t.auth) box.append(h('p.muted', 'Sender checks: ', h('code', t.auth)));
+  return box;
 }
 
 // --- the reader ---
@@ -469,7 +530,15 @@ function renderMsg(t, expanded) {
     filled = true;
     const auth = t.auth || '';
     if (t.invite) bodyEl.append(inviteCard(t));
-    if (t.spam >= 4 || /spf=fail|dmarc=fail/.test(auth)) {
+    const fromOther = t.from && t.from.email && !mine(t.from.email);
+    if (inSpecial(t, 'junk') && t.why) {
+      const addr = (t.from.email || '').toLowerCase();
+      bodyEl.append(h('div.notice.junk',
+        h('details', h('summary', h('b', 'Why is this in Junk?'), ` Spam score ${Math.round(t.why.score * 10) / 10} (Junk from ${t.why.threshold})`), whyPanel(t, true)),
+        h('span.acts',
+          h('button.btn', { type: 'button', onclick: () => spam([t.id], false) }, 'Not spam'),
+          addr ? h('button.btn', { type: 'button', onclick: async () => { if (await senderRule(addr, 'allow')) spam([t.id], false); } }, 'Always allow sender') : null)));
+    } else if (t.spam >= ((t.why && t.why.threshold) || S.junkScore) || /spf=fail|dmarc=fail/.test(auth)) {
       bodyEl.append(h('div.notice.warn', 'Be careful with this message: the sender could not be verified (' + auth + ').'));
     }
     if (t.hasHtml) {
@@ -514,7 +583,13 @@ function renderMsg(t, expanded) {
       h('button.link', { type: 'button', onclick: () => openCompose(forward(t)) }, 'Forward'),
       h('a.link', { href: 'api/raw?id=' + t.id, target: '_blank', rel: 'noopener' }, 'Show original'),
       t.listUnsubscribe ? h('a.link', { href: t.listUnsubscribe, target: '_blank', rel: 'noopener noreferrer' }, 'Unsubscribe') : null,
-      auth ? h('span.link.auth', { title: 'Sender checks' }, auth) : null));
+      fromOther && t.why ? h('button.link', { type: 'button', onclick: () => blockSender(t) }, 'Block sender') : null,
+      auth || t.why ? h('button.link.auth', { type: 'button', title: 'Sender checks and spam score', 'aria-expanded': 'false', onclick: (ev) => {
+        const open = bodyEl.querySelector(':scope > .why');
+        if (open) { open.remove(); ev.currentTarget.setAttribute('aria-expanded', 'false'); return; }
+        bodyEl.append(whyPanel(t));
+        ev.currentTarget.setAttribute('aria-expanded', 'true');
+      } }, t.why ? 'Spam check: ' + (Math.round(t.why.score * 10) / 10) : auth) : null));
   };
   fill();
   return card;
@@ -1056,6 +1131,54 @@ function showIMAP() {
   nameIn.focus();
 }
 
+// --- junk filter settings ---
+
+async function showJunk() {
+  let info;
+  try { info = await api('junk'); } catch (e) { fail(e); return; }
+  const body = h('div.junkdlg');
+  const input = h('input', { type: 'text', placeholder: 'name@example.com or example.com', 'aria-label': 'Address or domain', autocapitalize: 'none' });
+  const apply = async (pattern, action) => {
+    try {
+      info = await api('junk', { pattern, action });
+      input.value = '';
+      render();
+    } catch (e) { fail(e); }
+  };
+  const list = (action, title, empty) => {
+    const rules = info.rules.filter((r) => r.action === action);
+    return [h('h3', title), rules.length
+      ? h('ul.rules', rules.map((r) => h('li', h('span', r.pattern.includes('@') ? r.pattern : 'everyone at ' + r.pattern),
+        iconBtn('close', 'Remove ' + r.pattern, () => apply(r.pattern, '')))))
+      : h('p.hint', empty)];
+  };
+  const render = () => {
+    const learned = info.spam + info.ham;
+    body.replaceChildren(...[
+      h('p', 'Incoming mail gets a spam score from sender checks (SPF, DKIM, DMARC), block lists and your own lists below. From ',
+        h('b', String(info.threshold)), ' points it goes to Junk. Open a message and choose "Spam check" to see its points.'),
+      h('h3', 'Learning'),
+      h('p', 'Moving mail into Junk (here or in a mail app) teaches the filter what you consider spam; moving it out teaches it what good mail looks like. ',
+        learned ? `It learned from ${info.spam} spam and ${info.ham} good messages` : 'It has not learned anything yet',
+        info.active ? ' and is in use.' : `; it starts working after ${info.needed} of each.`),
+      learned ? h('button.btn', { type: 'button', onclick: async () => {
+        if (await confirmDlg('Forget everything the junk filter learned from your moves?', 'Reset')) {
+          try { info = await api('junk', { reset: true }); render(); } catch (e) { fail(e); }
+        }
+      } }, 'Reset what it learned') : null,
+      h('p.hint', 'Mail from people in your contacts and people you wrote to is not treated as spam, as long as the sender can be confirmed.'),
+      info.greylist ? h('p.hint', 'Mail from servers this server has not seen before can arrive a few minutes late (greylisting): most spam senders never try a second time.') : null,
+      ...list('block', 'Blocked senders', 'None. Use "Block sender" below a message, or add one here.'),
+      ...list('allow', 'Allowed senders', 'None. Use "Not spam" → "Always allow" in Junk, or add one here.'),
+      h('div.addrule', input,
+        h('button.btn', { type: 'button', onclick: () => input.value.trim() && apply(input.value.trim(), 'block') }, 'Block'),
+        h('button.btn', { type: 'button', onclick: () => input.value.trim() && apply(input.value.trim(), 'allow') }, 'Allow')),
+    ].filter(Boolean));
+  };
+  render();
+  dialog('Junk filter', body, [['Done', null]]);
+}
+
 async function checkOutbox() {
   const list = await api('outbox').catch(() => []);
   const btn = $('outbox-btn');
@@ -1147,7 +1270,7 @@ async function start() {
     document.body.replaceChildren(h('p.none', e.message));
     return;
   }
-  Object.assign(S, { me: b.me, csrf: b.csrf, addresses: b.addresses, domain: b.domain, canSend: b.canSend, maxSize: b.maxSize, server: b.server, imap: b.imap });
+  Object.assign(S, { me: b.me, csrf: b.csrf, addresses: b.addresses, domain: b.domain, canSend: b.canSend, maxSize: b.maxSize, server: b.server, imap: b.imap, junkScore: b.junkScore || 4 });
   S.boxes = b.mailboxes;
   S.boxById = new Map(S.boxes.map((x) => [x.id, x]));
   $('appnav').innerHTML = b.nav; // trusted: the server's app bar links
@@ -1159,6 +1282,7 @@ async function start() {
   }
   $('compose-btn').addEventListener('click', () => { $('app').classList.remove('menu'); openCompose(); });
   $('setup-btn').addEventListener('click', showSetup);
+  $('junk-btn').addEventListener('click', () => { $('app').classList.remove('menu'); showJunk(); });
   if (S.imap && S.addresses.length) {
     $('imap-btn').hidden = false;
     $('imap-btn').addEventListener('click', () => { $('app').classList.remove('menu'); showIMAP(); });

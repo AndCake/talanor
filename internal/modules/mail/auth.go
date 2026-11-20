@@ -26,11 +26,26 @@ type verdict struct {
 	FromDomain string
 	Listed     []string // DNS block lists the client is on
 	Score      float64
-	Reject     bool // refuse the message (DMARC p=reject)
-	Junk       bool
+	Reasons    []reason // what makes up Score
+	Reject     bool     // refuse the message (DMARC p=reject)
+	// Aligned: SPF or DKIM confirm the From domain (DMARC style, relaxed
+	// alignment), whether or not the domain publishes a DMARC record. Only
+	// then do the recipient's allowed senders and contacts count.
+	Aligned bool
 }
 
-const junkScore = 4
+// reason is one line of "Why is this in Junk?": a finding and its points.
+type reason struct {
+	Text   string  `json:"text"`
+	Points float64 `json:"points"`
+}
+
+func (v *verdict) add(points float64, text string) {
+	v.Score += points
+	v.Reasons = append(v.Reasons, reason{text, points})
+}
+
+const defaultJunkScore = 4
 
 // header is the Authentication-Results header field (RFC 8601).
 func (v *verdict) header(authserv, mailFrom string) string {
@@ -135,6 +150,14 @@ func (m *Module) check(ctx context.Context, ip net.IP, helo, mailFrom string, ms
 		}
 	}
 	if v.FromDomain != "" {
+		if v.SPF == spf.Pass && aligned(domainOf(sender), v.FromDomain, dmarc.AlignmentRelaxed) {
+			v.Aligned = true
+		}
+		for _, d := range v.DKIMPass {
+			if aligned(d, v.FromDomain, dmarc.AlignmentRelaxed) {
+				v.Aligned = true
+			}
+		}
 		rec, err := dmarc.LookupWithOptions(v.FromDomain, &dmarc.LookupOptions{LookupTXT: lookupTXT})
 		policy := dmarc.Policy("")
 		if errors.Is(err, dmarc.ErrNoPolicy) {
@@ -173,8 +196,7 @@ func (m *Module) check(ctx context.Context, ip net.IP, helo, mailFrom string, ms
 	}
 
 	// DNS block lists.
-	if ip4 := ip.To4(); ip4 != nil && !ip4.IsLoopback() && !ip4.IsPrivate() {
-		rev := fmt.Sprintf("%d.%d.%d.%d", ip4[3], ip4[2], ip4[1], ip4[0])
+	if rev := reverseIP(ip); rev != "" {
 		for _, zone := range m.opts.DNSBL {
 			addrs, err := m.res.LookupIPAddr(ctx, rev+"."+zone)
 			if err != nil {
@@ -191,32 +213,58 @@ func (m *Module) check(ctx context.Context, ip net.IP, helo, mailFrom string, ms
 	}
 
 	// Score.
+	dom := orNone(domainOf(sender))
 	switch v.SPF {
 	case spf.Fail:
-		v.Score += 3
+		v.add(3, "The sending server may not send mail for "+dom+" (SPF fail)")
 	case spf.SoftFail:
-		v.Score += 1
+		v.add(1, "The sending server is probably not allowed to send for "+dom+" (SPF soft fail)")
 	}
 	if v.SPF != spf.Pass && len(v.DKIMPass) == 0 {
-		v.Score += 1
+		v.add(1, "Neither SPF nor a DKIM signature confirms the sender")
 	}
 	if v.DMARC == "fail" {
 		switch v.Policy {
 		case "reject":
 			v.Reject = true
-			v.Score += 10
+			v.add(10, "Fails the DMARC policy of "+v.FromDomain+" (reject)")
 		case "quarantine":
-			v.Score += 5
+			v.add(5, "Fails the DMARC policy of "+v.FromDomain+" (quarantine)")
 		default:
-			v.Score += 1
+			v.add(1, "Fails DMARC for "+v.FromDomain)
 		}
 	}
-	v.Score += 5 * float64(len(v.Listed))
+	for _, z := range v.Listed {
+		v.add(5, "The sending server is on the block list "+z)
+	}
 	// Our own users never send through this listener; mail claiming to be
 	// from our domain must at least pass DMARC (signed by the relay).
 	if v.FromDomain != "" && v.FromDomain == m.opts.Domain && v.DMARC != "pass" {
-		v.Score += 5
+		v.add(5, "Claims to come from @"+m.opts.Domain+" but was not sent through this server")
 	}
-	v.Junk = v.Score >= junkScore
 	return v
+}
+
+// reverseIP is the DNS block list name of an address: 4.3.2.1 for
+// 1.2.3.4, 32 reversed nibbles for IPv6. Empty for local addresses.
+func reverseIP(ip net.IP) string {
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+		return ""
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return fmt.Sprintf("%d.%d.%d.%d", ip4[3], ip4[2], ip4[1], ip4[0])
+	}
+	ip16 := ip.To16()
+	if ip16 == nil {
+		return ""
+	}
+	const hexd = "0123456789abcdef"
+	b := make([]byte, 0, 63)
+	for i := 15; i >= 0; i-- {
+		if len(b) > 0 {
+			b = append(b, '.')
+		}
+		b = append(b, hexd[ip16[i]&0xf], '.', hexd[ip16[i]>>4])
+	}
+	return string(b)
 }

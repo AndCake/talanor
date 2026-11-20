@@ -37,6 +37,8 @@ import (
 //	GET  outbox                      messages waiting to be sent
 //	GET  check                       DNS / setup check
 //	POST flags {ids, seen, flagged}  move {ids, mailbox}  delete {ids}  spam {ids, spam}
+//	GET  junk                        junk filter: allowed/blocked senders, what it learned
+//	POST junk {pattern, action}      allow, block or "" (remove) a sender address or domain; {reset: true}
 //	POST rsvp {id, status}  (ACCEPTED, TENTATIVE, DECLINED: answer an invitation)
 //	POST send {…}  draft {…}  upload?name= (body)  savefile {id, part, dir}
 //	POST mailboxes/create {name}  mailboxes/rename {id, name}  mailboxes/delete {id}
@@ -151,6 +153,8 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			writeJSON(w, http.StatusOK, list)
 		case "check":
 			writeJSON(w, http.StatusOK, m.CheckDNS(r.Context(), false))
+		case "junk":
+			m.serveJunk(w, u, "", "", false)
 		default:
 			jsonError(w, http.StatusNotFound, "Unknown request.")
 		}
@@ -176,6 +180,9 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		Dir      string  `json:"dir"`
 		Status   string  `json:"status"`
 		Password string  `json:"password"`
+		Pattern  string  `json:"pattern"`
+		Action   string  `json:"action"`
+		Reset    bool    `json:"reset"`
 		composeReq
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
@@ -212,6 +219,8 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 		m.moveMsgs(w, u, body.IDs, box)
 	case "delete":
 		m.deleteMsgs(w, u, body.IDs)
+	case "junk":
+		m.serveJunk(w, u, body.Pattern, body.Action, body.Reset)
 	case "send":
 		s, err := m.send(u, &body.composeReq)
 		if err != nil {
@@ -286,6 +295,7 @@ func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 		"account":   m.h.URL("/settings/user"),
 		"files":     m.h.FilesURL("/"),
 		"imap":      m.imapInfo(u),
+		"junkScore": m.junkScore(),
 	})
 }
 
@@ -304,6 +314,7 @@ func (m *Module) moveMsgs(w http.ResponseWriter, u *server.User, ids []int64, bo
 	for _, s := range moved {
 		m.hub.send(u.ID, "moved", map[string]any{"message": s, "from": from[s.ID]})
 	}
+	m.learnMoves(u, moved, from)
 	writeJSON(w, http.StatusOK, map[string]any{"moved": len(moved)})
 }
 
@@ -347,10 +358,11 @@ func (m *Module) deleteMsgs(w http.ResponseWriter, u *server.User, ids []int64) 
 type messageView struct {
 	*Summary
 	*View
-	Auth       string `json:"auth,omitempty"`
-	References string `json:"references,omitempty"`
-	InReplyTo  string `json:"inReplyTo,omitempty"`
-	Bcc        []Addr `json:"bcc,omitempty"`
+	Auth       string   `json:"auth,omitempty"`
+	References string   `json:"references,omitempty"`
+	InReplyTo  string   `json:"inReplyTo,omitempty"`
+	Bcc        []Addr   `json:"bcc,omitempty"`
+	Why        *spamWhy `json:"why,omitempty"` // the spam check on arrival
 }
 
 func (m *Module) getMessage(w http.ResponseWriter, u *server.User, id int64) {
@@ -395,6 +407,7 @@ func (m *Module) getMessage(w http.ResponseWriter, u *server.User, id int64) {
 			}
 		}
 		m.st.db.QueryRow(`SELECT auth FROM mail_messages WHERE id=?`, t.ID).Scan(&mv.Auth)
+		mv.Why = m.st.whyOf(t.ID)
 		out = append(out, mv)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
