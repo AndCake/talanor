@@ -368,6 +368,8 @@ type threadResp struct {
 		Text        string
 		Auth        string
 		HasHTML     bool
+		Images      bool
+		RemoteImgs  bool `json:"remoteImages"`
 		Attachments []Part
 		Bcc         []Addr
 		From        Addr
@@ -663,16 +665,24 @@ func TestHTMLAndDrafts(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	csp := resp.Header.Get("Content-Security-Policy")
-	if !strings.HasPrefix(csp, "sandbox ") || strings.Contains(csp, "allow-scripts") || !strings.Contains(csp, "img-src data:;") {
+	if !strings.HasPrefix(csp, "sandbox ") || strings.Contains(csp, "allow-scripts") ||
+		!strings.Contains(csp, "img-src 'none';") || !strings.Contains(csp, "font-src 'none';") {
 		t.Errorf("CSP: %s", csp)
 	}
-	if !bytes.Contains(body, []byte(`src="data:image/png;base64,`)) {
-		t.Errorf("cid not inlined: %s", body)
+	if bytes.Contains(body, []byte("data:image/")) {
+		t.Errorf("embedded picture inlined without images=1: %s", body)
+	}
+	if !tr.Thread[0].Images || !tr.Thread[0].RemoteImgs {
+		t.Errorf("pictures not flagged: %+v", tr.Thread[0])
 	}
 	resp = a.raw("html?images=1&id=" + strconv.FormatInt(s.ID, 10))
+	body, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "img-src data: https: http:") {
 		t.Error("images=1 does not allow remote images")
+	}
+	if !bytes.Contains(body, []byte(`src="data:image/png;base64,`)) {
+		t.Errorf("cid not inlined with images=1: %s", body)
 	}
 
 	// Drafts: saving again replaces the previous version.
