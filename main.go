@@ -30,8 +30,11 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `gonext - a minimal Nextcloud compatible server (files, notes, contacts, calendars)
 
 Usage:
-  gonext serve  [-listen :8080] [-data ./data] [-tls-cert file -tls-key file]
+  gonext serve  [-listen :8080] [-data ./data] [-tls-cert file -tls-key file | -acme] [-http :80]
                 (everything else is set up in the web interface: Administration)
+                -acme: HTTPS on -listen with a Let's Encrypt certificate for the
+                server address (gotten and renewed automatically); -http: plain
+                HTTP listener answering Let's Encrypt and redirecting to HTTPS
   gonext user add    [-data dir] [-display "Name"] [-email addr] [-password pw | -reset-link] <username>
   gonext user reset-link [-data dir] [-base-url URL] <username>
   gonext user passwd [-data dir] [-password pw] <username>
@@ -176,11 +179,19 @@ func serve(args []string) {
 	data := fs.String("data", defaultDataDir(), "data directory")
 	cert := fs.String("tls-cert", os.Getenv("GONEXT_TLS_CERT"), "TLS certificate file (enables HTTPS; usually a reverse proxy does this)")
 	key := fs.String("tls-key", os.Getenv("GONEXT_TLS_KEY"), "TLS key file")
+	acmeOn := fs.Bool("acme", false, "serve HTTPS on -listen with a Let's Encrypt certificate for the server address (Administration → General), gotten and renewed automatically")
+	httpListen := fs.String("http", "", "also listen for plain HTTP here (e.g. :80): answers Let's Encrypt's checks and redirects to HTTPS")
 	overrides := legacyOverrides(fs)
 	fs.Parse(args)
+	if *acmeOn && *cert != "" {
+		log.Fatal("use either -tls-cert/-tls-key or -acme")
+	}
+	if *httpListen != "" && !*acmeOn && *cert == "" {
+		log.Fatal("-http redirects to HTTPS: it needs -acme or -tls-cert")
+	}
 
 	srv, err := server.New(server.Config{DataDir: *data, Modules: extraModules(), Overrides: overrides(),
-		CanRestart: true, Version: version})
+		CanRestart: true, Version: version, ACME: *acmeOn})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -196,15 +207,31 @@ func serve(args []string) {
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	log.Printf("gonext %s listening on %s (data: %s)", version, *listen, *data)
-	errc := make(chan error, 1)
+	if *acmeOn {
+		if hs.TLSConfig, err = srv.TLSConfig(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	scheme := "http"
+	if *acmeOn || *cert != "" {
+		scheme = "https"
+	}
+	log.Printf("gonext %s listening on %s (%s, data: %s)", version, *listen, scheme, *data)
+	errc := make(chan error, 2)
 	go func() {
-		if *cert != "" {
-			errc <- hs.ListenAndServeTLS(*cert, *key)
+		if scheme == "https" {
+			errc <- hs.ListenAndServeTLS(*cert, *key) // no files with -acme: TLSConfig has them
 		} else {
 			errc <- hs.ListenAndServe()
 		}
 	}()
+	var hs80 *http.Server
+	if *httpListen != "" {
+		hs80 = &http.Server{Addr: *httpListen, Handler: srv.HTTPHandler(),
+			ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+		log.Printf("plain HTTP on %s (Let's Encrypt checks, redirect to HTTPS)", *httpListen)
+		go func() { errc <- hs80.ListenAndServe() }()
+	}
 	restart := false
 	select {
 	case err := <-errc:
@@ -217,6 +244,9 @@ func serve(args []string) {
 	cancelRun()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	hs.Shutdown(shutdownCtx)
+	if hs80 != nil {
+		hs80.Shutdown(shutdownCtx)
+	}
 	cancel()
 	srv.Close()
 	if restart {

@@ -106,17 +106,9 @@ type mailListeners struct {
 }
 
 func (m *Module) openListeners(logf func(string, ...any), addr string, implicitTLS bool) (*mailListeners, error) {
-	var tlsConf *tls.Config
-	if m.opts.TLSCert != "" {
-		cr := &certReloader{cert: m.opts.TLSCert, key: m.opts.TLSKey}
-		if _, err := cr.get(nil); err != nil {
-			logf("no TLS: %v", err)
-		} else {
-			tlsConf = &tls.Config{GetCertificate: cr.get, MinVersion: tls.VersionTLS12}
-		}
-	}
+	tlsConf := m.tlsConfig()
 	if implicitTLS && tlsConf == nil {
-		return nil, errors.New("TLS needs the certificate (Administration → Mail); not listening")
+		return nil, errors.New("TLS needs a certificate (files in Administration → Mail, or Let's Encrypt in Administration → Certificates); not listening")
 	}
 	l, err := net.Listen("tcp", addr)
 	if err != nil {

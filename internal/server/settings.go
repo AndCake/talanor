@@ -478,6 +478,9 @@ func (s *Server) applyOverrides(cfg Config) error {
 	set("email.smtp_user", cfg.SMTP.User)
 	set("email.smtp_password", cfg.SMTP.Password)
 	set("email.smtp_from", cfg.SMTP.From)
+	if cfg.ACME {
+		ov["certificates.acme"] = "1"
+	}
 	for k, v := range cfg.Overrides {
 		ov[k] = v
 		if _, ok := s.settings.stored[k]; !ok {

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -16,11 +17,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/acme"
 )
 
 // Modules are the optional parts of the server (Calendar, Contacts,
@@ -370,6 +374,35 @@ func (h *Host) NavLinks(u *User, active string) template.HTML {
 // HTTPS tells whether r reached the server over HTTPS (directly or through
 // a trusted proxy).
 func (h *Host) HTTPS(r *http.Request) bool { return h.s.isHTTPS(r) }
+
+// CertificatesEnabled tells whether the server gets certificates from
+// Let's Encrypt (Administration → Certificates).
+func (h *Host) CertificatesEnabled() bool { return h.s.certs != nil }
+
+// Certificate returns a tls.Config.GetCertificate function serving a
+// Let's Encrypt certificate for hostname, which the server gets and renews
+// in the background from now on; nil when certificates are off. Every
+// handshake gets the certificate of hostname, whatever name the client
+// asks for (mail servers often send none).
+func (h *Host) Certificate(hostname string) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	c := h.s.certs
+	hostname = normHost(hostname)
+	if c == nil || hostname == "" {
+		return nil
+	}
+	c.mu.Lock()
+	c.hosts[hostname] = true
+	c.mu.Unlock()
+	c.kick()
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if !slices.Contains(hello.SupportedProtos, acme.ALPNProto) {
+			hh := *hello
+			hh.ServerName = hostname
+			hello = &hh
+		}
+		return c.getCertificate(hello)
+	}
+}
 
 // AddNav adds an entry to the app bar.
 func (h *Host) AddNav(n NavItem) {
