@@ -3,14 +3,17 @@
 // offers; this side answers. Who is speaking is measured here from the
 // audio itself.
 //
-// Screen sharing (only inside a huddle): every offer names the transceiver
-// meant for our screen ("video", its mid). Sharing puts the captured track
-// on it, switches it to sending and asks the server for a new offer, which
-// this side answers with "send".
+// Screen sharing and the camera (only inside a huddle): every offer names
+// the transceivers meant for our screen ("video", its mid) and our camera
+// ("camera"). Turning one on puts the track on it, switches it to sending
+// and asks the server for a new offer, which this side answers with "send".
+// Forwarded streams are named by kind: u<user> microphone, c<user> camera,
+// s<user> screen.
 
 const SPEAK_ON = 0.035;   // RMS level that counts as speaking
 const SPEAK_HOLD = 450;   // ms to keep "speaking" after the level drops
 const SCREEN_BITRATE = 2_500_000;
+const CAMERA_BITRATE = 700_000;
 
 /**
  * createHuddle returns the huddle controller.
@@ -24,8 +27,12 @@ export function createHuddle(opts) {
     meters: new Map(),     // user id -> {analyser, data, last}
     audios: new Map(),     // user id -> <audio>
     videos: new Map(),     // user id -> <video> of their shared screen
+    cams: new Map(),       // user id -> <video> of their camera
     screen: null,          // our shared screen (MediaStream)
+    camera: null,          // our camera (MediaStream)
+    selfView: null,        // <video> of our camera
     videoMid: null,        // the transceiver for our screen
+    cameraMid: null,       // the transceiver for our camera
     chain: Promise.resolve(),
     timer: 0,
   };
@@ -65,19 +72,20 @@ export function createHuddle(opts) {
     }
     pc.ontrack = (e) => {
       const stream = e.streams[0];
-      const m = stream && /^u(\d+)$/.exec(stream.id);
+      const m = stream && /^([usc])(\d+)$/.exec(stream.id);
       if (!m) return;
-      const uid = +m[1];
+      const uid = +m[2];
       if (e.track.kind === 'video') {
-        let v = H.videos.get(uid);
+        const map = m[1] === 'c' ? H.cams : H.videos;
+        let v = map.get(uid);
         if (!v) {
           v = document.createElement('video');
           v.autoplay = true; v.muted = true; v.playsInline = true;
-          H.videos.set(uid, v);
+          map.set(uid, v);
         }
         v.srcObject = new MediaStream([e.track]);
         v.play().catch(() => {});
-        e.track.addEventListener('ended', () => { if (H.videos.get(uid) === v) { H.videos.delete(uid); opts.changed(); } });
+        e.track.addEventListener('ended', () => { if (map.get(uid) === v) { map.delete(uid); opts.changed(); } });
         opts.changed();
         return;
       }
@@ -120,16 +128,24 @@ export function createHuddle(opts) {
       if (pc !== H.pc) return;
       await pc.setRemoteDescription(d.sdp);
       if (d.video) H.videoMid = d.video;
+      if (d.camera) H.cameraMid = d.camera;
       const up = upTransceiver();
       if (up && H.screen) {
         const track = H.screen.getVideoTracks()[0];
         if (up.sender.track !== track) await up.sender.replaceTrack(track);
         up.direction = 'sendrecv';
       }
+      const cam = camTransceiver();
+      if (cam && H.camera) {
+        const track = H.camera.getVideoTracks()[0];
+        if (cam.sender.track !== track) await cam.sender.replaceTrack(track);
+        cam.direction = 'sendrecv';
+      }
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await opts.api('huddle/answer', { room: d.room, client: opts.client, sdp: pc.localDescription.toJSON() });
-      if (up && H.screen) limitBitrate(up.sender);
+      if (up && H.screen) limitBitrate(up.sender, SCREEN_BITRATE);
+      if (cam && H.camera) limitBitrate(cam.sender, CAMERA_BITRATE);
     }).catch((e) => console.error('huddle offer', e));
   }
 
@@ -174,11 +190,16 @@ export function createHuddle(opts) {
     return H.pc.getTransceivers().find((t) => t.mid === H.videoMid) || null;
   }
 
-  async function limitBitrate(sender) {
+  function camTransceiver() {
+    if (!H.pc || !H.cameraMid) return null;
+    return H.pc.getTransceivers().find((t) => t.mid === H.cameraMid) || null;
+  }
+
+  async function limitBitrate(sender, bitrate) {
     try {
       const p = sender.getParameters();
       if (!p.encodings || !p.encodings.length) return;
-      p.encodings[0].maxBitrate = SCREEN_BITRATE;
+      p.encodings[0].maxBitrate = bitrate;
       await sender.setParameters(p);
     } catch { /* the browser decides */ }
   }
@@ -228,6 +249,63 @@ export function createHuddle(opts) {
     opts.changed();
   }
 
+  const canCamera = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !!H.room;
+
+  async function toggleCamera() {
+    if (H.camera) return stopCamera();
+    if (!canCamera() || !H.pc) return;
+    const room = H.room;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 }, facingMode: 'user' },
+        audio: false,
+      });
+    } catch (e) {
+      opts.toast(e && e.name === 'NotAllowedError'
+        ? 'The camera is blocked. Allow it in the browser to turn it on.'
+        : 'No camera could be opened.');
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    const cam = camTransceiver();
+    if (H.room !== room || !track || !cam) {
+      for (const t of stream.getTracks()) t.stop();
+      if (!cam && H.room === room) opts.toast('The call is not ready yet. Please try again.');
+      return;
+    }
+    track.contentHint = 'motion';
+    track.addEventListener('ended', () => { if (H.camera === stream) stopCamera(); }); // unplugged
+    H.camera = stream;
+    const v = document.createElement('video');
+    v.autoplay = true; v.muted = true; v.playsInline = true;
+    v.srcObject = stream;
+    v.play().catch(() => {});
+    H.selfView = v;
+    try {
+      await cam.sender.replaceTrack(track);
+      cam.direction = 'sendrecv';
+      await opts.api('huddle/camera', { room, client: opts.client, on: true });
+    } catch (e) {
+      opts.toast(e.message || 'The camera could not be turned on.');
+      stopCamera();
+      return;
+    }
+    opts.changed();
+  }
+
+  function stopCamera() {
+    if (!H.camera) return;
+    for (const t of H.camera.getTracks()) t.stop();
+    H.camera = null;
+    if (H.selfView) H.selfView.srcObject = null;
+    H.selfView = null;
+    const cam = camTransceiver();
+    if (cam) cam.sender.replaceTrack(null).catch(() => {});
+    if (H.room) opts.api('huddle/camera', { room: H.room, client: opts.client, on: false }).catch(() => {});
+    opts.changed();
+  }
+
   function toggleMute() {
     if (!H.room) return;
     H.muted = !H.muted;
@@ -248,11 +326,13 @@ export function createHuddle(opts) {
         H.speaking.delete(uid);
       }
     }
-    for (const [uid, v] of H.videos) {
-      if (!uids.has(uid)) {
-        v.srcObject = null;
-        v.remove();
-        H.videos.delete(uid);
+    for (const map of [H.videos, H.cams]) {
+      for (const [uid, v] of map) {
+        if (!uids.has(uid)) {
+          v.srcObject = null;
+          v.remove();
+          map.delete(uid);
+        }
       }
     }
   }
@@ -297,7 +377,11 @@ export function createHuddle(opts) {
     clearInterval(H.timer);
     if (H.screen) for (const t of H.screen.getTracks()) t.stop();
     H.screen = null;
+    if (H.camera) for (const t of H.camera.getTracks()) t.stop();
+    H.camera = null;
+    H.selfView = null;
     H.videoMid = null;
+    H.cameraMid = null;
     if (H.pc) { H.pc.onconnectionstatechange = null; H.pc.close(); }
     H.pc = null;
     stopStream();
@@ -313,5 +397,5 @@ export function createHuddle(opts) {
     opts.changed();
   }
 
-  return { H, join, leave, leaveOnUnload, toggleMute, toggleScreen, canShare, onOffer, onIce, onLeft, resync, keepOnly };
+  return { H, join, leave, leaveOnUnload, toggleMute, toggleScreen, canShare, toggleCamera, canCamera, onOffer, onIce, onLeft, resync, keepOnly };
 }

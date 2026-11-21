@@ -721,6 +721,11 @@ function renderHuddle() {
     h('span.hbar-faces', null, ...st.participants.map((p) => huddleAvatar(p, 30))),
     h('span.hbar-sp'),
     H.screen ? h('span.hbar-sharing', null, 'You are sharing your screen') : null,
+    huddle.canCamera() ? h('button.hbar-btn' + (H.camera ? '.on' : ''), {
+      type: 'button', onclick: () => huddle.toggleCamera(),
+      title: H.camera ? 'Turn the camera off' : 'Turn the camera on', 'aria-label': H.camera ? 'Turn the camera off' : 'Turn the camera on',
+      'aria-pressed': H.camera ? 'true' : 'false', disabled: H.connecting,
+    }, svg(H.camera ? icons.videoOff : icons.video)) : null,
     huddle.canShare() ? h('button.hbar-btn' + (H.screen ? '.on' : ''), {
       type: 'button', onclick: () => huddle.toggleScreen(),
       title: H.screen ? 'Stop sharing' : 'Share your screen', 'aria-label': H.screen ? 'Stop sharing' : 'Share your screen',
@@ -734,18 +739,42 @@ function renderHuddle() {
       svg(icons.hangup)));
 }
 
-// renderStage shows the screens shared in your huddle above the messages.
+// renderStage shows the screens shared in your huddle above the messages,
+// and the cameras (yours too) below them, or as a grid when nobody shares.
 function renderStage() {
   const stage = $('stage');
   const H = huddle.H;
   const st = H.room && S.huddles.get(H.room);
   const sharing = st ? st.participants.filter((p) => p.screen && p.user !== S.me.id && H.videos.has(p.user)) : [];
-  if (!sharing.length) {
+  const cams = st ? st.participants.filter((p) => p.camera && (p.user === S.me.id ? H.selfView : H.cams.has(p.user))) : [];
+  if (H.selfView && !cams.some((p) => p.user === S.me.id)) cams.unshift({ user: S.me.id });
+  if (!sharing.length && !cams.length) {
     stage.hidden = true;
     put(stage);
     return;
   }
   stage.hidden = false;
+  const camTiles = cams.map((p) => {
+    const me = p.user === S.me.id;
+    const video = me ? H.selfView : H.cams.get(p.user);
+    const tile = video.closest('.cam') || h('div.cam', null, video);
+    tile.classList.toggle('me', me);
+    tile.classList.toggle('speaking', H.speaking.has(p.user));
+    const part = st && st.participants.find((x) => x.user === p.user);
+    put(tile, video, h('span.cam-name', null, me ? 'You' : nameOf(p.user), part && part.muted ? svg(icons.micOff) : null));
+    if (video.paused) video.play().catch(() => {});
+    return tile;
+  });
+  stage.classList.toggle('cams-only', !sharing.length);
+  let strip = stage.querySelector(':scope > .cams');
+  if (camTiles.length) {
+    if (!strip) strip = h('div.cams');
+    strip.classList.toggle('n2', camTiles.length === 2);
+    strip.classList.toggle('n3', camTiles.length >= 3);
+    if (camTiles.length !== strip.children.length || camTiles.some((t, i) => strip.children[i] !== t)) put(strip, ...camTiles);
+  } else {
+    strip = null;
+  }
   const tiles = sharing.map((p) => {
     const video = H.videos.get(p.user);
     const tile = video.closest('.screen') || h('div.screen', null, video);
@@ -759,6 +788,7 @@ function renderStage() {
     return tile;
   });
   stage.classList.toggle('two', tiles.length > 1);
+  if (strip) tiles.push(strip);
   // Keep the tiles that are already showing (no flicker of the video).
   if (tiles.length !== stage.children.length || tiles.some((t, i) => stage.children[i] !== t)) put(stage, ...tiles);
 }

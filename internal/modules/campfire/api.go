@@ -44,7 +44,7 @@ import (
 //	POST push/subscribe {endpoint, keys}  push/unsubscribe {endpoint}
 //	POST huddle/join {room, client}  huddle/answer {room, client, sdp}
 //	POST huddle/ice {room, client, candidate}  huddle/mute {room, client, muted}
-//	POST huddle/resync {room, client}  huddle/leave {client}  huddle/screen {room, client, on}
+//	POST huddle/resync {room, client}  huddle/leave {client}  huddle/screen {room, client, on}  huddle/camera {room, client, on}
 
 var validClient = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
@@ -307,9 +307,9 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	case "push/unsubscribe":
 		m.push.unsubscribe(u.ID, in.Endpoint)
 		writeJSON(w, http.StatusOK, map[string]any{})
-	case "huddle/join", "huddle/answer", "huddle/ice", "huddle/mute", "huddle/resync", "huddle/leave", "huddle/screen":
+	case "huddle/join", "huddle/answer", "huddle/ice", "huddle/mute", "huddle/resync", "huddle/leave", "huddle/screen", "huddle/camera":
 		flag := in.Muted
-		if rest == "huddle/screen" {
+		if rest == "huddle/screen" || rest == "huddle/camera" {
 			flag = in.On
 		}
 		m.huddleAPI(w, u, rest, in.Room, in.Client, flag, in.SDP, in.Candidate)
@@ -361,6 +361,8 @@ func (m *Module) huddleAPI(w http.ResponseWriter, u *server.User, op string, roo
 		err = m.sfu.mute(u.ID, client, room.ID, flag)
 	case "huddle/screen":
 		err = m.sfu.screen(u.ID, client, room.ID, flag)
+	case "huddle/camera":
+		err = m.sfu.camera(u.ID, client, room.ID, flag)
 	case "huddle/resync":
 		err = m.sfu.resync(u.ID, client, room.ID)
 	}
