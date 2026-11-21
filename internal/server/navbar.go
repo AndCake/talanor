@@ -17,6 +17,7 @@ const (
 	iconPhotos    = `<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m3.5 17 5-5 4 4 3-3 5 5"/>`
 	iconBell      = `<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>`
 	iconSearch    = `<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>`
+	iconVault     = `<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/>`
 	iconPasswords = `<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/>`
 )
 

@@ -80,6 +80,9 @@ func (s *Server) kickTextIndex() {
 }
 
 func (s *Server) textIndexLoop(ctx context.Context) {
+	if !s.waitScanned(ctx) {
+		return
+	}
 	t := time.NewTicker(15 * time.Minute)
 	defer t.Stop()
 	for {

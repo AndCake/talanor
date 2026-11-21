@@ -112,6 +112,8 @@ type Server struct {
 	textKick        chan struct{} // new or changed files for the search index
 	searchProviders []SearchProvider
 	passkeys        passkeyChallenges
+	scanned         chan struct{} // closed after Run's first scan of the files
+	scannedOnce     sync.Once
 }
 
 func New(cfg Config) (*Server, error) {
@@ -128,7 +130,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1)}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1), scanned: make(chan struct{})}
 	s.events = newEventBus(s.log.Printf)
 	fail := func(err error) (*Server, error) {
 		db.Close()
@@ -197,6 +199,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.runJobs(ctx)
 	s.rescanAll()
 	s.fixDirMtimesOnce()
+	s.scannedOnce.Do(func() { close(s.scanned) })
 	cleanup := time.NewTicker(time.Hour)
 	defer cleanup.Stop()
 	var rescan <-chan time.Time

@@ -43,6 +43,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `events.go` | Synchronous event bus (`file.written`, `file.deleted`, `file.moved`, `user.created`, `user.deleted`, `notification.created`, module topics) |
 | `builtin_modules.go` | Files, Calendar, Contacts, Tasks, Notes, Passwords, Photos registered as modules |
 | `totp.go` | Two-factor authentication (TOTP, backup codes, QR code) and logins waiting for a second factor or device grant |
+| `vault.go` / `vaultcrypt.go` | Vault (built-in module `vault`, `/apps/vault/`, `webassets/vault.mjs`): end-to-end encrypted folder `/Vault`. The browser derives a key from the passphrase (PBKDF2-SHA256, 600k) that wraps a random data key (`.vault.json`), encrypts files in 1 MiB AES-GCM chunks with the name/type in an encrypted header (`<random>.gnv`, format documented in `vaultcrypt.go`), lists by reading only headers (Range), decrypts into blob URLs for the viewer/download, locks after 15 min idle; changing the passphrase rewrites only the key file (old one to the trash). The server only stores bytes (`api/list`, `api/config`, `api/file`); `gonext vault decrypt -key .vault.json files…` opens them offline. No recovery without the passphrase |
 | `passkeys.go` / `webauthn.go` | Passkeys for the web login (standard library WebAuthn: small CBOR reader, ES256/RS256/PS256/EdDSA, attestation `none`, origin + RP ID = server address's host): added on the account page with the current password (`/settings/passkeys`, discoverable credentials, per-user random handle `passkey.handle`), used on the login page by button or autofill (`/login/passkey`, `webassets/passkey.mjs`); one-use challenges (5 min), brute force limiter, signature counter going back refused; without user verification accounts with 2FA still get the code page (`/login?challenge=`); needs HTTPS (or localhost) and a domain name |
 | `limited.go` | Limited (chat-only) accounts: the router marks requests outside their area; sessions and credential checks of limited accounts fail for marked requests |
 | `itip.go` | Scheduling (iTIP/iMIP): `planSchedule` diffs old/new versions of a calendar object (CalDAV PUT/DELETE, web calendar save/delete, answers) into REQUEST/CANCEL/REPLY messages published as `calendar.itip` (`*ITIP`, sent by the Mail module); `Host.Calendar(u)` `Inspect`/`Process`/`Respond` for incoming invitations; `Host.AddAddresses` (users' mail addresses, turns scheduling on) |
@@ -121,6 +122,7 @@ Key test files:
 - `internal/modules/mail/search_test.go` — Mail in the search page (snippet, link to the message), other users' mail hidden
 - `backup_test.go` — Backups: hard links for unchanged files, only changes copied, pruning, damaged backup detected, restore into a new folder served by a new server, refusing a non-empty folder, folder validation, schedule and retry after failure, admin page and overview warning
 - `notify_test.go` — Reminders (one-off, repeating, absolute trigger acknowledged on a device, tasks due, completed tasks, no repeats, turned off), reminder wording, notification center (share notifications, bell count, page marks read, OCS list/get/delete/delete-all and capability, replacing by object, event for push, settings)
+- `vault_test.go` — Vault format (round trips at chunk boundaries, wrong passphrase, re-wrapped key, names not visible, flipped byte / dropped or swapped chunks / cut short / trailing data / other vault refused) and API (token, create-only key file, replace to trash, name rules, Range reads, users separated, delete to trash)
 - `passkeys_test.go` — Passkeys with a software authenticator: adding (token, password, foreign origin refused, exclude list), logging in, wrong challenge/origin, counter going back, 2FA without user verification, removed passkeys; COSE Ed25519 and broken keys, hostile CBOR
 - `photos_test.go` — Photo metadata (JPEG/PNG/HEIF EXIF, movie atoms, ISO 6709), Photos app: library with Live Photos and mtime fallback, shared albums (members add their own, owner/member rights, other users locked out, unsharing hides members' pictures, public link + DAV show members' pictures), request token, re-indexing
 - `bitwarden_test.go` — Bitwarden API compatibility
@@ -214,6 +216,9 @@ go build -o gonext .
 ./gonext backup -to /mnt/usb/gonext     # somewhere else
 ./gonext backup verify /mnt/backup/gonext/gonext-20260101-030000
 ./gonext restore -from /mnt/backup/gonext/gonext-20260101-030000 -data ./data-restored
+
+# Vault files without the server (passphrase asked or $GONEXT_VAULT_PASSPHRASE)
+./gonext vault decrypt -key data/users/alice/files/Vault/.vault.json -out ./restored data/users/alice/files/Vault/*.gnv
 
 # Import from Nextcloud
 ./gonext import-nextcloud nextcloud-dav.json

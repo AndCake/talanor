@@ -93,6 +93,9 @@ func (s *Server) kickPhotoIndex() {
 
 // photoIndexLoop keeps photo_meta up to date until ctx ends.
 func (s *Server) photoIndexLoop(ctx context.Context) {
+	if !s.waitScanned(ctx) {
+		return
+	}
 	t := time.NewTicker(15 * time.Minute)
 	defer t.Stop()
 	for {
@@ -828,4 +831,15 @@ func (s *Server) addToAlbum(u *User, a *album, ids []int64) int {
 		}
 	}
 	return added
+}
+
+// waitScanned waits until Run's first scan of the files is done (indexing
+// earlier would miss files and slow the scan down); false when ctx ends.
+func (s *Server) waitScanned(ctx context.Context) bool {
+	select {
+	case <-s.scanned:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }

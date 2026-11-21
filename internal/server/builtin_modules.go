@@ -89,6 +89,8 @@ func builtinModules() []Module {
 				h.Handle("/apps/passwords", s.handleWebPasswords)
 				h.Handle("/apps/passwords/", s.handleWebPasswords)
 			}},
+		&builtinModule{ModuleInfo{ID: "vault", Name: "Vault", Description: "End-to-end encrypted folder: files are encrypted in the browser with your passphrase"},
+			func(s *Server, h *Host) { s.vaultModule(h) }},
 		&builtinModule{ModuleInfo{ID: "search", Name: "Search", Description: "Search across files (also their text), mail, contacts, events and tasks; text index of documents"},
 			func(s *Server, h *Host) { s.searchModule(h) }},
 		&builtinModule{ModuleInfo{ID: "notifications", Name: "Notifications", Description: "Notification list (bell in the app bar), calendar and task reminders, notifications in the mobile apps"},
