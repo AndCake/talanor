@@ -11,6 +11,37 @@ let statusErr = false;
 
 const choiceTypes = ['choice', 'dropdown', 'checkboxes'];
 const branchTypes = ['choice', 'dropdown'];
+// "Choices" is one type in the editor: one answer (radio buttons, type
+// "choice") or several (checkboxes, type "checkboxes").
+const typeList = [['text', 'Short answer'], ['paragraph', 'Paragraph'], ['choices', 'Choices'], ['dropdown', 'Dropdown'],
+  ['scale', 'Linear scale'], ['number', 'Number'], ['email', 'Email'], ['date', 'Date'], ['time', 'Time']];
+const opList = [['is', 'is'], ['isnot', 'is not'], ['contains', 'contains'], ['answered', 'is answered'], ['empty', 'is not answered'],
+  ['gt', 'is more than'], ['lt', 'is less than']];
+
+// Collapsed sections (by id), remembered per form in this tab.
+const collapseKey = 'forms-collapsed-' + st.id;
+const collapsed = new Set(JSON.parse(sessionStorage.getItem(collapseKey) || '[]'));
+function setCollapsed(id, on) {
+  on ? collapsed.add(id) : collapsed.delete(id);
+  sessionStorage.setItem(collapseKey, JSON.stringify([...collapsed]));
+}
+
+function qLabel(q) {
+  const t = (q.label || '').trim() || '(untitled question)';
+  return t.length > 60 ? t.slice(0, 57) + '…' : t;
+}
+
+// Questions before q in the form (conditions may only use those).
+function earlier(q) {
+  const out = [];
+  for (const [si, s] of st.def.sections.entries()) {
+    for (const x of s.questions) {
+      if (x === q) return out;
+      out.push({ q: x, si });
+    }
+  }
+  return out;
+}
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -93,10 +124,10 @@ function jumpSelect(value, fromIndex, emptyLabel, onChange) {
 
 function questionCard(sec, si, q, qi) {
   const types = h('select', { 'aria-label': 'Question type' });
-  for (const [k, v] of Object.entries(st.types)) types.append(h('option', { value: k }, v));
-  types.value = q.type;
+  for (const [k, v] of typeList) types.append(h('option', { value: k }, v));
+  types.value = q.type === 'choice' || q.type === 'checkboxes' ? 'choices' : q.type;
   types.addEventListener('change', () => {
-    q.type = types.value;
+    q.type = types.value === 'choices' ? 'choice' : types.value;
     if (choiceTypes.includes(q.type) && !(q.options && q.options.length)) q.options = [{ label: 'Option 1' }];
     if (q.type === 'scale') { q.min = q.min ?? 1; q.max = q.max || 5; }
     changed();
@@ -108,6 +139,12 @@ function questionCard(sec, si, q, qi) {
       types),
     bind(q, 'help', { type: 'text', placeholder: 'Help text (optional)', class: 'fe-help', 'aria-label': 'Help text' }));
 
+  if (q.type === 'choice' || q.type === 'checkboxes') {
+    const multi = h('input', { type: 'checkbox', checked: q.type === 'checkboxes' });
+    multi.addEventListener('change', () => { q.type = multi.checked ? 'checkboxes' : 'choice'; changed(); render(); });
+    card.append(h('label', { class: 'fe-chk fe-multi' }, multi, ' Allow several answers',
+      h('span', { class: 'muted' }, q.type === 'checkboxes' ? ' (checkboxes)' : ' (radio buttons: one answer)')));
+  }
   if (choiceTypes.includes(q.type)) {
     const list = h('div', { class: 'fe-opts' });
     (q.options || []).forEach((o, oi) => {
@@ -138,6 +175,7 @@ function questionCard(sec, si, q, qi) {
     max.addEventListener('change', () => { q.max = +max.value; changed(); });
     card.append(h('div', { class: 'row fe-scale' }, 'From', min, 'to', max));
   }
+  card.append(conditionBox(q));
   card.append(h('div', { class: 'fe-qfoot' },
     bindCheck(q, 'required', 'Required'),
     h('span', { class: 'grow' }),
@@ -154,10 +192,101 @@ function questionCard(sec, si, q, qi) {
   return card;
 }
 
+// "Show only if …": rules on earlier answers.
+function conditionBox(q) {
+  const prev = earlier(q);
+  const box = h('div', { class: 'fe-cond' });
+  const rules = (q.show && q.show.rules) || [];
+  const addRule = () => {
+    q.show = q.show || { rules: [] };
+    const last = prev[prev.length - 1].q;
+    q.show.rules.push({ q: last.id, op: last.options && last.options.length ? 'is' : 'answered', value: last.options && last.options.length ? last.options[0].label : '' });
+    changed();
+    render();
+  };
+  if (!rules.length) {
+    box.append(h('button', { type: 'button', class: 'btn small light', disabled: !prev.length, onclick: addRule,
+      title: prev.length ? 'Show this question only for some answers to earlier questions' : 'The first question is always shown' }, 'Show only if…'));
+    return box;
+  }
+  box.classList.add('on');
+  const head = h('div', { class: 'fe-condhead' }, h('b', {}, 'Show only if'));
+  if (rules.length > 1) {
+    const any = h('select', { 'aria-label': 'Match' }, h('option', { value: 'all' }, 'all of these are true'), h('option', { value: 'any' }, 'any of these is true'));
+    any.value = q.show.any ? 'any' : 'all';
+    any.addEventListener('change', () => { q.show.any = any.value === 'any'; changed(); });
+    head.append(any);
+  }
+  box.append(head);
+  rules.forEach((r, ri) => {
+    const qsel = h('select', { 'aria-label': 'Earlier question', class: 'fe-rq' });
+    for (const p of prev) qsel.append(h('option', { value: p.q.id }, `${p.si + 1}. ${qLabel(p.q)}`));
+    const ref = prev.find((p) => p.q.id === r.q);
+    if (!ref) qsel.append(h('option', { value: r.q }, '⚠ a question that is not before this one'));
+    qsel.value = r.q;
+    qsel.addEventListener('change', () => {
+      r.q = qsel.value;
+      const x = prev.find((p) => p.q.id === r.q);
+      r.value = x && x.q.options && x.q.options.length ? x.q.options[0].label : '';
+      changed();
+      render();
+    });
+    const op = h('select', { 'aria-label': 'Condition' });
+    for (const [v, l] of opList) op.append(h('option', { value: v }, l));
+    op.value = r.op;
+    op.addEventListener('change', () => { r.op = op.value; changed(); render(); });
+    let val = null;
+    if (r.op !== 'answered' && r.op !== 'empty') {
+      const opts = ref && choiceTypes.includes(ref.q.type) && (r.op === 'is' || r.op === 'isnot') ? ref.q.options || [] : null;
+      if (opts && opts.length) {
+        val = h('select', { 'aria-label': 'Answer' });
+        for (const o of opts) val.append(h('option', { value: o.label }, o.label));
+        if (!opts.some((o) => o.label === r.value)) r.value = opts[0].label;
+        val.value = r.value;
+        val.addEventListener('change', () => { r.value = val.value; changed(); });
+      } else {
+        val = bind(r, 'value', { type: 'text', placeholder: 'answer', 'aria-label': 'Answer' });
+      }
+    }
+    box.append(h('div', { class: 'fe-rule' }, qsel, op, val,
+      h('button', { type: 'button', class: 'fe-x', title: 'Remove condition', 'aria-label': 'Remove condition', onclick: () => {
+        q.show.rules.splice(ri, 1);
+        if (!q.show.rules.length) delete q.show;
+        changed();
+        render();
+      } }, '×')));
+  });
+  box.append(h('button', { type: 'button', class: 'btn small light', onclick: addRule }, 'Add condition'));
+  return box;
+}
+
+function jumpLabel(sec, si) {
+  const n = st.def.sections.length;
+  if (sec.next === 'submit' || (!sec.next && si === n - 1)) return 'then submit';
+  const j = st.def.sections.findIndex((s) => s.id === sec.next);
+  return j > si ? `then section ${j + 1}` : `then section ${si + 2}`;
+}
+
 function sectionCard(sec, si) {
   const n = st.def.sections.length;
+  const shut = collapsed.has(sec.id);
+  const toggle = h('button', { type: 'button', class: 'fe-toggle', 'aria-expanded': String(!shut), title: shut ? 'Expand' : 'Collapse',
+    onclick: () => { setCollapsed(sec.id, !shut); render(); } }, shut ? '▸' : '▾');
+  if (shut) {
+    const conds = sec.questions.filter((q) => q.show).length;
+    const jumps = sec.questions.some((q) => branchTypes.includes(q.type) && (q.options || []).some((o) => o.goto));
+    return h('div', { class: 'card fe-sec fe-shut' },
+      h('div', { class: 'fe-sechead' }, toggle,
+        h('b', { class: 'fe-open', onclick: () => { setCollapsed(sec.id, false); render(); } }, `Section ${si + 1}${sec.title ? ': ' + sec.title : ''}`),
+        h('span', { class: 'grow' }),
+        h('span', { class: 'muted' }, `${sec.questions.length} question${sec.questions.length === 1 ? '' : 's'}`
+          + (conds ? ` · ${conds} conditional` : '') + (jumps ? ' · jumps' : '') + ` · ${jumpLabel(sec, si)}`)),
+      sec.questions.length ? h('ol', { class: 'fe-summary', start: '1' }, ...sec.questions.map((q) => h('li', {}, qLabel(q),
+        q.required ? h('span', { class: 'req' }, ' *') : null, q.show ? h('span', { class: 'badge' }, 'if …') : null))) : null);
+  }
   const card = h('div', { class: 'card fe-sec' },
     h('div', { class: 'fe-sechead' },
+      toggle,
       h('b', {}, `Section ${si + 1} of ${n}`),
       h('span', { class: 'grow' }),
       h('button', { type: 'button', class: 'btn small light', title: 'Move up', 'aria-label': 'Move section up', disabled: si === 0, onclick: () => move(st.def.sections, si, -1) }, '↑'),
@@ -211,6 +340,11 @@ function render() {
     h('span', { id: 'fe-status', class: 'muted' + (statusErr ? ' bad' : '') }, status),
     h('a', { class: 'btn small light', href: `${base}responses?id=${st.id}` }, `${st.responses} response${st.responses === 1 ? '' : 's'}`),
     h('a', { class: 'btn small light', href: st.link, target: '_blank', rel: 'noopener' }, st.open ? 'Open form' : 'Preview'),
+    st.def.sections.length > 1 ? h('button', { type: 'button', class: 'btn small light', onclick: () => {
+      const all = st.def.sections.every((s) => collapsed.has(s.id));
+      for (const s of st.def.sections) setCollapsed(s.id, !all);
+      render();
+    } }, st.def.sections.every((s) => collapsed.has(s.id)) ? 'Expand all' : 'Collapse all') : null,
     h('button', { type: 'button', class: 'btn small', onclick: save }, 'Save'));
   root.append(bar);
   if (st.pending) {

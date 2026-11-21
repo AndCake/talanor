@@ -37,6 +37,68 @@ type Question struct {
 	Options  []Option `json:"options,omitempty"`
 	Min      int      `json:"min,omitempty"` // scale
 	Max      int      `json:"max,omitempty"`
+	// Show, when set, shows the question only when earlier answers match.
+	// Hidden questions are not required and their answers are dropped.
+	Show *Cond `json:"show,omitempty"`
+}
+
+// Cond is a condition on earlier answers.
+type Cond struct {
+	Any   bool   `json:"any,omitempty"` // one rule is enough (default: all rules)
+	Rules []Rule `json:"rules"`
+}
+
+// Rule compares the answer to an earlier question.
+type Rule struct {
+	Q     string `json:"q"`
+	Op    string `json:"op"` // is, isnot, contains, answered, empty, gt, lt
+	Value string `json:"value,omitempty"`
+}
+
+var ops = map[string]bool{"is": true, "isnot": true, "contains": true, "answered": true, "empty": true, "gt": true, "lt": true}
+
+func (r Rule) match(a Answers) bool {
+	vals := a[r.Q]
+	switch r.Op {
+	case "answered":
+		return len(vals) > 0
+	case "empty":
+		return len(vals) == 0
+	case "is", "isnot":
+		is := slices.ContainsFunc(vals, func(v string) bool { return strings.EqualFold(strings.TrimSpace(v), strings.TrimSpace(r.Value)) })
+		return is == (r.Op == "is")
+	case "contains":
+		return slices.ContainsFunc(vals, func(v string) bool {
+			return strings.Contains(strings.ToLower(v), strings.ToLower(strings.TrimSpace(r.Value)))
+		})
+	case "gt", "lt":
+		if len(vals) == 0 {
+			return false
+		}
+		x, err1 := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(vals[0]), ",", "."), 64)
+		y, err2 := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(r.Value), ",", "."), 64)
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		if r.Op == "gt" {
+			return x > y
+		}
+		return x < y
+	}
+	return false
+}
+
+// visible tells whether q is shown with these answers.
+func (q *Question) visible(a Answers) bool {
+	if q.Show == nil || len(q.Show.Rules) == 0 {
+		return true
+	}
+	for _, r := range q.Show.Rules {
+		if m := r.match(a); m == q.Show.Any {
+			return m
+		}
+	}
+	return !q.Show.Any
 }
 
 type Option struct {
@@ -55,7 +117,7 @@ const (
 // Question types.
 var types = map[string]string{
 	"text": "Short answer", "paragraph": "Paragraph", "email": "Email", "number": "Number", "date": "Date", "time": "Time",
-	"choice": "Multiple choice", "dropdown": "Dropdown", "checkboxes": "Checkboxes", "scale": "Linear scale",
+	"choice": "Choices (one answer)", "dropdown": "Dropdown", "checkboxes": "Choices (several answers)", "scale": "Linear scale",
 }
 
 func (q *Question) hasOptions() bool {
@@ -135,6 +197,35 @@ func (d *Def) Validate() error {
 			} else {
 				q.Min, q.Max = 0, 0
 			}
+			// Conditions refer to questions before this one.
+			if q.Show != nil {
+				var rules []Rule
+				for _, r := range q.Show.Rules {
+					if r.Q == "" {
+						continue
+					}
+					if !qids[r.Q] || r.Q == q.ID {
+						return fmt.Errorf("question %q: “Show only if” must refer to a question before it", q.Label)
+					}
+					if !ops[r.Op] {
+						return fmt.Errorf("question %q: unknown condition %q", q.Label, r.Op)
+					}
+					if r.Op == "answered" || r.Op == "empty" {
+						r.Value = ""
+					}
+					if len(r.Value) > 500 {
+						return fmt.Errorf("question %q: the condition value is too long", q.Label)
+					}
+					rules = append(rules, r)
+				}
+				if len(rules) > 20 {
+					return fmt.Errorf("question %q: at most 20 conditions", q.Label)
+				}
+				q.Show.Rules = rules
+				if len(rules) == 0 {
+					q.Show = nil
+				}
+			}
 		}
 	}
 	if n > maxQuestions {
@@ -193,7 +284,7 @@ func (a Answers) get(id string) string {
 func (d *Def) next(i int, a Answers) int {
 	target := d.Sections[i].Next
 	for _, q := range d.Sections[i].Questions {
-		if !q.branches() {
+		if !q.branches() || !q.visible(a) {
 			continue
 		}
 		v := a.get(q.ID)
@@ -236,6 +327,11 @@ func (d *Def) Path(a Answers, stop int) []int {
 func (d *Def) checkSection(i int, a Answers) map[string]string {
 	errs := map[string]string{}
 	for _, q := range d.Sections[i].Questions {
+		// Hidden questions (by earlier answers, in order) don't count.
+		if !q.visible(a) {
+			delete(a, q.ID)
+			continue
+		}
 		var vals []string
 		for _, v := range a[q.ID] {
 			if v = strings.TrimSpace(v); v != "" {

@@ -552,6 +552,7 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 .bk-nav .grow{flex:1}
 .bk .when{font-size:17px;font-weight:600;margin:6px 0 2px}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.bk-foot{text-align:center;color:var(--muted);font-size:12px;margin:24px 0 8px}
 </style>{{end}}
 
 {{define "book"}}{{template "top" .}}<div class="bk">
@@ -579,7 +580,7 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <span class="muted">Times in</span><input type="text" name="tz" id="tz" value="{{.TZ}}" style="flex:1;max-width:260px" aria-label="Time zone"><button class="btn small light">Change</button></form>
 </div>
 {{if .AutoTZ}}<script>try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(z&&z!=={{.TZ}}){var u=new URL(location.href);u.searchParams.set('tz',z);location.replace(u)}}catch(e){}</script>{{end}}
-{{end}}</div>{{template "bottom" .}}{{end}}
+{{end}}</div><p class="bk-foot">Made with GoNext</p>{{template "bottom" .}}{{end}}
 
 {{define "booked"}}{{template "top" .}}<div class="bk"><div class="card">
 {{if .Cancelled}}<h1>Cancelled</h1><p>The appointment “{{.P.Title}}” with {{.Owner}} on {{.SlotLabel}} is cancelled.</p>
@@ -591,7 +592,7 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 Keep this page's address to cancel later.</p>{{end}}
 <div class="row"><a class="btn light" href="{{.ICS}}">Add to calendar (.ics)</a>
 {{if .CanCancel}}<form method="post" action="{{.Action}}" onsubmit="return confirm('Cancel this appointment?')"><button class="btn danger" name="cancel" value="1">Cancel appointment</button></form>{{end}}</div>
-{{end}}</div></div>{{template "bottom" .}}{{end}}
+{{end}}</div></div><p class="bk-foot">Made with GoNext</p>{{template "bottom" .}}{{end}}
 `))
 
 type bookLink struct {

@@ -41,6 +41,7 @@ var fillTmpl = template.Must(template.New("fill").Funcs(template.FuncMap{
 .fm .qerr{color:var(--danger);font-size:14px;margin-top:4px}
 .fm .q.bad input,.fm .q.bad select,.fm .q.bad textarea{border-color:var(--danger)}
 .fm .desc{white-space:pre-wrap}
+.fm .q[hidden]{display:none}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 </style><div class="fm">
 {{if .First}}<div class="card"><h1>{{.F.Title}}</h1>{{if .F.Description}}<p class="desc">{{.F.Description}}</p>{{end}}</div>{{end}}
@@ -50,7 +51,7 @@ var fillTmpl = template.Must(template.New("fill").Funcs(template.FuncMap{
 {{if .Err}}<div class="err">{{.Err}}</div>{{end}}
 <input type="hidden" name="at" value="{{.At}}">
 {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-{{range .Qs}}{{$q := .Q}}<div class="q{{if .Err}} bad{{end}}">
+{{range .Qs}}{{$q := .Q}}<div class="q{{if .Err}} bad{{end}}" data-q="{{$q.ID}}"{{if .Show}} data-show="{{.Show}}"{{end}}{{if .Hidden}} hidden{{end}}>
 {{if or (eq $q.Type "choice") (eq $q.Type "checkboxes") (eq $q.Type "scale")}}<div class="lbl" id="l-{{$q.ID}}">{{$q.Label}}{{if $q.Required}} <span class="req" aria-label="required">*</span>{{end}}</div>
 {{else}}<label class="lbl" for="i-{{$q.ID}}">{{$q.Label}}{{if $q.Required}} <span class="req" aria-label="required">*</span>{{end}}</label>{{end}}
 {{if $q.Help}}<p class="help">{{$q.Help}}</p>{{end}}
@@ -69,7 +70,7 @@ var fillTmpl = template.Must(template.New("fill").Funcs(template.FuncMap{
 <label class="hp" aria-hidden="true">Leave empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
 <div class="row">{{if not .First}}<button class="btn light" name="go" value="back" formnovalidate>Back</button>{{end}}
 <button class="btn" name="go" value="next">{{if .Last}}Submit{{else}}Next{{end}}</button></div>
-</form></div>{{end}}
+</form></div><script type="module" src="{{.Assets}}fill.mjs"></script>{{end}}
 
 {{define "done"}}<div class="card" style="max-width:680px;margin:0 auto"><h1>{{.F.Title}}</h1>
 <p class="desc" style="white-space:pre-wrap">{{if .F.Confirm}}{{.F.Confirm}}{{else}}Thank you! Your response was recorded.{{end}}</p>
@@ -83,15 +84,21 @@ type fillQ struct {
 	Value  string
 	Values []string
 	Err    string
+	Show   string // the condition as JSON, for fill.mjs
+	Hidden bool   // hidden by answers of earlier sections
 }
 
 type hidden struct{ Name, Value string }
 
+// footer replaces the app bar on the pages people fill in: they may know
+// nothing about the server.
+const footer = `<p style="text-align:center;color:var(--muted);font-size:12px;margin:24px 0 8px">Made with GoNext</p>`
+
 func (m *Module) serveFill(w http.ResponseWriter, r *http.Request, slug string) {
 	f := m.form(`slug=?`, strings.TrimSuffix(slug, "/"))
 	if f == nil {
-		m.h.RenderPage(w, m.h.Session(r), http.StatusNotFound, server.Page{Title: "Not found", CSP: csp,
-			Body: `<div class="card"><h1>Not found</h1><p>This form does not exist (anymore).</p></div>`})
+		m.h.RenderPage(w, nil, http.StatusNotFound, server.Page{Title: "Not found", CSP: csp,
+			Body: `<div class="card" style="max-width:680px;margin:0 auto"><h1>Not found</h1><p>This form does not exist (anymore).</p></div>` + footer})
 		return
 	}
 	sess := m.h.Session(r)
@@ -102,12 +109,13 @@ func (m *Module) serveFill(w http.ResponseWriter, r *http.Request, slug string) 
 		}
 	}
 	page := func(status int, name string, data map[string]any) {
-		data["F"], data["Action"] = f, m.h.URL(fillPath+f.Slug)
+		data["F"], data["Action"], data["Assets"] = f, m.h.URL(fillPath+f.Slug), m.h.URL(appPath+"assets/")
 		var b strings.Builder
 		if err := fillTmpl.ExecuteTemplate(&b, name, data); err != nil {
 			m.h.Logf("template %s: %v", name, err)
 		}
-		m.h.RenderPage(w, sess, status, server.Page{Title: f.Title, Body: template.HTML(b.String()), CSP: csp, NoReferrer: true})
+		b.WriteString(footer)
+		m.h.RenderPage(w, nil, status, server.Page{Title: f.Title, Body: template.HTML(b.String()), CSP: csp, NoReferrer: true})
 	}
 	owner, _ := m.h.UserByID(f.UserID)
 	preview := sess != nil && sess.User.ID == f.UserID
@@ -124,7 +132,18 @@ func (m *Module) serveFill(w http.ResponseWriter, r *http.Request, slug string) 
 		var qs []fillQ
 		for _, q := range sec.Questions {
 			mine[q.ID] = true
-			qs = append(qs, fillQ{Q: q, Value: a.get(q.ID), Values: a[q.ID], Err: errs[q.ID]})
+			fq := fillQ{Q: q, Value: a.get(q.ID), Values: a[q.ID], Err: errs[q.ID]}
+			if q.Show != nil {
+				b, _ := json.Marshal(q.Show)
+				fq.Show = string(b)
+				// Without JavaScript, questions that depend on this
+				// section's answers stay visible (the server ignores them
+				// when hidden); those depending on earlier sections are
+				// decided here.
+				here := slices.ContainsFunc(q.Show.Rules, func(r Rule) bool { return mine[r.Q] })
+				fq.Hidden = !here && !q.visible(a)
+			}
+			qs = append(qs, fq)
 		}
 		data["Qs"] = qs
 		var hid []hidden

@@ -160,6 +160,55 @@ func TestModel(t *testing.T) {
 	}
 }
 
+func TestConditions(t *testing.T) {
+	d := Def{Sections: []Section{
+		{ID: "s1", Questions: []Question{
+			{ID: "pets", Type: "checkboxes", Label: "Pets", Options: []Option{{Label: "Dog"}, {Label: "Cat"}}},
+			{ID: "dogname", Type: "text", Label: "Dog's name", Required: true, Show: &Cond{Rules: []Rule{{Q: "pets", Op: "is", Value: "dog"}}}},
+			{ID: "age", Type: "number", Label: "Age"},
+			{ID: "school", Type: "choice", Label: "School", Show: &Cond{Rules: []Rule{{Q: "age", Op: "lt", Value: "18"}}},
+				Options: []Option{{Label: "Yes", Goto: "s2"}, {Label: "No"}}},
+			{ID: "why", Type: "text", Label: "Why?", Required: true,
+				Show: &Cond{Any: true, Rules: []Rule{{Q: "dogname", Op: "contains", Value: "rex"}, {Q: "school", Op: "is", Value: "No"}}}},
+		}},
+		{ID: "s2", Questions: []Question{{ID: "class", Type: "text", Label: "Class", Show: &Cond{Rules: []Rule{{Q: "school", Op: "answered"}}}}}},
+	}}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// Hidden questions are not required and their answers are dropped.
+	a := Answers{"pets": {"Cat"}, "dogname": {"Rex"}, "age": {"40"}, "school": {"Yes"}}
+	if errs := d.checkSection(0, a); len(errs) != 0 || a["dogname"] != nil || a["school"] != nil {
+		t.Fatalf("hidden: %v %v", errs, a)
+	}
+	// A hidden branching question doesn't jump.
+	if p := d.Path(Answers{"age": {"40"}, "school": {"Yes"}}, -1); len(p) != 2 {
+		t.Fatalf("path with hidden jump: %v", p)
+	}
+	if p := d.Path(Answers{"age": {"12"}, "school": {"Yes"}}, -1); len(p) != 2 || p[1] != 1 {
+		t.Fatalf("path with jump: %v", p)
+	}
+	// Shown questions are required; "any" needs one rule.
+	a = Answers{"pets": {"Dog", "Cat"}, "age": {"12,5"}, "school": {"No"}}
+	errs := d.checkSection(0, a)
+	if errs["dogname"] == "" || errs["why"] == "" || len(errs) != 2 {
+		t.Fatalf("shown: %v", errs)
+	}
+	a = Answers{"pets": {"Dog"}, "dogname": {"T-Rex"}, "why": {"because"}}
+	if errs := d.checkSection(0, a); len(errs) != 0 || a.get("why") != "because" {
+		t.Fatalf("contains: %v %v", errs, a)
+	}
+	// Conditions may only use earlier questions.
+	d.Sections[0].Questions[0].Show = &Cond{Rules: []Rule{{Q: "age", Op: "answered"}}}
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "before it") {
+		t.Fatalf("later question: %v", err)
+	}
+	d.Sections[0].Questions[0].Show = &Cond{Rules: []Rule{{Q: "", Op: "is"}}}
+	if err := d.Validate(); err != nil || d.Sections[0].Questions[0].Show != nil {
+		t.Fatalf("empty rules: %v", err)
+	}
+}
+
 func TestAppendToExistingWorkbook(t *testing.T) {
 	f := &form{Access: "public", Def: leadsDef()}
 	wb := &xlsx.Workbook{Sheets: []*xlsx.Sheet{
@@ -247,6 +296,8 @@ func TestFormsEndToEnd(t *testing.T) {
 		return out
 	}
 	d.Title, d.Target, d.Def, d.Open = "Leads", "Forms/Leads", leadsDef(), false
+	// "Employees" only for Ann (an answer of an earlier section).
+	d.Def.Sections[1].Questions[1].Show = &Cond{Rules: []Rule{{Q: "name", Op: "is", Value: "ann"}}}
 	broken := d
 	broken.Def = leadsDef()
 	broken.Def.Sections[2].Next = "s2"
@@ -264,7 +315,12 @@ func TestFormsEndToEnd(t *testing.T) {
 	_, page = e.do(e.anon, "GET", "/index.php/form/"+e.slug(), "", "")
 	contains(t, page, "not accepting responses")
 	_, page = e.do(e.c, "GET", "/index.php/form/"+e.slug(), "", "")
-	contains(t, page, "About you", `name="a.name"`)
+	contains(t, page, "About you", `name="a.name"`, "Made with GoNext", "/apps/forms/assets/fill.mjs")
+	notContains(t, page, "Log out", `aria-label="Apps"`) // no app bar, even for a logged in owner
+	resp, js = e.do(e.anon, "GET", "/index.php/apps/forms/assets/fill.mjs", "", "")
+	if resp.StatusCode != 200 || !strings.Contains(js, "data") {
+		t.Fatalf("fill script: %d", resp.StatusCode)
+	}
 	d.Open = true
 	d = save(d, 200)
 
@@ -275,7 +331,10 @@ func TestFormsEndToEnd(t *testing.T) {
 	page = e.fill(url.Values{"at": {"0"}, "a.kind": {"Company"}}, 400)
 	contains(t, page, "This question is required", `value="Company" checked`)
 	page = e.fill(url.Values{"at": {"0"}, "a.name": {"Ann"}, "a.kind": {"Company"}}, 200)
-	contains(t, page, "Your company", `name="a.company"`, ">Submit<", ">Back<")
+	contains(t, page, "Your company", `name="a.company"`, ">Submit<", ">Back<", `data-q="size" data-show="`)
+	if regexp.MustCompile(`data-q="size" data-show="[^"]*" hidden`).MatchString(page) {
+		t.Fatal("Employees should be shown for Ann")
+	}
 	h := hiddenFields(page)
 	if h.Get("a.name") != "Ann" || h.Get("at") != "1" {
 		t.Fatalf("hidden answers: %v", h)
@@ -352,6 +411,10 @@ func TestFormsEndToEnd(t *testing.T) {
 	d.Target = "/Forms/Other.xlsx"
 	d = save(d, 200)
 	page = e.fill(url.Values{"at": {"0"}, "a.name": {"Cy"}, "a.kind": {"Company"}}, 200)
+	contains(t, page, `data-q="size" data-show="`, `data-q="size"`)
+	if !regexp.MustCompile(`data-q="size" data-show="[^"]*" hidden`).MatchString(page) {
+		t.Fatal("Employees should be hidden for Cy")
+	}
 	h = hiddenFields(page)
 	h.Set("a.company", "Cyco")
 	contains(t, e.fill(h, 200), "Thank you")
