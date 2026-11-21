@@ -325,6 +325,10 @@ func (s *Server) exportCollection(w http.ResponseWriter, r *http.Request, c *col
 
 // withMessage adds a message or error to target, for the page to show.
 func withMessage(target, msg string, err error) string {
+	frag := ""
+	if i := strings.IndexByte(target, '#'); i >= 0 {
+		target, frag = target[:i], target[i:]
+	}
 	sep := "?"
 	if strings.Contains(target, "?") {
 		sep = "&"
@@ -334,7 +338,7 @@ func withMessage(target, msg string, err error) string {
 	} else if msg != "" {
 		target += sep + "msg=" + url.QueryEscape(msg)
 	}
-	return target
+	return target + frag
 }
 
 // redirectWith redirects to target, adding a message or error.
