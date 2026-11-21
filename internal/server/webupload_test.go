@@ -195,7 +195,7 @@ func TestWebFilesFeatures(t *testing.T) {
 	form := map[string]string{"Content-Type": formHdr, "Cookie": cookie["Cookie"]}
 	back := url.QueryEscape(files + "?dir=%2F&q=report")
 	resp, _ = anon.do("POST", files, "csrf="+csrf+"&action=delete&path=%2FDocs%2Fbig.txt&path=%2Freport.png&back="+back, form)
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "q=report") || !strings.Contains(loc, "msg=Deleted+2+items") {
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "q=report") || !strings.Contains(loc, "msg=Moved+2+items+to+the+trash") {
 		t.Fatalf("bulk delete: %d %s", resp.StatusCode, loc)
 	}
 	e.expect("GET", "/remote.php/dav/files/alice/Docs/big.txt", "", nil, 404)

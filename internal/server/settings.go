@@ -400,6 +400,14 @@ func (s *Server) coreSettings() {
 			{Key: "rescan", Label: "Rescan interval", Type: SettingDuration, Default: "15m", Restart: true,
 				Help: "How often the data folders are scanned for changes made outside the server (0 = only at startup)."},
 		}})
+	s.addSettingsSection(SettingsSection{ID: "files", Title: "Files", Order: 15,
+		Description: "Deleted files and earlier versions of changed files. Both only use free space of a user's quota: when space is needed, the oldest go first. They do not count as used space.",
+		Fields: []SettingField{
+			{Key: "trash_days", Label: "Keep deleted files for (days)", Type: SettingNumber, Default: "30", Validate: notNegative,
+				Help: "Deleted files and folders go to the trash, where their owner can restore them. 0 deletes them right away."},
+			{Key: "version_days", Label: "Keep earlier versions for (days)", Type: SettingNumber, Default: "365", Validate: notNegative,
+				Help: "When a file is changed, its previous content is kept as a version (many for the last hours, one per day for a month, then one per week). 0 keeps no versions."},
+		}})
 	s.addSettingsSection(SettingsSection{ID: "email", Title: "Outgoing email", Order: 20,
 		Description: "The SMTP server (smarthost) that sends password resets, device notifications, invitations and the Mail app's messages to other domains.",
 		Fields: []SettingField{
@@ -488,5 +496,12 @@ func (s *Server) applyOverrides(cfg Config) error {
 		}
 	}
 	s.settings.overrides = ov
+	return nil
+}
+
+func notNegative(v string) error {
+	if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n < 0 {
+		return errors.New("must not be negative")
+	}
 	return nil
 }

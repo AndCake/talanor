@@ -28,6 +28,7 @@ type filesPage struct {
 	Entries                                           []webEntry
 	Cols                                              []filesCol
 	Types                                             []filesChip
+	TrashHref                                         string
 	CanCreate, Searching, Truncated                   bool
 	NewTypes                                          []newTypeLink
 }
@@ -48,7 +49,7 @@ type filesChip struct {
 
 type webEntry struct {
 	Name, Path, Dir, Href, Download, Thumb, Owner, ShareHref, Kind, Where, WhereHref string
-	Mime, View, Big, Edit, EditLabel, Icon                                           string
+	Mime, View, Big, Edit, EditLabel, Icon, VersionsHref                             string
 	IsDir, Shared, SharedOut, CanRename, CanDelete                                   bool
 	Size, Mtime                                                                      int64
 }
@@ -174,6 +175,7 @@ td.m{width:40px;text-align:right}
 .kebab{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;color:var(--muted)}
 .kebab:hover,.dd[open]>.kebab{background:var(--line);color:var(--fg)}
 .fx-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
+.fx-trash{display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none;padding:4px 8px;border-radius:8px}.fx-trash:hover{background:var(--hover);color:var(--fg)}
 .fx-empty{text-align:center;padding:38px 10px!important;color:var(--muted)}
 .fx-empty svg{width:44px;height:44px;display:block;margin:0 auto 10px;stroke-width:1.4}
 /* selection bar */
@@ -281,6 +283,7 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 <a class="mi fx-open" href="{{.Href}}"><svg viewBox="0 0 24 24" aria-hidden="true">{{if .IsDir}}<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>{{else}}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>{{end}}</svg>{{if .IsDir}}Open{{else}}Preview{{end}}</a>
 {{if .Edit}}<a class="mi" href="{{.Edit}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>{{.EditLabel}}</a>{{end}}
 <a class="mi" href="{{.Download}}"{{if not .IsDir}} download{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download{{if .IsDir}} as ZIP{{end}}</a>
+{{if .VersionsHref}}<a class="mi" href="{{.VersionsHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg>Versions…</a>{{end}}
 {{if .ShareHref}}<a class="mi" href="{{.ShareHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.5M8.2 13.2l7.6 4.5"/></svg>Share…</a>{{end}}
 <button type="button" class="mi js-only" data-act="move" data-path="{{.Path}}" data-name="{{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM10 13h6M13.5 10.5L16 13l-2.5 2.5"/></svg>Move or copy…</button>
 {{if .CanRename}}<button type="button" class="mi js-only" data-act="rename" data-dir="{{.Dir}}" data-name="{{.Name}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>Rename…</button>{{end}}
@@ -293,7 +296,7 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 {{end}}
 <tr id="fx-nomatch" hidden><td colspan="6" class="fx-empty">No matches in this folder.</td></tr>
 </tbody></table>
-<div class="fx-foot muted"><span>{{.Summary}}</span></div>
+<div class="fx-foot muted"><span>{{.Summary}}</span>{{if .TrashHref}}<a class="fx-trash" href="{{.TrashHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Trash</a>{{end}}</div>
 </div>
 
 <dialog class="fx-dlg" id="fx-rename"><form method="post" action="{{.Prefix}}/index.php/apps/files/">
@@ -473,6 +476,10 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 	page.ClearHref = s.filesURL(dir, "", typ)
 	page.UploadURL = s.prefix + "/index.php/apps/files/upload?dir=" + url.QueryEscape("/"+dir) + "&csrf=" + ws.csrf
 	page.CanCreate = n.perms&permCreate != 0
+	if s.trashDays() > 0 {
+		page.TrashHref = s.prefix + "/index.php/apps/files/trash"
+	}
+	versions := s.versionDays() > 0
 	for i, nt := range s.newFileTypes {
 		page.NewTypes = append(page.NewTypes, newTypeLink{Label: nt.Label, Name: nt.Name, Index: i})
 	}
@@ -521,6 +528,9 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 			nDirs++
 		} else {
 			e.Href, e.Download = dav, dav
+			if versions {
+				e.VersionsHref = s.prefix + "/index.php/apps/files/versions?path=" + url.QueryEscape("/"+c.vpath)
+			}
 			e.Mime = c.fi.Mime
 			e.View = s.prefix + "/index.php/apps/files/view?path=" + url.QueryEscape("/"+c.vpath)
 			if a := s.fileActionFor(c.fi.Name, false); a != nil {
@@ -720,7 +730,7 @@ func (s *Server) webDeleteMany(v *view, paths []string) (string, error) {
 	if len(errs) > 0 {
 		return "", fmt.Errorf("deleted %d, failed: %s", done, strings.Join(errs, "; "))
 	}
-	return fmt.Sprintf("Deleted %s.", plural(done, "item")), nil
+	return fmt.Sprintf("Moved %s to the trash.", plural(done, "item")), nil
 }
 
 func (s *Server) webFileAction(v *view, dir, action, name, newName string) (string, error) {
@@ -758,7 +768,7 @@ func (s *Server) webFileAction(v *view, dir, action, name, newName string) (stri
 		if n.perms&permDelete == 0 {
 			return "", errors.New("not allowed to delete this")
 		}
-		return "Deleted.", s.deletePath(n.owner, n.fi.Path)
+		return "Moved to the trash.", s.trashPath(n.owner, n.fi.Path, v.viewerID())
 	case "rename":
 		newName = strings.TrimSpace(newName)
 		if !validName(newName) || strings.Contains(newName, "/") {

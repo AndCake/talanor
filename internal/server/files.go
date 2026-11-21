@@ -588,7 +588,7 @@ func (s *Server) filesDelete(w http.ResponseWriter, r *http.Request, v *view, vp
 		davError(w, http.StatusForbidden, "Not allowed to delete this file")
 		return
 	}
-	if err := s.deletePath(n.owner, n.fi.Path); err != nil {
+	if err := s.trashPath(n.owner, n.fi.Path, v.viewerID()); err != nil {
 		s.serverError(w, err)
 		return
 	}
@@ -737,7 +737,8 @@ func (s *Server) moveCopy(v *view, vpath, dst string, isMove, overwrite bool) (m
 	}
 
 	if existing != nil {
-		if err := s.deletePath(dt.owner, dt.rel); err != nil {
+		// The overwritten file or folder can be restored from the trash.
+		if err := s.trashPath(dt.owner, dt.rel, v.viewerID()); err != nil {
 			return moveResult{}, err
 		}
 	}

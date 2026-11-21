@@ -584,7 +584,7 @@ func (s *Server) notesDelete(w http.ResponseWriter, r *http.Request, u *User, id
 		notesError(w, http.StatusNotFound, "Note not found")
 		return
 	}
-	if err := s.deletePath(u, n.fi.Path); err != nil {
+	if err := s.trashPath(u, n.fi.Path, u.ID); err != nil {
 		notesError(w, http.StatusInternalServerError, "Could not delete note")
 		return
 	}

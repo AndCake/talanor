@@ -293,7 +293,7 @@ func (s *Server) removeAttachmentFile(c *collection, id string) {
 	if fi == nil {
 		return
 	}
-	if err := s.deletePath(owner, fi.Path); err != nil {
+	if err := s.trashPath(owner, fi.Path, 0); err != nil {
 		s.log.Printf("deleting task attachment %s: %v", fi.Path, err)
 	}
 	s.db.Exec(`DELETE FROM task_attachments WHERE collection_id=? AND file_id=?`, c.ID, fi.ID)

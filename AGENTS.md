@@ -28,6 +28,9 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `sharing_test.go` | Share functionality tests |
 | `disk_unix.go` / `disk_windows.go` | Platform-specific disk operations |
 | `vfs.go` | Virtual file system abstraction |
+| `history.go` | Trash bin and file versions: user-facing deletes (WebDAV, web Files, Notes, task attachments, overwriting MOVE) call `trashPath` (moves to `users/<name>/trash/<id>`, rows to `trash`/`trash_files` so a restore keeps the file ids and versions; `deletePath` stays the permanent delete); `storeFile` keeps the replaced content as a version (`keepVersion`, hard link before the rename, `file_versions`, thinned like Nextcloud by `expireVersions`); settings `files.trash_days` (30) / `files.version_days` (365), 0 = off; trash + versions never exceed the quota together with the files (`trimHistory` drops the oldest), but are not shown as used space; hourly `expireHistory` |
+| `davhistory.go` | Nextcloud DAV endpoints `trashbin/<user>/trash/<name>.d<id>` (PROPFIND/GET/DELETE, MOVE to `restore/`) and `versions/<user>/versions/<fileid>/<mtime>` (PROPFIND/GET/DELETE, MOVE to `restore/target`); capabilities `undelete`/`versioning` |
+| `webhistory.go` | Web pages `/apps/files/trash` (restore, download, delete for good, empty) and `/apps/files/versions?path=` (download, restore, delete) |
 | `dirmtime.go` | Directory mtime tracking |
 | `security.go` | Trusted proxies / client IP, brute force limiter, bcrypt concurrency cap, quota + disk write limits, default security headers |
 | `module.go` | Module system: `Module`/`Host` API (routes, app bar, migrations, jobs and background tasks, file access, storage usage, smarthost `SendRaw`, page rendering, Files "open with"/"new" integration), `gonext module` state |
@@ -65,7 +68,7 @@ Everything beyond the core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares
 ### Data Storage
 
 - **SQLite** (`data/gonext.db`) — All metadata, users, app passwords, calendars, contacts, shares, login flows, direct links, password resets
-- **File system** — User files stored under `data/users/<name>/files/…`
+- **File system** — User files stored under `data/users/<name>/files/…`; deleted items in `data/users/<name>/trash/<id>`, earlier versions in `data/users/<name>/versions/<file id>/<version id>`
 - **Notes** — Markdown files in `data/users/<name>/Notes/`
 - **Mail** — message files in `data/users/<name>/mail/` (outside Files); index and flags in `mail_*` tables
 - **Collaboration state** — `<module>_rooms` / `<module>_updates` tables (CRDT update logs); the files themselves stay ordinary files
@@ -111,6 +114,7 @@ Key test files:
 - `webpim_test.go` — Web PIM operations
 - `webdupes_test.go` — Duplicate handling
 - `dirmtime_test.go` — Directory mtime
+- `history_test.go` — Trash (DAV list/download/restore with same ids, folders, "(restored)" names, recreated parents, MOVE overwrite, purge/empty, other users, shares → owner's trash, notes, expiry, off) and versions (DAV list/get/restore/delete, renames and trash, purge, thinning, off), quota trimming, web pages
 - `admin_test.go` — First-run setup, admin migration and last-admin guard, access control, system monitor, settings (validation, live values, passwords kept/removed, overrides stored), users and groups pages, apps and restart
 - `internal/modules/mail/admin_test.go` — Mail options from settings, admin page with aliases
 - `security_test.go` — Trusted proxies, security headers, direct links, brute force throttling, quotas, 2FA, logout everywhere

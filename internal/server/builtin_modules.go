@@ -25,6 +25,8 @@ func builtinModules() []Module {
 				h.Handle("/apps/files", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
 				h.Handle("/apps/files/", func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, "") })
 				h.Handle("/apps/files/share", s.handleWebShare)
+				h.Handle("/apps/files/trash", s.handleWebTrash)
+				h.Handle("/apps/files/versions", s.handleWebVersions)
 				for _, sub := range []string{"upload", "zip", "view", "folders", "new"} {
 					h.Handle("/apps/files/"+sub, func(w http.ResponseWriter, r *http.Request) { s.handleWebFiles(w, r, sub) })
 				}

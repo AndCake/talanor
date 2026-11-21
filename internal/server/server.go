@@ -248,6 +248,7 @@ func (s *Server) cleanup() {
 	users, _ := s.ListUsers()
 	for _, u := range users {
 		s.cleanupUploads(u)
+		s.expireHistory(u)
 	}
 	s.fails.prune()
 	s.flowStarts.prune()
