@@ -459,6 +459,10 @@ func (h *Host) CreateAppPassword(r *http.Request, u *User, name, password string
 	return h.s.createAppPassword(u, name)
 }
 
+// ClientIP is the address of the client that sent r (from a trusted
+// proxy's X-Forwarded-For when there is one).
+func (h *Host) ClientIP(r *http.Request) netip.Addr { return h.s.clientIP(r) }
+
 // TrustedProxy tells whether a is one of the trusted reverse proxies
 // (-trusted-proxies).
 func (h *Host) TrustedProxy(a netip.Addr) bool { return h.s.trustedProxy(a) }
@@ -472,6 +476,19 @@ func (h *Host) SendRaw(envFrom string, rcpts []string, msg []byte) error {
 
 // MailConfigured tells whether an SMTP server for outgoing mail is set.
 func (h *Host) MailConfigured() bool { return h.s.smtp().enabled() }
+
+// SendMail sends a plain text email through the configured SMTP server.
+func (h *Host) SendMail(to, subject, body string) error { return h.s.sendMail(to, subject, body) }
+
+// NotifyAddress is where u gets notices by email: the account's address,
+// else the first mail address (Mail module); "" when there is none.
+func (h *Host) NotifyAddress(u *User) string { return h.s.notifyAddress(u) }
+
+// UserTimezone is the time zone u chose in the calendar (UTC when unset).
+func (h *Host) UserTimezone(u *User) *time.Location {
+	loc, _ := h.s.webTZ(u)
+	return loc
+}
 
 // ContactEmail is an email address from a user's address books.
 type ContactEmail struct {

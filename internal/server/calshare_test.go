@@ -58,10 +58,12 @@ func TestCalendarSharing(t *testing.T) {
 	bobWeb.cookie, bobWeb.csrf = e.webLogin(t, "bob", "bobpw")
 	bobWeb.post(base, url.Values{"action": {"timezone"}, "tz": {"Europe/Berlin"}}, 303)
 	page := bobWeb.get(base+"?date=2026-11-01", 200)
-	mustContain(t, page, "Dentist", "shared by Alice A. · read only", "Remove from my calendars", "Name and color are only changed for you")
-	if n := strings.Count(page, `name="action" value="share">`); n != 1 { // only for Bob's own calendar
-		t.Fatalf("%d share forms", n)
-	}
+	mustContain(t, page, "Dentist", "shared by Alice A. · read only", "settings?col=personal_shared_by_alice")
+	// The settings page of the shared calendar: no sharing, no booking pages.
+	set := bobWeb.get(base+"settings?col=personal_shared_by_alice", 200)
+	mustContain(t, set, "shared by Alice A. · read only", "Remove from my calendars", "Name and color are only changed for you")
+	mustNotContain(t, set, `value="share">`, "Booking pages", "Import .ics")
+	mustContain(t, bobWeb.get(base+"settings?col=personal", 200), `name="action" value="share">`, "Booking pages")
 	link := eventLinks(page)[0]
 	ev := bobWeb.get(link, 200)
 	mustContain(t, ev, "shared with you by Alice A.", `<fieldset class="plain" disabled>`)
@@ -73,8 +75,10 @@ func TestCalendarSharing(t *testing.T) {
 	alice.expect("GET", aliceCal+"ev1.ics", "", nil, 200)
 
 	// Alice lists the share and allows editing.
-	page = aliceWeb.get(base, 200)
-	mustContain(t, page, "shared with 1", "Bob B.", `<option value="read" selected>Can view</option>`, `<option value="bob">Bob B.</option>`)
+	mustContain(t, aliceWeb.get(base, 200), "shared with 1")
+	page = aliceWeb.get(base+"settings?col=personal", 200)
+	mustContain(t, page, "Bob B.", `<option value="read" selected>Can view</option>`, `<option value="bob">Bob B.</option>`)
+	mustMsg(t, aliceWeb.post(base+"settings", url.Values{"action": {"update"}, "col": {"personal"}, "name": {"Personal"}, "color": {"#0082c9"}}, 303), "saved")
 	shareID := regexp.MustCompile(`name="action" value="share-access"><input type="hidden" name="share" value="(\d+)"`).FindStringSubmatch(page)[1]
 	mustMsg(t, aliceWeb.post(base, url.Values{"action": {"share-access"}, "col": {"personal"}, "share": {shareID}, "access": {"write"}}, 303), "Access changed")
 	mustContain(t, bob.expect("PROPFIND", shared, propfind, map[string]string{"Depth": "0"}, 207), "<d:write-content/>")
@@ -121,9 +125,13 @@ func TestCalendarSharing(t *testing.T) {
 
 	// Unshare via the form.
 	aliceWeb.post(base, url.Values{"action": {"share"}, "col": {"personal"}, "user": {"bob"}}, 303)
-	page = aliceWeb.get(base, 200)
+	page = aliceWeb.get(base+"settings?col=personal", 200)
 	shareID = regexp.MustCompile(`name="action" value="unshare"><input type="hidden" name="share" value="(\d+)"`).FindStringSubmatch(page)[1]
-	mustMsg(t, aliceWeb.post(base, url.Values{"action": {"unshare"}, "col": {"personal"}, "share": {shareID}}, 303), "No longer shared")
+	loc := aliceWeb.post(base+"settings", url.Values{"action": {"unshare"}, "col": {"personal"}, "share": {shareID}}, 303)
+	mustMsg(t, loc, "No longer shared")
+	if !strings.HasPrefix(loc, base+"settings?col=personal&msg=") || !strings.HasSuffix(loc, "#sharing") {
+		t.Fatalf("back to the settings page: %s", loc)
+	}
 	bob.expect("PROPFIND", shared, "", map[string]string{"Depth": "0"}, 404)
 	// Deleting a user removes the shares they received.
 	aliceWeb.post(base, url.Values{"action": {"share"}, "col": {"personal"}, "user": {"carol"}}, 303)

@@ -36,6 +36,12 @@ func builtinModules() []Module {
 				h.Handle("/apps/calendar", s.handleWebCalendar)
 				h.Handle("/apps/calendar/", s.handleWebCalendar)
 				h.Handle("/apps/calendar/event", s.handleWebEvent)
+				h.Handle("/apps/calendar/settings", s.handleCalSettings)
+				if err := h.Migrate(bookingMigrations...); err != nil {
+					h.Logf("booking pages: %v", err)
+				} else {
+					h.HandlePrefix("/book/", s.handleBook)
+				}
 				for _, sub := range []string{"import", "export"} {
 					h.Handle("/apps/calendar/"+sub, func(w http.ResponseWriter, r *http.Request) { s.handleCalendarFile(w, r, sub) })
 				}

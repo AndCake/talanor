@@ -64,29 +64,8 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <button class="vis{{if .Hidden}} off{{end}}" style="--ec:{{.Color}}" title="{{if .Hidden}}Show{{else}}Hide{{end}} in the month view" aria-label="{{if .Hidden}}Show{{else}}Hide{{end}} {{.Name}}"></button></form></td>
 <td class="n"><b>{{.Name}}</b> <span class="muted">{{.Count}} item{{if ne .Count 1}}s{{end}}{{if not .Events}} · tasks only{{end}}</span>
 {{if .Owner}}<span class="badge">shared by {{.Owner}}{{if .ReadOnly}} · read only{{end}}</span>{{else if .Shares}}<span class="badge">shared with {{len .Shares}}</span>{{end}}
-<details><summary>Manage</summary><div style="margin-top:8px">
-<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="update">
-<input type="text" name="name" value="{{.Name}}" required aria-label="Name"><input type="color" name="color" value="{{.Color}}" aria-label="Color"><button class="btn small light">Save</button></form>
-{{if .Owner}}<p class="muted">Name and color are only changed for you.</p>{{end}}
-{{if not .ReadOnly}}<form data-import class="row" method="post" enctype="multipart/form-data" action="{{$.Prefix}}/index.php/apps/calendar/import" style="margin-top:8px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}">
-<input type="file" name="file" accept=".ics,text/calendar" required><button class="btn small light">Import .ics</button></form>{{end}}
-<div class="row" style="margin-top:8px"><a class="btn small light" href="{{.ExportHref}}">Export .ics</a>
-{{if .Owner}}<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Remove {{.Name}} from your calendars? {{.Owner}} keeps it; you can be invited again.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Remove from my calendars</button></form>
-{{else}}<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/" onsubmit="return confirm('Delete the calendar {{.Name}} with all its {{.Count}} items? Synced devices will remove it too{{if .Shares}}, also for the people it is shared with{{end}}.')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Delete</button></form>{{end}}</div>
-{{if not .Owner}}<div class="share-box"><b>Sharing</b>
-{{range .Shares}}<div class="row share-row"><span class="grow">{{.UserName}} <span class="muted">({{.User}})</span></span>
-<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{$cal.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="share-access"><input type="hidden" name="share" value="{{.ID}}">
-<select name="access" onchange="this.form.submit()" aria-label="Access for {{.User}}"><option value="read" {{if not .ReadWrite}}selected{{end}}>Can view</option><option value="write" {{if .ReadWrite}}selected{{end}}>Can edit</option></select><noscript><button class="btn small light">Change</button></noscript></form>
-<form method="post" action="{{$.Prefix}}/index.php/apps/calendar/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{$cal.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="unshare"><input type="hidden" name="share" value="{{.ID}}"><button class="btn small light">Unshare</button></form></div>
-{{end}}
-<form class="row" method="post" action="{{$.Prefix}}/index.php/apps/calendar/" style="margin-top:6px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="col" value="{{.URI}}"><input type="hidden" name="date" value="{{$.Date}}"><input type="hidden" name="action" value="share">
-<input type="text" name="user" list="cal-users" placeholder="User name" required autocapitalize="none" aria-label="Share with user" style="flex:1;min-width:140px">
-<select name="access" aria-label="Access"><option value="read">Can view</option><option value="write">Can edit</option></select>
-<button class="btn small">Share</button></form></div>{{end}}
-<p class="muted">URL: <code>{{.DavURL}}</code></p>
-</div></details></td></tr>{{else}}<tr><td class="muted">No calendars yet.</td></tr>{{end}}
+<a class="btn small light" href="{{$.Prefix}}/index.php/apps/calendar/settings?col={{.URI}}" style="margin-left:6px">Settings</a>{{if .Booking}}<span class="badge">{{.Booking}} booking page{{if ne .Booking 1}}s{{end}}</span>{{end}}</td></tr>{{else}}<tr><td class="muted">No calendars yet.</td></tr>{{end}}
 </table>
-<datalist id="cal-users">{{range .Users}}<option value="{{.Username}}">{{.DisplayName}}</option>{{end}}</datalist>
 <details style="margin-top:12px"><summary>New calendar</summary>
 <form class="stack" method="post" action="{{.Prefix}}/index.php/apps/calendar/" style="max-width:420px;margin-top:10px"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><input type="hidden" name="date" value="{{.Date}}">
 <label>Name<input type="text" name="name" required></label>
@@ -164,6 +143,7 @@ type calRow struct {
 	Count                                int
 	Hidden, Events, ReadOnly             bool
 	Shares                               []calShare
+	Booking                              int // booking pages adding to it
 }
 
 type calInvite struct {
@@ -366,6 +346,7 @@ func (s *Server) handleWebCalendar(w http.ResponseWriter, r *http.Request) {
 			row.Owner, row.ReadOnly = c.OwnerName, c.ReadOnly
 		} else {
 			row.Shares, _ = s.collectionShares(c)
+			s.db.QueryRow(`SELECT COUNT(*) FROM booking_pages WHERE collection_id=? AND enabled=1`, c.ID).Scan(&row.Booking)
 		}
 		page.Cals = append(page.Cals, row)
 		if row.Events && !row.ReadOnly {
@@ -1180,6 +1161,9 @@ func (s *Server) handlePIMFile(w http.ResponseWriter, r *http.Request, kind pimK
 	back := base
 	if kind == kindCal {
 		back = calMonthURL(s.prefix, r.FormValue("date"))
+		if b := r.FormValue("back"); strings.HasPrefix(b, s.prefix+calURL+"settings?") {
+			back = b
+		}
 	} else if b := r.FormValue("col"); b != "" {
 		back = base + "?book=" + url.QueryEscape(b)
 	}

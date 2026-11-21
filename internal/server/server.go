@@ -76,6 +76,7 @@ type Server struct {
 	fails        failLimiter // failed login attempts (brute force protection)
 	logins       loginStore  // logins waiting for a second factor / grant
 	flowStarts   failLimiter // login flow v2 starts per client
+	bookings     bookingState
 	previewSem   chan struct{}
 	ffmpeg       string
 	log          *log.Logger
