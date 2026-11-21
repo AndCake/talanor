@@ -277,6 +277,13 @@ func (s *Server) createShare(u *User, p map[string]string) (*share, error) {
 	sh.ID, _ = res.LastInsertId()
 	if sh.Type == shareTypeUser {
 		s.bumpEtags(sh.ShareWith, parentOf(sh.Target))
+		if to, err := s.userByID(sh.ShareWith); err == nil {
+			what, link := "the file", s.filesLink(parentOf(sh.Target))
+			if n.fi.IsDir {
+				what, link = "the folder", s.filesLink(sh.Target)
+			}
+			s.notifyShared(u, to, "files", what, n.name(), link, "share", strconv.FormatInt(sh.ID, 10))
+		}
 	}
 	return sh, nil
 }

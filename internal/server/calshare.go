@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -150,6 +151,17 @@ func (s *Server) shareCollection(owner *User, c *collection, to string, readWrit
 	uri := s.freeCollectionURI(sharee, c.Kind, c.URI+"_shared_by_"+owner.Username)
 	_, err = s.db.Exec(`INSERT INTO collection_shares(collection_id, sharee_id, uri, access, created) VALUES(?,?,?,?,?)`,
 		c.ID, sharee.ID, uri, access, time.Now().Unix())
+	if err == nil {
+		name := c.DisplayName
+		if name == "" {
+			name = c.URI
+		}
+		if c.Kind == kindCal {
+			s.notifyShared(owner, sharee, "calendar", "the calendar", name, "/apps/calendar/", "calshare", strconv.FormatInt(c.ID, 10))
+		} else {
+			s.notifyShared(owner, sharee, "contacts", "the address book", name, "/apps/contacts/", "abshare", strconv.FormatInt(c.ID, 10))
+		}
+	}
 	return sharee, err
 }
 

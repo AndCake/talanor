@@ -105,6 +105,9 @@ type Server struct {
 	restartOnce sync.Once
 	restart     chan struct{}
 	photoKick   chan struct{} // new or changed pictures to index
+	notifyOn    bool          // the notifications module is on
+	reminders   reminderState
+	navBadges   []navBadge // counts shown on app bar icons
 }
 
 func New(cfg Config) (*Server, error) {

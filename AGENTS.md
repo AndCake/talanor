@@ -22,6 +22,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `search.go` | File search (unified search API used by mobile apps) |
 | `preview.go` | Image/video thumbnail generation |
 | `albums.go` | Photo album API |
+| `notify.go` | Notifications (built-in module `notifications`): `Host.Notify(u, Notification{App, Subject, Message, Link, ObjectType, ObjectID})` stores one (same object = replaced, 300 kept per user) and publishes `notification.created` (Chat sends it as Web Push to the devices with chat notifications on); bell with unread count in the app bar (`NavItem.Count`, `navBadges`), list + reminder settings at `/apps/notifications/` (viewing marks read), Nextcloud notifications OCS API (list/get/delete/delete-all) for the mobile apps; calendar reminders: a job every minute fires VALARMs of events (also repeating) and tasks due since the last run (relative/absolute triggers, `ACKNOWLEDGED` skipped, completed tasks skipped), `reminders_sent` against repeats, optional email (`user_settings` `notify.reminders`, `notify.reminder_email`); file, calendar/address book and album shares notify the recipient |
 | `photos.go` | Photos web app (`/apps/photos/`, `webassets/photos.mjs`): timeline of the user's pictures and videos (date taken, Live Photos = picture + video with the same name in a folder), albums (own and shared with you; members add their own pictures, `album_files.added_by`, and see what others added through the album only while they are members), public album links, map of places (own small tile map, setting `photos.map_tiles`/`map_attribution`, empty = no map; the tile host goes into the page's CSP); `photo_meta` (date + GPS per file) filled in the background by `indexPhotos` (start, `file.written`, every 15 min) |
 | `photometa.go` | Date taken and GPS position from EXIF (JPEG, PNG, TIFF/raw, HEIC/HEIF/AVIF via `iinf`/`iloc`) and movie headers (`mvhd`, `©xyz`, Apple `keys`/`ilst`); dates are wall clock time stored as UTC seconds |
 | `direct.go` | Direct download links with time-limited tokens |
@@ -36,7 +37,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `dirmtime.go` | Directory mtime tracking |
 | `security.go` | Trusted proxies / client IP, brute force limiter, bcrypt concurrency cap, quota + disk write limits, default security headers |
 | `module.go` | Module system: `Module`/`Host` API (routes, app bar, migrations, jobs and background tasks, file access, storage usage, smarthost `SendRaw`, page rendering, Files "open with"/"new" integration), `gonext module` state |
-| `events.go` | Synchronous event bus (`file.written`, `file.deleted`, `file.moved`, `user.created`, `user.deleted`, module topics) |
+| `events.go` | Synchronous event bus (`file.written`, `file.deleted`, `file.moved`, `user.created`, `user.deleted`, `notification.created`, module topics) |
 | `builtin_modules.go` | Files, Calendar, Contacts, Tasks, Notes, Passwords, Photos registered as modules |
 | `totp.go` | Two-factor authentication (TOTP, backup codes, QR code) and logins waiting for a second factor or device grant |
 | `limited.go` | Limited (chat-only) accounts: the router marks requests outside their area; sessions and credential checks of limited accounts fail for marked requests |
@@ -112,6 +113,7 @@ Key test files:
 - `sharing_test.go` — User shares, public links, upload headers
 - `tasks_test.go` — Tasks API with CalDAV clients
 - `albums_test.go` — Photo album API
+- `notify_test.go` — Reminders (one-off, repeating, absolute trigger acknowledged on a device, tasks due, completed tasks, no repeats, turned off), reminder wording, notification center (share notifications, bell count, page marks read, OCS list/get/delete/delete-all and capability, replacing by object, event for push, settings)
 - `photos_test.go` — Photo metadata (JPEG/PNG/HEIF EXIF, movie atoms, ISO 6709), Photos app: library with Live Photos and mtime fallback, shared albums (members add their own, owner/member rights, other users locked out, unsharing hides members' pictures, public link + DAV show members' pictures), request token, re-indexing
 - `bitwarden_test.go` — Bitwarden API compatibility
 - `passwords_test.go` — Passwords app API

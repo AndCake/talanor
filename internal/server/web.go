@@ -246,6 +246,8 @@ header nav a{flex:none}
 @media (max-width:640px){td.hide{display:none}header{gap:6px;padding:0 10px}header b{font-size:15px;margin-right:0}header nav a{min-width:42px;padding:0 3px}header nav .lbl{display:none}header nav svg,header nav a:hover svg{transform:none!important}header a.me{padding:3px}header button{padding:4px 8px;font-size:12px}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 @media (max-width:400px){header b{display:none}}
 @media (display-mode:standalone),(display-mode:fullscreen){header nav[aria-label=Apps]{display:none}}
+header nav .cnt{position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <nav aria-label="Apps">{{navlinks .Prefix .Nav .NavItems}}</nav>

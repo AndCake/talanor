@@ -786,10 +786,18 @@ func (s *Server) photosAlbumAction(w http.ResponseWriter, r *http.Request, u *Us
 			}
 			list = append(list, collab{ID: tok, Type: shareTypeLink})
 		}
+		before := s.albumMembers(a)
 		b, _ := json.Marshal(list)
 		if err := s.setAlbumCollaborators(u, a, string(b)); err != nil {
 			s.serverError(w, err)
 			return
+		}
+		for id := range s.albumMembers(a) {
+			if !before[id] {
+				if to, err := s.userByID(id); err == nil {
+					s.notifyShared(u, to, "photos", "the album", a.Name, "/apps/photos/#/album/"+strconv.FormatInt(a.ID, 10), "album", strconv.FormatInt(a.ID, 10))
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:

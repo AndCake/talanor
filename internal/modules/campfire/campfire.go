@@ -108,6 +108,16 @@ func (m *Module) Init(h *server.Host) error {
 		m.hub.kick(ev.UserID)
 		m.hub.send(nil, "user-removed", map[string]any{"id": ev.UserID}, nil)
 	})
+	// Notifications of the server (reminders, shares) go to the devices
+	// where chat notifications are on, also while the chat is open.
+	h.Events().Subscribe(server.EventNotification, func(ev server.Event) {
+		n, ok := ev.Data.(*server.Notification)
+		if !ok {
+			return
+		}
+		m.push.notify(ev.UserID, map[string]any{"title": n.Subject, "body": n.Message,
+			"url": h.NotificationURL(n), "tag": "n" + strconv.FormatInt(n.ID, 10), "always": true})
+	})
 	return nil
 }
 

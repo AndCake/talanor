@@ -211,6 +211,8 @@ func (s *Server) handleOCS(w http.ResponseWriter, r *http.Request, ver int, p st
 			"exact": map[string]any{"users": []any{}, "groups": []any{}, "remotes": []any{}},
 			"users": []any{}, "groups": []any{}, "remotes": []any{},
 		})
+	case strings.HasPrefix(p, "/apps/notifications/api/v1/notifications"), strings.HasPrefix(p, "/apps/notifications/api/v2/notifications"):
+		s.ocsNotifications(w, r, ver, u, strings.TrimPrefix(p[len("/apps/notifications/api/v1/notifications"):], "/"))
 	case strings.HasPrefix(p, "/apps/notifications/api/") && r.Method == http.MethodGet:
 		s.ocsOK(w, r, ver, []any{})
 	case strings.HasPrefix(p, "/hovercard/v1/"):
@@ -314,6 +316,7 @@ func (s *Server) capabilities(r *http.Request, u *User) map[string]any {
 				"logoheader":           base + "/core/img/logo/logo.svg",
 				"favicon":              base + "/core/img/logo/logo.svg",
 			},
+			"notifications":  s.notifyCapability(),
 			"user_status":    map[string]any{"enabled": false, "restore": false, "supports_emoji": false},
 			"weather_status": map[string]any{"enabled": false},
 		},

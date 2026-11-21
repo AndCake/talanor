@@ -56,7 +56,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     // Skip the notification when the chat is on screen on this device: the
     // page plays a sound for it (as set for the room).
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // Notifications of other apps (reminders, shares) always show.
+    const wins = data.always ? [] : await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
       if (w.visibilityState === 'visible' && w.url.startsWith(self.registration.scope)) return;
     }
@@ -71,6 +72,11 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const target = new URL(e.notification.data && e.notification.data.url || './', self.registration.scope).href;
   e.waitUntil((async () => {
+    // Links to other apps (a calendar event, a shared folder) open there.
+    if (!target.startsWith(self.registration.scope)) {
+      await self.clients.openWindow(target);
+      return;
+    }
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
       if (w.url.startsWith(self.registration.scope)) {

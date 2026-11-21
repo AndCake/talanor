@@ -85,6 +85,8 @@ func builtinModules() []Module {
 				h.Handle("/apps/passwords", s.handleWebPasswords)
 				h.Handle("/apps/passwords/", s.handleWebPasswords)
 			}},
+		&builtinModule{ModuleInfo{ID: "notifications", Name: "Notifications", Description: "Notification list (bell in the app bar), calendar and task reminders, notifications in the mobile apps"},
+			func(s *Server, h *Host) { s.notificationsModule(h) }},
 		&builtinModule{ModuleInfo{ID: "photos", Name: "Photos", Description: "Timeline, albums (shared and public) and map of your pictures and videos"},
 			func(s *Server, h *Host) {
 				h.AddNav(NavItem{Title: "Photos", Icon: iconPhotos, Path: "/apps/photos/", Order: 15})

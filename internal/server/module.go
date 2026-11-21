@@ -70,6 +70,9 @@ type NavItem struct {
 	// in the app bar; the title appears below it on hover. Empty means a
 	// generic app icon.
 	Icon string
+	// Count is shown as a badge on the icon (set per user, e.g. unread
+	// notifications).
+	Count int
 
 	module string
 }
