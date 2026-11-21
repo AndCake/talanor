@@ -111,6 +111,7 @@ type Server struct {
 	backup          backupState
 	textKick        chan struct{} // new or changed files for the search index
 	searchProviders []SearchProvider
+	passkeys        passkeyChallenges
 }
 
 func New(cfg Config) (*Server, error) {
@@ -372,6 +373,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePublicDAV(w, r, p)
 	case p == "/login":
 		s.handleWebLogin(w, r)
+	case p == "/login/passkey":
+		s.handlePasskeyLogin(w, r)
+	case p == "/settings/passkeys":
+		s.handlePasskeyRegister(w, r)
+	case p == "/core/passkey.mjs":
+		s.handleWebAsset(w, r, "passkey.mjs")
 	case p == "/login/forgot":
 		s.handleForgot(w, r)
 	case strings.HasPrefix(p, "/login/reset/"):

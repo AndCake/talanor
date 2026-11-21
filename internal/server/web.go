@@ -304,11 +304,16 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <p class="muted">Log in to manage your files, calendars, contacts and passwords.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/login">
 <input type="hidden" name="redirect_url" value="{{.Redirect}}">
-<label>Username<input type="text" name="user" autocomplete="username" autocapitalize="none" required autofocus></label>
+<label>Username<input type="text" name="user" autocomplete="username webauthn" autocapitalize="none" required autofocus></label>
 <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
 <button class="btn" type="submit">Log in</button>
 </form>
+<div id="passkey-login" data-endpoint="{{.Prefix}}/index.php/login/passkey" data-redirect="{{.Redirect}}" hidden>
+<div class="row" style="margin:14px 0 4px;color:var(--muted);font-size:13px"><span style="flex:1;border-top:1px solid var(--line)"></span>or<span style="flex:1;border-top:1px solid var(--line)"></span></div>
+<button class="btn light" type="button" style="width:100%">Log in with a passkey</button>
+<p class="err" hidden style="margin-top:10px"></p></div>
 <p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p></div>
+<script type="module" src="{{.Prefix}}/index.php/core/passkey.mjs"></script>
 {{template "bottom" .}}{{end}}
 
 {{define "login2fa"}}{{template "top" .}}
@@ -503,6 +508,13 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		if s.webSessionFromRequest(r) != nil {
 			http.Redirect(w, r, safeRedirect(s.prefix, redirect), http.StatusSeeOther)
 			return
+		}
+		// After a passkey that did not verify the user: the code is asked.
+		if ch := r.URL.Query().Get("challenge"); ch != "" {
+			if p := s.logins.get(ch, "web"); p != nil && p.needCode {
+				s.renderWeb(w, http.StatusOK, "login2fa", webPage{Title: "Log in", Challenge: ch})
+				return
+			}
 		}
 		s.renderWeb(w, http.StatusOK, "login", webPage{Title: "Log in", Redirect: redirect, Msg: r.URL.Query().Get("msg")})
 		return
