@@ -613,6 +613,10 @@ var errChecksum = errors.New("the computed checksum does not match the one recei
 func (s *Server) storeFile(u *User, rel string, src io.Reader, opts uploadOpts) (*fileInfo, bool, error) {
 	fi, created, err := s.storeFileNoEvent(u, rel, src, opts)
 	if err == nil {
+		if !created {
+			s.expireVersions(u, fi.ID)
+		}
+		s.trimHistory(u)
 		src := opts.source
 		if src == "" {
 			src = SourceAPI
@@ -670,17 +674,27 @@ func (s *Server) storeFileNoEvent(u *User, rel string, src io.Reader, opts uploa
 	defer s.fsMu.Unlock()
 	abs := s.absPath(u, rel)
 	created := true
+	var version int64
 	if st, err := os.Stat(abs); err == nil {
 		if st.IsDir() {
 			os.Remove(tmp.Name())
 			return nil, false, errIsDir
 		}
 		created = false
+		if old, err := s.dbGetFile(u.ID, rel); err == nil && old != nil {
+			version = s.keepVersion(u, old, abs)
+			defer func() {
+				if version != 0 && old != nil {
+					s.dropVersion(u, old.ID, version) // the old content stayed
+				}
+			}()
+		}
 	}
 	if err := os.Rename(tmp.Name(), abs); err != nil {
 		os.Remove(tmp.Name())
 		return nil, false, err
 	}
+	version = 0 // replaced: the version holds the old content now
 	st, err := os.Stat(abs)
 	if err != nil {
 		return nil, false, err
@@ -811,6 +825,7 @@ func (s *Server) deletePathNoEvent(u *User, rel string) error {
 	for _, id := range ids {
 		s.removePreviews(u, id)
 	}
+	s.dropVersions(u, ids)
 	return err
 }
 

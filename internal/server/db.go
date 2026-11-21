@@ -90,6 +90,49 @@ CREATE INDEX IF NOT EXISTS files_parent ON files(user_id, parent);
 CREATE INDEX IF NOT EXISTS files_parent_mtime ON files(user_id, parent, mtime);
 CREATE INDEX IF NOT EXISTS files_favorite ON files(user_id, favorite);
 
+-- Deleted files and folders, kept in data/users/<name>/trash/<id> until they
+-- are restored, purged or expire. location is the original parent folder.
+CREATE TABLE IF NOT EXISTS trash (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  location   TEXT NOT NULL,
+  is_dir     INTEGER NOT NULL,
+  size       INTEGER NOT NULL,
+  mtime      INTEGER NOT NULL,
+  mimetype   TEXT NOT NULL,
+  deleted    INTEGER NOT NULL,
+  deleted_by INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS trash_user ON trash(user_id, deleted);
+-- The file rows of a trashed item (rel '' is the item itself), so that a
+-- restore brings back the same file ids and with them the versions.
+CREATE TABLE IF NOT EXISTS trash_files (
+  trash_id    INTEGER NOT NULL REFERENCES trash(id) ON DELETE CASCADE,
+  rel         TEXT NOT NULL,
+  file_id     INTEGER NOT NULL,
+  is_dir      INTEGER NOT NULL,
+  size        INTEGER NOT NULL,
+  mtime       INTEGER NOT NULL,
+  ctime       INTEGER NOT NULL,
+  upload_time INTEGER NOT NULL,
+  checksum    TEXT NOT NULL,
+  PRIMARY KEY (trash_id, rel)
+);
+CREATE INDEX IF NOT EXISTS trash_files_file ON trash_files(file_id);
+-- Earlier contents of files, in data/users/<name>/versions/<file id>/<id>.
+-- file_id has no foreign key: versions stay while the file is in the trash.
+CREATE TABLE IF NOT EXISTS file_versions (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL,
+  mtime   INTEGER NOT NULL,
+  size    INTEGER NOT NULL,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS file_versions_file ON file_versions(file_id, mtime);
+CREATE INDEX IF NOT EXISTS file_versions_user ON file_versions(user_id, mtime);
+
 -- Calendars (kind='cal') and address books (kind='card').
 CREATE TABLE IF NOT EXISTS collections (
   id           INTEGER PRIMARY KEY,

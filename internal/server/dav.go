@@ -58,6 +58,22 @@ func (s *Server) handleDAV(w http.ResponseWriter, r *http.Request, p string) {
 		if rest, ok := userPart(1); ok {
 			s.handleFiles(w, r, s.userView(u), rest)
 		}
+	case "trashbin":
+		if len(segs) == 1 {
+			s.davCollectionPropfind(w, r, u, s.davRoot()+"/trashbin/", []string{s.trashbinHref(u, "")})
+			return
+		}
+		if rest, ok := userPart(1); ok {
+			s.handleTrashbinDAV(w, r, u, rest)
+		}
+	case "versions":
+		if len(segs) == 1 {
+			s.davCollectionPropfind(w, r, u, s.davRoot()+"/versions/", []string{s.versionsHref(u, "")})
+			return
+		}
+		if rest, ok := userPart(1); ok {
+			s.handleVersionsDAV(w, r, u, rest)
+		}
 	case "photos":
 		if rest, ok := userPart(1); ok {
 			s.handlePhotos(w, r, u, rest)
