@@ -253,3 +253,5 @@ dialog.sheet.right[open] { animation-name: slide-r; }
   .sync #sync-text { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (min-width: 1400px) { :root { --col-w: 320px; } }
+/* Installed as an app (PWA): the app has its own icon, so no links to the other apps. */
+@media (display-mode: standalone), (display-mode: fullscreen) { .appnav nav[aria-label="Apps"] { display: none; } }
