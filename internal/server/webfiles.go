@@ -131,6 +131,7 @@ var filesTmpl = template.Must(template.Must(webTmpl.Clone()).Funcs(template.Func
 .fx-top .crumbs{flex:1 1 100%;margin:0;font-size:17px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:2px}
 .crumbs a{padding:2px 6px;border-radius:6px}.crumbs a:hover{background:var(--hover)}.crumbs .sep{color:var(--muted);font-weight:400}
 .crumbs a:last-child{color:var(--fg)}
+.fx-row.fx-hl td{background:color-mix(in srgb,var(--c) 14%,transparent)}
 .fx-search{flex:1;min-width:180px;display:flex;position:relative;margin:0}
 .fx-search input{width:100%;padding-left:34px}
 .fx-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--muted)}

@@ -99,16 +99,18 @@ type Server struct {
 	// memberModules are the modules limited accounts may use.
 	memberModules map[string]bool
 
-	settings    settingsStore
-	certs       *certManager // nil without Let's Encrypt certificates
-	setupMu     sync.Mutex   // first account
-	restartOnce sync.Once
-	restart     chan struct{}
-	photoKick   chan struct{} // new or changed pictures to index
-	notifyOn    bool          // the notifications module is on
-	reminders   reminderState
-	navBadges   []navBadge // counts shown on app bar icons
-	backup      backupState
+	settings        settingsStore
+	certs           *certManager // nil without Let's Encrypt certificates
+	setupMu         sync.Mutex   // first account
+	restartOnce     sync.Once
+	restart         chan struct{}
+	photoKick       chan struct{} // new or changed pictures to index
+	notifyOn        bool          // the notifications module is on
+	reminders       reminderState
+	navBadges       []navBadge // counts shown on app bar icons
+	backup          backupState
+	textKick        chan struct{} // new or changed files for the search index
+	searchProviders []SearchProvider
 }
 
 func New(cfg Config) (*Server, error) {
@@ -125,7 +127,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1)}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1)}
 	s.events = newEventBus(s.log.Printf)
 	fail := func(err error) (*Server, error) {
 		db.Close()

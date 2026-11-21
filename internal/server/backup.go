@@ -63,7 +63,7 @@ func (s *Server) backupSettings() {
 		Description: "Regular copies of everything: the database, all files, mail and settings. Each backup is complete on its own; files that did not change are hard links to the previous backup, so they take no extra space.",
 		Fields: []SettingField{
 			{Key: "dir", Label: "Backup folder", Placeholder: "/mnt/backup/gonext",
-				Help: "Absolute path of a folder on another disk (a USB disk, a NAS mount). Empty turns backups off. Copy it somewhere else from time to time, too: a backup on the same machine does not help against fire or theft.",
+				Help:     "Absolute path of a folder on another disk (a USB disk, a NAS mount). Empty turns backups off. Copy it somewhere else from time to time, too: a backup on the same machine does not help against fire or theft.",
 				Validate: s.validBackupDir},
 			{Key: "interval", Label: "How often", Type: SettingDuration, Default: "24h",
 				Help: "Time between backups, e.g. 24h or 6h. 0 means only when started by hand."},

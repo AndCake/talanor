@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,6 +189,7 @@ func (m *Module) Init(h *server.Host) error {
 	h.AddUsage(m.st.usage)
 	m.initInvites()
 	h.AddNav(server.NavItem{Title: "Mail", Icon: IconSVG, Path: appPath, Order: 15})
+	h.AddSearch(server.SearchProvider{ID: "mail", Title: "Mail", Order: 20, Search: m.searchProvider})
 	h.Handle("/apps/mail", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.URL(appPath), http.StatusMovedPermanently)
 	})
@@ -405,6 +407,35 @@ func (m *Module) Aliases() ([][2]string, error) {
 			name = u.Username
 		}
 		out = append(out, [2]string{a.Address, name})
+	}
+	return out, nil
+}
+
+// searchProvider finds messages for the search page (all mailboxes but
+// Junk and Trash, newest first).
+func (m *Module) searchProvider(ctx context.Context, u *server.User, q string, limit int) ([]server.SearchResult, error) {
+	msgs, _, err := m.st.search(u.ID, 0, q, cursor{}, limit)
+	if err != nil {
+		return nil, err
+	}
+	loc := m.h.UserTimezone(u)
+	out := make([]server.SearchResult, 0, len(msgs))
+	for _, s := range msgs {
+		from := s.From.Name
+		if from == "" {
+			from = s.From.Email
+		}
+		subject := s.Subject
+		if subject == "" {
+			subject = "(no subject)"
+		}
+		out = append(out, server.SearchResult{
+			Title:   subject,
+			Subline: from + " · " + time.Unix(s.Date, 0).In(loc).Format("2 Jan 2006"),
+			Snippet: server.SearchSnippet(s.Snippet, q, 160),
+			Link:    appPath + "#box/" + strconv.FormatInt(s.Mailbox, 10) + "/" + strconv.FormatInt(s.ID, 10),
+			Time:    s.Date,
+		})
 	}
 	return out, nil
 }

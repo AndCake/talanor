@@ -19,7 +19,9 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `notes.go` | Notes API v1 and v0.2 |
 | `davxml.go` | WebDAV XML helpers: parsing, escaping, multistatus responses |
 | `ical.go` | iCalendar parsing for CalDAV/CardDAV |
-| `search.go` | File search (unified search API used by mobile apps) |
+| `search.go` | WebDAV SEARCH (file search of the mobile apps) |
+| `unisearch.go` | Search across everything (built-in module `search`, `/apps/search/?q=`, Nextcloud unified search OCS `search/providers[/{id}/search]`): `Host.AddSearch(SearchProvider{ID, Title, Order, Search})`; built in: files (names, then contents from `file_fts` with FTS5 snippets), contacts, events (next occurrence), tasks; Mail adds its own (`mail_fts`); providers run in parallel with a time limit; limited accounts only get their modules' providers. `file_fts` + `file_text` (etag per file, trigger removes deleted files) filled in the background by `indexText` (start, `file.written`, every 15 min); results open files via `?open=` in Files |
+| `textextract.go` | Text of files for the index: plain text/code (Latin-1 fallback), docx/xlsx/pptx and odt/ods/odp (XML text of the parts), PDF (`ledongthuc/pdf`, recovered panics, time limit); 25 MB source / 512 KB text limits |
 | `preview.go` | Image/video thumbnail generation |
 | `albums.go` | Photo album API |
 | `backup.go` | Backups (Administration → Backup: `backup.dir`, `interval`, `keep`; `gonext backup`, `backup list`, `backup verify`, `restore`): a folder `gonext-YYYYMMDD-HHMMSS` per backup with `VACUUM INTO` database copy, the rest of the data folder (without previews and unfinished uploads) with unchanged files hard-linked to the previous backup, `BACKUP.json`; written to `.partial-…`, integrity-checked, then renamed; oldest pruned; status in `config` `backup:status`, shown in the overview checklist; retried an hour after a failure; restore only into an empty folder |
@@ -114,6 +116,8 @@ Key test files:
 - `sharing_test.go` — User shares, public links, upload headers
 - `tasks_test.go` — Tasks API with CalDAV clients
 - `albums_test.go` — Photo album API
+- `unisearch_test.go` — Text extraction (docx headers/footers, xlsx sheet names/strings, pptx slide order + notes, odt, Markdown, Latin-1, PDF, damaged files), snippets/FTS query escaping, search page with files by name and content, notes, contacts, events, tasks, other users' files hidden, OCS providers, index updates after delete/change
+- `internal/modules/mail/search_test.go` — Mail in the search page (snippet, link to the message), other users' mail hidden
 - `backup_test.go` — Backups: hard links for unchanged files, only changes copied, pruning, damaged backup detected, restore into a new folder served by a new server, refusing a non-empty folder, folder validation, schedule and retry after failure, admin page and overview warning
 - `notify_test.go` — Reminders (one-off, repeating, absolute trigger acknowledged on a device, tasks due, completed tasks, no repeats, turned off), reminder wording, notification center (share notifications, bell count, page marks read, OCS list/get/delete/delete-all and capability, replacing by object, event for push, settings)
 - `photos_test.go` — Photo metadata (JPEG/PNG/HEIF EXIF, movie atoms, ISO 6709), Photos app: library with Live Photos and mtime fallback, shared albums (members add their own, owner/member rights, other users locked out, unsharing hides members' pictures, public link + DAV show members' pictures), request token, re-indexing

@@ -414,6 +414,9 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec(notifySchema); err != nil {
 		return err
 	}
+	if _, err := db.Exec(fulltextSchema); err != nil {
+		return err
+	}
 	cols := map[string]bool{}
 	rows, err := db.Query(`PRAGMA table_info(files)`)
 	if err != nil {

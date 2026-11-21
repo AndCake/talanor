@@ -359,7 +359,7 @@ func TestTileOrigin(t *testing.T) {
 		"https://{s}.tile.example.org/{z}/{x}/{y}.png": "https://*.tile.example.org",
 		"http://tile.example.org/{z}/{x}/{y}.png":      "",
 		"https://tile.example.org/{z}/{x}.png":         "",
-		"": "",
+		"":                                             "",
 	} {
 		if got := tileOrigin(in); got != want {
 			t.Errorf("tileOrigin(%q) = %q, want %q", in, got, want)
