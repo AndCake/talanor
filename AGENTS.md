@@ -40,6 +40,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `admin.go` | Administration (`/settings/admin`, admins only): overview + checklist + live system monitor, users (create with password or set-password link, profile/quota/groups, password, 2FA off, log out, promote, delete), groups, generic settings pages (+ a section's `Extra`/`Action`), apps on/off, restart (`Config.CanRestart`, `RestartRequested`); first-run `/setup` creates the first administrator |
 | `sysstats.go` | System monitor of the overview (`/settings/admin/stats`, JSON polled every 2 s): CPU per core, memory/swap, network rates and totals, load, uptime, disk; sampled only while someone looks (stops 5 min after the last request), 5 minutes of history; readers in `sysstats_linux.go` (`/proc`), other systems show only disk space |
 | `groups.go` | Groups (`user_groups`, `user_group_members`); members of `admin` are administrators (`IsAdmin`); the last admin cannot be removed or deleted; on servers without admins the oldest full account becomes admin at start |
+| `certs.go` | Let's Encrypt certificates (`x/crypto/acme/autocert`, setting `certificates.acme`, cache in `data/certs`): the server address's host when the main listener serves HTTPS itself (`serve -acme` → `Config.ACME`, `Server.TLSConfig`), names modules ask for with `Host.Certificate(host)` (the MX host); HTTP-01 answered before routing on every listener and by `Server.HTTPHandler` (`serve -http :80`, else redirect to HTTPS), TLS-ALPN-01 on 443; own backoff between failed attempts (autocert has none; CA rate limits), certificates fetched in the background, status + "Try again now" in Administration → Certificates, warning in the overview checklist |
 | `navbar.go` | App bar icons and links (icon with the title below it on hover), shared by the web layout and the Tasks app |
 
 ### Modules
@@ -51,6 +52,7 @@ Everything beyond the core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares
 - Route lookup: the core `switch` in `server.go` first, then exact module routes, then the longest module prefix.
 - App bar entries (`Host.AddNav`) carry an `Icon` (inner markup of a 24×24 stroke SVG).
 - A module that is enabled but cannot run (e.g. Mail without a domain) calls `Host.Inactive(reason)` in `Init` and returns early; the Apps page shows "not active" with the reason and a link to the module's settings.
+- TLS: a module that needs a certificate takes `Host.Certificate(hostname)` (nil when Let's Encrypt is off) as `GetCertificate`; Mail uses its certificate files while valid and falls back to it (`tlsConfig` in `mail.go`).
 - Settings: `Host.AddSettings(SettingsSection{Fields, Extra, Action})` adds a page to the administration; `Host.Setting("key")` (or `"email.smtp_host"`) reads values. Modules read their options in `Init`; options passed to `New(...)` (tests) win over the settings. No new `serve` flags or env vars: everything but `-listen`/`-data`/TLS files is a setting.
 - **Limited accounts** (`User.Limited`, created by `Host.CreateMember`, e.g. from a chat invite) may only use the web login, their account page and modules that called `Host.OpenToMembers()`. This is enforced once in `route()` (`markLimited`) + `webSessionFromRequest` / `checkCredentials` (never Basic auth, never app passwords), so handlers need no checks of their own. `gonext user promote` makes them full accounts.
 
@@ -113,6 +115,8 @@ Key test files:
 - `dirmtime_test.go` — Directory mtime
 - `admin_test.go` — First-run setup, admin migration and last-admin guard, access control, system monitor, settings (validation, live values, passwords kept/removed, overrides stored), users and groups pages, apps and restart
 - `internal/modules/mail/admin_test.go` — Mail options from settings, admin page with aliases
+- `certs_test.go` — Let's Encrypt with a fake CA that never issues: cached certificates served (also without SNI), foreign names refused, backoff after failures and "Try again now", expired cache renewed, HTTP-01 route and redirect, setup-time names capped
+- `internal/modules/mail/certs_test.go` — Mail certificate files vs Let's Encrypt fallback (valid, expired, missing files)
 - `security_test.go` — Trusted proxies, security headers, direct links, brute force throttling, quotas, 2FA, logout everywhere
 - `internal/collab/hub_test.go` — Relay: seeding, numbering, saves/compaction, resets, pruning, slow clients
 - `internal/modules/docs/docs_test.go` — Documents end to end (SSE, push, save, external change, delete, Files integration)
@@ -160,6 +164,7 @@ go build -o gonext .
 # Run (open it in a browser: the first account becomes the administrator;
 # all other settings are in Administration)
 ./gonext serve -listen :8080 -data ./data
+./gonext serve -listen :443 -http :80 -acme   # own HTTPS with Let's Encrypt (Administration → Certificates)
 
 # Modules (also in Administration → Apps)
 ./gonext module list

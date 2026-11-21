@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,13 +44,10 @@ func (m *Module) runSMTP(ctx context.Context) {
 	srv.WriteTimeout = 2 * time.Minute
 	srv.EnableSMTPUTF8 = true
 	srv.ErrorLog = logger{m.h.Logf}
-	if m.opts.TLSCert != "" {
-		cr := &certReloader{cert: m.opts.TLSCert, key: m.opts.TLSKey}
-		if _, err := cr.get(nil); err != nil {
-			m.h.Logf("smtp: STARTTLS disabled: %v", err)
-		} else {
-			srv.TLSConfig = &tls.Config{GetCertificate: cr.get, MinVersion: tls.VersionTLS12}
-		}
+	if tc := m.tlsConfig(); tc != nil {
+		srv.TLSConfig = tc
+	} else {
+		m.h.Logf("smtp: no certificate, no STARTTLS (Administration → Mail or Certificates)")
 	}
 	m.listenMu.Lock()
 	m.addr = l.Addr()

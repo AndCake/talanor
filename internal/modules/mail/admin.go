@@ -83,7 +83,7 @@ func (m *Module) addSettings() {
 			{Key: "proxy_protocol", Label: "Connections come with a PROXY protocol header", Type: server.SettingBool, Default: "1", Restart: true,
 				Help: "On when HAProxy forwards with send-proxy-v2 from a trusted proxy (General → Trusted reverse proxies), so the checks see the real client address. Applies to the SMTP and IMAP listeners."},
 			{Key: "tls_cert", Label: "TLS certificate file", Restart: true, Placeholder: "/etc/letsencrypt/live/mx.example.com/fullchain.pem",
-				Help: "For STARTTLS on SMTP and IMAP, and for IMAPS. Optional; the file is re-read when it changes."},
+				Help: "For STARTTLS on SMTP and IMAP, and for IMAPS and submission over TLS. Optional; the file is re-read when it changes. With Let's Encrypt on (Administration → Certificates) leave it empty: the server then gets and renews a certificate for the MX host name itself (also used when these files are missing or expired)."},
 			{Key: "tls_key", Label: "TLS key file", Restart: true},
 			{Key: "max_size", Label: "Largest message", Type: server.SettingSize, Default: "25 MB", Restart: true},
 			{Key: "dnsbl", Label: "DNS block lists", Type: server.SettingList, Restart: true, Placeholder: "zen.spamhaus.org",

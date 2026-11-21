@@ -60,6 +60,10 @@ type Config struct {
 	CanRestart bool
 	// Version of the program, shown in the administration.
 	Version string
+	// ACME tells that the main listener serves HTTPS with certificates
+	// from Let's Encrypt (TLSConfig, `gonext serve -acme`); it turns the
+	// setting certificates.acme on.
+	ACME bool
 }
 
 type Server struct {
@@ -95,7 +99,8 @@ type Server struct {
 	memberModules map[string]bool
 
 	settings    settingsStore
-	setupMu     sync.Mutex // first account
+	certs       *certManager // nil without Let's Encrypt certificates
+	setupMu     sync.Mutex   // first account
 	restartOnce sync.Once
 	restart     chan struct{}
 }
@@ -127,12 +132,16 @@ func New(cfg Config) (*Server, error) {
 		return fail(err)
 	}
 	s.coreSettings()
+	s.certSettings()
 	s.refreshLive()
 	if base := s.configuredBaseURL(); base != "" {
 		if err := validBaseURL(base); err != nil {
 			return fail(fmt.Errorf("invalid server address %q", base))
 		}
 		s.prefix = pathPrefix(base)
+	}
+	if err := s.initCerts(); err != nil {
+		return fail(err)
 	}
 	s.cfg.RescanInterval, _ = time.ParseDuration(s.Setting("general.rescan"))
 	s.instanceID, err = s.configValue("instanceid", func() string {
@@ -171,6 +180,9 @@ func (s *Server) Close() error { return s.db.Close() }
 // Run starts background maintenance (initial scan, periodic rescans and
 // cleanup of stale uploads / login flows) until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) {
+	if s.certs != nil {
+		go s.certs.run(ctx)
+	}
 	s.runJobs(ctx)
 	s.rescanAll()
 	s.fixDirMtimesOnce()
@@ -290,6 +302,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("%s %s %d %dB %s", r.Method, r.URL.RequestURI(), sw.status, sw.n, time.Since(start).Round(time.Millisecond))
 	}()
 	s.setSecurityHeaders(sw, r)
+	if s.isACMEChallenge(r) {
+		s.certs.http.ServeHTTP(sw, r)
+		return
+	}
 	s.route(sw, r)
 }
 

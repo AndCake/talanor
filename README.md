@@ -28,13 +28,34 @@ log in with your browser.
 
 ### HTTPS
 
-The mobile apps expect HTTPS, and iOS needs it. Either pass a certificate:
+The mobile apps expect HTTPS, and iOS needs it. There are three ways.
+
+**gonext gets its certificate from Let's Encrypt** (the server is reachable
+directly on ports 443 and 80):
+
+```sh
+./gonext serve -listen :443 -http :80 -acme
+```
+
+`-acme` serves HTTPS with a certificate for the host of the server address
+(Administration → General), which gonext gets from Let's Encrypt and renews
+30 days before it expires. `-http :80` answers Let's Encrypt's checks and
+redirects everything else to HTTPS (optional: the check also works over
+port 443). `-acme` turns on Administration → Certificates, where you can
+add a contact address, use the staging server for trying things out, and
+see the certificates. They are kept in `data/certs`. On a new server the
+setup page is reached under the name you open it with (up to three names
+are accepted until the server address is set). To bind ports below 1024
+without root: `sudo setcap cap_net_bind_service=+ep ./gonext` or
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit.
+
+**Certificate files** you manage yourself:
 
 ```sh
 ./gonext serve -listen :443 -tls-cert cert.pem -tls-key key.pem
 ```
 
-or put it behind a reverse proxy. Example `Caddyfile`:
+**A reverse proxy** in front. Example `Caddyfile`:
 
 ```
 cloud.example.com {
@@ -114,7 +135,7 @@ service file and manage the setting in the browser.
 ### Commands
 
 ```
-gonext serve  [-listen :8080] [-data ./data] [-tls-cert F -tls-key F]
+gonext serve  [-listen :8080] [-data ./data] [-tls-cert F -tls-key F | -acme] [-http :80]
 gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
 gonext user passwd [-password P] <user>
 gonext user reset-link [-base-url URL] <user>
@@ -617,11 +638,22 @@ The other Mail settings:
   are dropped.
 - **MX host name** defaults to `mx.<domain>`. Set it if your MX host has
   another name.
-- **STARTTLS certificate / key file** enable STARTTLS for incoming mail with
-  a certificate for the MX host name. For example, copy the certificate of
-  `mx.example.com` from the VPS (certbot), or use any certificate you
-  already have for that name; files are re-read when they change. Without
-  one, mail still arrives, just unencrypted between the sender and you.
+- **A certificate for the MX host name** enables STARTTLS for incoming mail
+  (and IMAP/submission when gonext ends TLS itself). Simplest: turn on
+  **Certificates → Get certificates from Let's Encrypt** and leave the
+  certificate files in Mail empty. gonext then gets and renews the
+  certificate for `mx.example.com` itself. Let's Encrypt checks the name by
+  fetching `http://mx.example.com/.well-known/acme-challenge/…`, so port 80
+  of the VPS has to reach gonext: see the `acme_in` part of
+  [`haproxy.cfg`](scripts/mail-relay/haproxy.cfg) and the fourth tunnel in
+  the unit file. With this, the VPS needs no certbot: let HAProxy pass 993
+  and 465 through and turn on "IMAP over TLS" and "Submission over TLS"
+  (the alternative at the end of `haproxy.cfg`).
+  Or set **TLS certificate / key file**, e.g. copied from certbot on the
+  VPS; files are re-read when they change, and with Let's Encrypt on gonext
+  falls back to its own certificate when they are missing or expired.
+  Without any certificate, mail still arrives, just unencrypted between the
+  sender and you.
 - **Largest message** (default 25 MB) limits incoming and outgoing messages.
 - **DNS block lists** (`zen.spamhaus.org`) turns on block lists. Spamhaus
   doesn't answer queries through big public resolvers (8.8.8.8, 1.1.1.1).

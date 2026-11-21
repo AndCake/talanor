@@ -13,6 +13,7 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"embed"
 	"errors"
 	"fmt"
@@ -114,6 +115,8 @@ type Module struct {
 	imapConns   map[int64]int // open IMAP sessions per user
 	submitAddr  net.Addr      // the submission listener's address once it runs (tests)
 	submitReady chan struct{}
+	tlsOnce     sync.Once
+	tlsConf     *tls.Config // see tlsConfig
 }
 
 // New returns the Mail module. Without options it takes them from the
@@ -243,6 +246,73 @@ func (m *Module) cleanup() {
 	m.cleanupGreylist()
 	m.bayes.prune(m.st)
 	m.st.db.Exec(`DELETE FROM mail_uploads WHERE created < ?`, time.Now().Add(-24*time.Hour).Unix())
+}
+
+// tlsConfig is the TLS configuration of the SMTP, IMAP and submission
+// listeners (nil without a certificate): the certificate files from the
+// settings while they load and are not expired, otherwise one from Let's
+// Encrypt for the MX host name (Administration → Certificates), which the
+// core gets and renews.
+func (m *Module) tlsConfig() *tls.Config {
+	m.tlsOnce.Do(func() {
+		var files *certReloader
+		if m.opts.TLSCert != "" {
+			files = &certReloader{cert: m.opts.TLSCert, key: m.opts.TLSKey}
+			if c, err := files.get(nil); err != nil {
+				m.h.Logf("TLS certificate files: %v", err)
+			} else if certExpired(c) {
+				m.h.Logf("TLS certificate %s has expired", m.opts.TLSCert)
+			}
+		}
+		var acmeOnce sync.Once
+		var acmeGet func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+		useACME := func() func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			acmeOnce.Do(func() { acmeGet = m.h.Certificate(m.opts.Hostname) })
+			return acmeGet
+		}
+		if !m.h.CertificatesEnabled() {
+			if files == nil {
+				return
+			}
+			useACME = func() func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil }
+		} else if c, err := files.getOK(); err != nil || certExpired(c) {
+			useACME() // missing or outdated: start getting one now
+		}
+		m.tlsConf = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			var ferr error
+			if files != nil {
+				c, err := files.get(hello)
+				if err == nil && !certExpired(c) {
+					return c, nil
+				}
+				ferr = err
+				if err == nil {
+					ferr = errors.New("the certificate has expired")
+				}
+			}
+			if get := useACME(); get != nil {
+				return get(hello)
+			}
+			return nil, ferr
+		}}
+	})
+	return m.tlsConf
+}
+
+func certExpired(c *tls.Certificate) bool {
+	leaf := c.Leaf
+	if leaf == nil && len(c.Certificate) > 0 {
+		leaf, _ = x509.ParseCertificate(c.Certificate[0])
+	}
+	return leaf != nil && time.Now().After(leaf.NotAfter)
+}
+
+// getOK is get for a reloader that may be nil.
+func (c *certReloader) getOK() (*tls.Certificate, error) {
+	if c == nil {
+		return nil, errors.New("no certificate files")
+	}
+	return c.get(nil)
 }
 
 // certReloader serves the STARTTLS certificate and re-reads the files
