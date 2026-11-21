@@ -22,6 +22,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `search.go` | File search (unified search API used by mobile apps) |
 | `preview.go` | Image/video thumbnail generation |
 | `albums.go` | Photo album API |
+| `backup.go` | Backups (Administration → Backup: `backup.dir`, `interval`, `keep`; `gonext backup`, `backup list`, `backup verify`, `restore`): a folder `gonext-YYYYMMDD-HHMMSS` per backup with `VACUUM INTO` database copy, the rest of the data folder (without previews and unfinished uploads) with unchanged files hard-linked to the previous backup, `BACKUP.json`; written to `.partial-…`, integrity-checked, then renamed; oldest pruned; status in `config` `backup:status`, shown in the overview checklist; retried an hour after a failure; restore only into an empty folder |
 | `notify.go` | Notifications (built-in module `notifications`): `Host.Notify(u, Notification{App, Subject, Message, Link, ObjectType, ObjectID})` stores one (same object = replaced, 300 kept per user) and publishes `notification.created` (Chat sends it as Web Push to the devices with chat notifications on); bell with unread count in the app bar (`NavItem.Count`, `navBadges`), list + reminder settings at `/apps/notifications/` (viewing marks read), Nextcloud notifications OCS API (list/get/delete/delete-all) for the mobile apps; calendar reminders: a job every minute fires VALARMs of events (also repeating) and tasks due since the last run (relative/absolute triggers, `ACKNOWLEDGED` skipped, completed tasks skipped), `reminders_sent` against repeats, optional email (`user_settings` `notify.reminders`, `notify.reminder_email`); file, calendar/address book and album shares notify the recipient |
 | `photos.go` | Photos web app (`/apps/photos/`, `webassets/photos.mjs`): timeline of the user's pictures and videos (date taken, Live Photos = picture + video with the same name in a folder), albums (own and shared with you; members add their own pictures, `album_files.added_by`, and see what others added through the album only while they are members), public album links, map of places (own small tile map, setting `photos.map_tiles`/`map_attribution`, empty = no map; the tile host goes into the page's CSP); `photo_meta` (date + GPS per file) filled in the background by `indexPhotos` (start, `file.written`, every 15 min) |
 | `photometa.go` | Date taken and GPS position from EXIF (JPEG, PNG, TIFF/raw, HEIC/HEIF/AVIF via `iinf`/`iloc`) and movie headers (`mvhd`, `©xyz`, Apple `keys`/`ilst`); dates are wall clock time stored as UTC seconds |
@@ -113,6 +114,7 @@ Key test files:
 - `sharing_test.go` — User shares, public links, upload headers
 - `tasks_test.go` — Tasks API with CalDAV clients
 - `albums_test.go` — Photo album API
+- `backup_test.go` — Backups: hard links for unchanged files, only changes copied, pruning, damaged backup detected, restore into a new folder served by a new server, refusing a non-empty folder, folder validation, schedule and retry after failure, admin page and overview warning
 - `notify_test.go` — Reminders (one-off, repeating, absolute trigger acknowledged on a device, tasks due, completed tasks, no repeats, turned off), reminder wording, notification center (share notifications, bell count, page marks read, OCS list/get/delete/delete-all and capability, replacing by object, event for push, settings)
 - `photos_test.go` — Photo metadata (JPEG/PNG/HEIF EXIF, movie atoms, ISO 6709), Photos app: library with Live Photos and mtime fallback, shared albums (members add their own, owner/member rights, other users locked out, unsharing hides members' pictures, public link + DAV show members' pictures), request token, re-indexing
 - `bitwarden_test.go` — Bitwarden API compatibility
@@ -198,6 +200,12 @@ go build -o gonext .
 ./gonext mail check -probe              # DNS records + port 25 through the relay
 ./gonext mail alias add postmaster roq
 ./gonext mail alias list
+
+# Backups (folder and schedule in Administration → Backup)
+./gonext backup                         # now, into the configured folder
+./gonext backup -to /mnt/usb/gonext     # somewhere else
+./gonext backup verify /mnt/backup/gonext/gonext-20260101-030000
+./gonext restore -from /mnt/backup/gonext/gonext-20260101-030000 -data ./data-restored
 
 # Import from Nextcloud
 ./gonext import-nextcloud nextcloud-dav.json

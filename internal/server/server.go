@@ -108,6 +108,7 @@ type Server struct {
 	notifyOn    bool          // the notifications module is on
 	reminders   reminderState
 	navBadges   []navBadge // counts shown on app bar icons
+	backup      backupState
 }
 
 func New(cfg Config) (*Server, error) {
@@ -138,6 +139,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.coreSettings()
 	s.certSettings()
+	s.backupSettings()
 	s.refreshLive()
 	if base := s.configuredBaseURL(); base != "" {
 		if err := validBaseURL(base); err != nil {
@@ -188,6 +190,7 @@ func (s *Server) Run(ctx context.Context) {
 	if s.certs != nil {
 		go s.certs.run(ctx)
 	}
+	go s.backupLoop(ctx)
 	s.runJobs(ctx)
 	s.rescanAll()
 	s.fixDirMtimesOnce()
