@@ -404,6 +404,13 @@ func migrate(db *sql.DB) error {
 	if err := addColumns(db, "users", "limited INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	// added_by: the album member who added the file (0 = the owner).
+	if err := addColumns(db, "album_files", "added_by INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if _, err := db.Exec(photosSchema); err != nil {
+		return err
+	}
 	cols := map[string]bool{}
 	rows, err := db.Query(`PRAGMA table_info(files)`)
 	if err != nil {

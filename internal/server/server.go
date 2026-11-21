@@ -104,6 +104,7 @@ type Server struct {
 	setupMu     sync.Mutex   // first account
 	restartOnce sync.Once
 	restart     chan struct{}
+	photoKick   chan struct{} // new or changed pictures to index
 }
 
 func New(cfg Config) (*Server, error) {
@@ -120,7 +121,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{})}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1)}
 	s.events = newEventBus(s.log.Printf)
 	fail := func(err error) (*Server, error) {
 		db.Close()

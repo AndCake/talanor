@@ -85,9 +85,23 @@ func builtinModules() []Module {
 				h.Handle("/apps/passwords", s.handleWebPasswords)
 				h.Handle("/apps/passwords/", s.handleWebPasswords)
 			}},
-		&builtinModule{ModuleInfo{ID: "photos", Name: "Photos", Description: "Public photo album links"},
+		&builtinModule{ModuleInfo{ID: "photos", Name: "Photos", Description: "Timeline, albums (shared and public) and map of your pictures and videos"},
 			func(s *Server, h *Host) {
+				h.AddNav(NavItem{Title: "Photos", Icon: iconPhotos, Path: "/apps/photos/", Order: 15})
+				h.Handle("/apps/photos", func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, s.prefix+"/index.php/apps/photos/", http.StatusMovedPermanently)
+				})
+				h.Handle("/apps/photos/", s.handlePhotosApp)
+				h.HandlePrefix("/apps/photos/api/", s.handlePhotosAPI)
+				h.HandlePrefix("/apps/photos/js/", s.handleWebAsset)
 				h.HandlePrefix("/apps/photos/public/", s.handlePublicAlbum)
+				s.photosSettings(h)
+				h.Background("index", s.photoIndexLoop)
+				h.Events().Subscribe(EventFileWritten, func(ev Event) {
+					if !ev.IsDir {
+						s.kickPhotoIndex()
+					}
+				})
 			}},
 	}
 }

@@ -22,6 +22,8 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `search.go` | File search (unified search API used by mobile apps) |
 | `preview.go` | Image/video thumbnail generation |
 | `albums.go` | Photo album API |
+| `photos.go` | Photos web app (`/apps/photos/`, `webassets/photos.mjs`): timeline of the user's pictures and videos (date taken, Live Photos = picture + video with the same name in a folder), albums (own and shared with you; members add their own pictures, `album_files.added_by`, and see what others added through the album only while they are members), public album links, map of places (own small tile map, setting `photos.map_tiles`/`map_attribution`, empty = no map; the tile host goes into the page's CSP); `photo_meta` (date + GPS per file) filled in the background by `indexPhotos` (start, `file.written`, every 15 min) |
+| `photometa.go` | Date taken and GPS position from EXIF (JPEG, PNG, TIFF/raw, HEIC/HEIF/AVIF via `iinf`/`iloc`) and movie headers (`mvhd`, `©xyz`, Apple `keys`/`ilst`); dates are wall clock time stored as UTC seconds |
 | `direct.go` | Direct download links with time-limited tokens |
 | `uploads.go` | Chunked upload handling |
 | `shares.go` | Share management, public link handling |
@@ -110,6 +112,7 @@ Key test files:
 - `sharing_test.go` — User shares, public links, upload headers
 - `tasks_test.go` — Tasks API with CalDAV clients
 - `albums_test.go` — Photo album API
+- `photos_test.go` — Photo metadata (JPEG/PNG/HEIF EXIF, movie atoms, ISO 6709), Photos app: library with Live Photos and mtime fallback, shared albums (members add their own, owner/member rights, other users locked out, unsharing hides members' pictures, public link + DAV show members' pictures), request token, re-indexing
 - `bitwarden_test.go` — Bitwarden API compatibility
 - `passwords_test.go` — Passwords app API
 - `ncimport_test.go` — Nextcloud DAV import
