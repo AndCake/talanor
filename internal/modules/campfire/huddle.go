@@ -106,7 +106,7 @@ type peer struct {
 type fwdTrack struct {
 	owner *peer
 	local *webrtc.TrackLocalStaticRTP
-	video bool // screen or camera
+	video bool        // screen or camera
 	ssrc  webrtc.SSRC // of the owner's incoming track (for key frame requests)
 }
 

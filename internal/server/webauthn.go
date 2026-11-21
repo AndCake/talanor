@@ -24,7 +24,6 @@ import (
 	"math/big"
 )
 
-
 // decodeB64URL accepts base64url with or without padding (and plain base64).
 func decodeB64URL(s string) ([]byte, error) {
 	for _, enc := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.StdEncoding, base64.RawStdEncoding} {
