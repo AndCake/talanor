@@ -2,6 +2,7 @@
 // board.mjs; this file renders and handles input.
 
 import { Store } from './store.mjs';
+import { render as renderMarkdown } from './md.mjs';
 import { layout, moveCard, moveColumn, setDoneColumn, appendSort, statusFor, isClosed, dueState, newUID } from './board.mjs';
 
 const store = new Store();
@@ -48,6 +49,7 @@ const ICON = {
   file: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  comment: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z',
   close: 'M6 6l12 12M18 6L6 18',
   check: 'M5 12l5 5L20 7',
   text: 'M4 7h16M4 12h16M4 17h10',
@@ -204,6 +206,7 @@ function renderCard(card) {
   const cls = ['card', card.priority ? `p${card.priority <= 4 ? 1 : card.priority === 5 ? 5 : 9}` : '', closed ? 'closed' : '', card.status === 'CANCELLED' ? 'cancelled' : ''];
   const atts = card.attachments || [];
   const cover = atts.find((a) => a.id && isImage(a));
+  const ncom = board()?.comments?.[card.uid] || 0;
   return h('article', { class: cls.join(' '), tabindex: 0, dataset: { uri: card.uri }, 'aria-label': card.title },
     cover && h('img', { class: 'cover', alt: '', loading: 'lazy', src: attURL(cover, '?preview=600'), onerror: (e) => e.target.remove() }),
     h('div', { class: 't' }, card.title),
@@ -212,6 +215,7 @@ function renderCard(card) {
       checks.length > 0 && h('span', null, icon(ICON.check, 13), ` ${checks.filter(isClosed).length}/${checks.length}`),
       card.description && h('span', { title: 'Has a description' }, icon(ICON.text, 13)),
       atts.length > 0 && h('span', { title: `${atts.length} attachment${atts.length === 1 ? '' : 's'}` }, icon(ICON.clip, 13), ` ${atts.length}`),
+      ncom > 0 && h('span', { title: `${ncom} comment${ncom === 1 ? '' : 's'}` }, icon(ICON.comment, 13), ` ${ncom}`),
       (card.tags || []).map((t) => h('span', { class: 'chip' }, t)),
       card.status === 'CANCELLED' && h('span', { class: 'chip' }, 'cancelled')),
     card.pending && h('span', { class: 'pending', title: 'Not synced yet' }));
@@ -449,6 +453,7 @@ function openEditor(uri) {
   renderChecklist();
   $('ed-att-add-row').hidden = ro;
   renderAttachments();
+  loadComments(card);
   $('editor').showModal();
   autoGrow($('ed-title'));
   if (!ro && !card.title) $('ed-title').focus();
@@ -660,6 +665,340 @@ async function openAttachment(card, index) {
     actions: ro ? [] : [{ label: 'Delete', danger: true, run: () => removeAttachment(card, a) }],
   }));
   mod.openViewer(items, index);
+}
+
+// --- comments (newest first, Markdown, online only) ---
+
+let comments = null; // {uri, uid, list, members} of the open card
+const drafts = new Map(); // card uid → unsent comment text
+const avatarURL = (user) => new URL(`../../avatar/${encodeURIComponent(user)}/64`, document.baseURI).pathname;
+const mdCtx = () => ({
+  users: new Map((comments?.members || []).map((m) => [m.user.toLowerCase(), m])),
+  me: store.user?.user || '',
+});
+
+function fmtAgo(sec) {
+  const d = new Date(sec * 1000);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (diff < 45) return 'just now';
+  if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
+  if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
+  if (diff < 7 * 86400) return rtf.format(-Math.round(diff / 86400), 'day');
+  const now = new Date();
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+    + ` ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+// mdEdit applies a toolbar action to the textarea's selection.
+function mdEdit(ta, action) {
+  const { selectionStart: a, selectionEnd: b, value: v } = ta;
+  const sel = v.slice(a, b);
+  const wrap = (l, r, ph) => {
+    const text = sel || ph;
+    ta.setRangeText(l + text + r, a, b, 'end');
+    if (!sel) ta.setSelectionRange(a + l.length, a + l.length + text.length);
+  };
+  const lines = (prefix) => {
+    const start = v.lastIndexOf('\n', a - 1) + 1;
+    const block = v.slice(start, b);
+    const out = block.split('\n').map((l, i) => (typeof prefix === 'function' ? prefix(i) : prefix) + l).join('\n');
+    ta.setRangeText(out, start, b, 'end');
+  };
+  switch (action) {
+    case 'bold': wrap('**', '**', 'bold text'); break;
+    case 'italic': wrap('*', '*', 'italic text'); break;
+    case 'strike': wrap('~~', '~~', 'text'); break;
+    case 'code':
+      if (sel.includes('\n')) wrap('```\n', '\n```', '');
+      else wrap('`', '`', 'code');
+      break;
+    case 'link': {
+      const text = sel || 'link text';
+      ta.setRangeText(`[${text}](https://)`, a, b, 'end');
+      const u = a + text.length + 3;
+      ta.setSelectionRange(u, u + 8);
+      break;
+    }
+    case 'list': lines('- '); break;
+    case 'olist': lines((i) => `${i + 1}. `); break;
+    case 'quote': lines('> '); break;
+    case 'heading': lines('## '); break;
+  }
+  ta.focus();
+  ta.dispatchEvent(new Event('input'));
+}
+
+const MD_TOOLS = [
+  ['bold', 'Bold (Ctrl+B)', () => h('b', null, 'B')],
+  ['italic', 'Italic (Ctrl+I)', () => h('i', null, 'I')],
+  ['strike', 'Strikethrough', () => h('s', null, 'S')],
+  ['heading', 'Heading', () => h('b', null, 'H')],
+  ['code', 'Code', () => '</>'],
+  ['link', 'Link (Ctrl+K)', () => icon(ICON.link, 16)],
+  ['list', 'Bulleted list', () => icon(ICON.list, 16)],
+  ['olist', 'Numbered list', () => '1.'],
+  ['quote', 'Quote', () => '“'],
+];
+
+// commentBox is the Markdown editor for a new or an existing comment.
+function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel = 'Save', compact = false, onSave, onCancel, onDraft }) {
+  const ta = h('textarea', { class: 'com-input', rows: compact ? 1 : 3, placeholder, 'aria-label': placeholder, maxlength: 10000 });
+  ta.value = value;
+  const preview = h('div', { class: 'md com-preview', hidden: true });
+  const suggest = h('ul', { class: 'mention-list', role: 'listbox', hidden: true });
+  const save = h('button', { type: 'button', class: 'btn' }, saveLabel);
+  const previewBtn = h('button', { type: 'button', class: 'md-tab', 'aria-pressed': 'false' }, 'Preview');
+  const tools = h('div', { class: 'md-tools', role: 'toolbar', 'aria-label': 'Formatting' },
+    MD_TOOLS.map(([action, title, label]) => h('button', {
+      type: 'button', title, 'aria-label': title,
+      onmousedown: (e) => e.preventDefault(), // keep the selection
+      onclick: () => {
+        if (!preview.hidden) togglePreview();
+        mdEdit(ta, action);
+      },
+    }, label())),
+    h('span', { class: 'grow' }), previewBtn);
+  const actions = h('div', { class: 'com-actions' }, save,
+    onCancel && h('button', { type: 'button', class: 'btn light', onclick: () => onCancel() }, 'Cancel'),
+    h('span', { class: 'muted small hint' }, 'Markdown · @ to mention · Ctrl+Enter to save'));
+  const box = h('div', { class: `com-box${compact && !value ? ' collapsed' : ''}` }, tools, ta, preview, suggest, actions);
+
+  function togglePreview() {
+    const on = preview.hidden;
+    preview.hidden = !on;
+    ta.hidden = on;
+    previewBtn.setAttribute('aria-pressed', String(on));
+    previewBtn.classList.toggle('on', on);
+    if (on) preview.innerHTML = ta.value.trim() ? renderMarkdown(ta.value, mdCtx()) : '<p class="muted">Nothing to preview</p>';
+    else ta.focus();
+  }
+  previewBtn.addEventListener('click', togglePreview);
+
+  const update = () => {
+    save.disabled = !ta.value.trim();
+    autoGrow(ta);
+  };
+  async function submit() {
+    const body = ta.value.trim();
+    if (!body || save.disabled) return;
+    save.disabled = true;
+    const ok = await onSave(body);
+    if (ok && !onCancel) {
+      ta.value = '';
+      if (!preview.hidden) togglePreview();
+      if (compact) box.classList.add('collapsed');
+      onDraft?.('');
+    }
+    update();
+  }
+  save.addEventListener('click', submit);
+
+  // @mentions of board members
+  let matches = [];
+  let active = 0;
+  const mentionAt = () => {
+    const before = ta.value.slice(0, ta.selectionStart);
+    const m = /(^|[^\w@])@([\w.-]{0,64})$/.exec(before);
+    return m ? { query: m[2].toLowerCase(), start: before.length - m[2].length - 1 } : null;
+  };
+  const closeSuggest = () => {
+    suggest.hidden = true;
+    matches = [];
+  };
+  const pick = (m) => {
+    const at = mentionAt();
+    if (!at) return closeSuggest();
+    ta.setRangeText(`@${m.user} `, at.start, ta.selectionStart, 'end');
+    closeSuggest();
+    ta.focus();
+    update();
+  };
+  const showSuggest = () => {
+    const at = mentionAt();
+    const me = store.user?.user;
+    matches = at ? (comments?.members || []).filter((m) => m.user !== me
+      && (m.user.toLowerCase().startsWith(at.query) || m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(at.query)))).slice(0, 6) : [];
+    active = Math.min(active, Math.max(matches.length - 1, 0));
+    suggest.hidden = !matches.length;
+    suggest.replaceChildren(...matches.map((m, i) => h('li', {
+      role: 'option', class: i === active ? 'on' : '', 'aria-selected': String(i === active),
+      onmousedown: (e) => {
+        e.preventDefault();
+        pick(m);
+      },
+    }, h('img', { class: 'avatar', alt: '', src: avatarURL(m.user) }), h('span', null, m.name), h('span', { class: 'muted' }, `@${m.user}`))));
+  };
+
+  ta.addEventListener('focus', () => box.classList.remove('collapsed'));
+  ta.addEventListener('input', () => {
+    update();
+    onDraft?.(ta.value);
+    showSuggest();
+  });
+  ta.addEventListener('blur', () => setTimeout(closeSuggest, 100));
+  ta.addEventListener('keydown', (e) => {
+    if (matches.length && !suggest.hidden) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
+        showSuggest();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        pick(matches[active]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSuggest();
+        return;
+      }
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 'Enter') {
+      e.preventDefault();
+      submit();
+    } else if (mod && !e.shiftKey && !e.altKey && ['b', 'i', 'k'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      mdEdit(ta, { b: 'bold', i: 'italic', k: 'link' }[e.key.toLowerCase()]);
+    } else if (e.key === 'Escape' && (onCancel || ta.value)) {
+      // Leave the comment instead of closing the card.
+      e.preventDefault();
+      e.stopPropagation();
+      if (onCancel) onCancel();
+      else ta.blur();
+    }
+  });
+  box.focusInput = () => {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    update();
+  };
+  queueMicrotask(update);
+  return box;
+}
+
+function renderComments() {
+  if (!editing || !comments || comments.uri !== editing) return;
+  const list = comments.list || [];
+  $('ed-com-count').textContent = list.length ? String(list.length) : '';
+  const ctx = mdCtx();
+  $('ed-comments').replaceChildren(...list.map((c) => {
+    const li = h('li', { class: 'com', dataset: { id: c.id } },
+      h('img', { class: 'avatar', alt: '', src: avatarURL(c.author) }));
+    const body = h('div', { class: 'com-main' });
+    const head = h('div', { class: 'com-head' },
+      h('b', { title: `@${c.author}` }, c.authorName || c.author),
+      h('time', { datetime: new Date(c.created * 1000).toISOString(), title: new Date(c.created * 1000).toLocaleString() }, fmtAgo(c.created)),
+      c.edited > 0 && h('span', { class: 'muted', title: `Edited ${new Date(c.edited * 1000).toLocaleString()}` }, '(edited)'));
+    if (c.editing) {
+      const box = commentBox({
+        value: c.draft ?? c.body,
+        saveLabel: 'Save',
+        onDraft: (v) => (c.draft = v),
+        onCancel: () => {
+          c.editing = false;
+          delete c.draft;
+          renderComments();
+        },
+        onSave: async (text) => {
+          try {
+            const res = await store.editComment(current, c.id, text);
+            Object.assign(c, res, { editing: false });
+            delete c.draft;
+            renderComments();
+            return true;
+          } catch (e) {
+            toast(e.status === 0 ? 'Saving the comment needs a connection to the server.' : e.message);
+            return false;
+          }
+        },
+      });
+      body.append(head, box);
+      li.append(body);
+      queueMicrotask(() => box.focusInput());
+      return li;
+    }
+    const text = h('div', { class: 'md com-text' });
+    text.innerHTML = renderMarkdown(c.body, ctx);
+    body.append(head, text, (c.mine || c.canDelete) && h('div', { class: 'com-meta' },
+      c.mine && h('button', {
+        type: 'button',
+        onclick: () => {
+          c.editing = true;
+          renderComments();
+        },
+      }, 'Edit'),
+      c.canDelete && h('button', { type: 'button', class: 'danger', onclick: () => removeComment(c) }, 'Delete')));
+    li.append(body);
+    return li;
+  }));
+}
+
+async function removeComment(c) {
+  if (!confirm(c.mine ? 'Delete your comment?' : `Delete the comment by ${c.authorName || c.author}?`)) return;
+  try {
+    await store.deleteComment(current, comments.uid, c.id);
+    comments.list = comments.list.filter((x) => x.id !== c.id);
+    renderComments();
+  } catch (e) {
+    toast(e.status === 0 ? 'Deleting the comment needs a connection to the server.' : e.message);
+  }
+}
+
+function commentStatus(msg) {
+  $('ed-com-status').textContent = msg || '';
+  $('ed-com-status').hidden = !msg;
+}
+
+async function loadComments(card) {
+  comments = { uri: card.uri, uid: card.uid, list: [], members: comments?.uid === card.uid ? comments.members : [] };
+  const state = comments;
+  const uid = card.uid;
+  $('ed-com-count').textContent = '';
+  $('ed-comments').replaceChildren();
+  $('ed-com-new').replaceChildren(h('div', { class: 'com-new' },
+    h('img', { class: 'avatar', alt: '', src: store.user ? avatarURL(store.user.user) : '' }),
+    commentBox({
+      value: drafts.get(uid) || '',
+      compact: true,
+      onDraft: (v) => (v ? drafts.set(uid, v) : drafts.delete(uid)),
+      onSave: async (text) => {
+        try {
+          if (findItem(card.uri)?.pending) await store.sync(); // the card must exist on the server
+          const c = await store.addComment(current, uid, text);
+          drafts.delete(uid);
+          if (comments === state) {
+            state.list = [c, ...state.list.filter((x) => x.id !== c.id)];
+            commentStatus('');
+            renderComments();
+          }
+          return true;
+        } catch (e) {
+          toast(e.status === 0 ? 'Posting a comment needs a connection to the server.' : e.message);
+          return false;
+        }
+      },
+    })));
+  if (card.pending) {
+    commentStatus('');
+    return;
+  }
+  commentStatus('Loading comments…');
+  try {
+    const res = await store.comments(current, uid);
+    if (comments !== state) return; // another card was opened meanwhile
+    state.list = res.comments || [];
+    state.members = res.members || [];
+    commentStatus('');
+    renderComments();
+  } catch (e) {
+    if (comments !== state) return;
+    commentStatus(e.status === 0 ? 'Comments need a connection to the server.' : e.status === 404 ? '' : `Comments could not be loaded: ${e.message}`);
+  }
 }
 
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1030,6 +1369,26 @@ async function main() {
   renderSync();
   await store.sync();
   render();
+  openLinkedCard();
+}
+
+// openLinkedCard opens the card given as ?card=<uid> (links in
+// notifications), on whichever board has it.
+function openLinkedCard() {
+  const params = new URLSearchParams(location.search);
+  const uid = params.get('card');
+  if (!uid) return;
+  params.delete('card');
+  history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
+  for (const b of store.boards) {
+    const card = store.items(b.id).find((i) => i.uid === uid && i.kind === 'card');
+    if (card) {
+      if (current !== b.id) selectBoard(b.id);
+      openEditor(card.uri);
+      return;
+    }
+  }
+  toast('That card no longer exists.');
 }
 
 main();

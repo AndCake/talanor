@@ -282,6 +282,19 @@ CREATE TABLE IF NOT EXISTS task_attachments (
   file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   PRIMARY KEY (collection_id, file_id)
 );
+-- Comments on cards of a task board, by card UID (newest first in the app).
+CREATE TABLE IF NOT EXISTS task_comments (
+  id            INTEGER PRIMARY KEY,
+  collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  card_uid      TEXT NOT NULL,
+  user_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  author        TEXT NOT NULL,
+  author_name   TEXT NOT NULL,
+  body          TEXT NOT NULL,
+  created       INTEGER NOT NULL,
+  edited        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS task_comments_card ON task_comments(collection_id, card_uid, created);
 CREATE TABLE IF NOT EXISTS web_sessions (
   token_hash TEXT PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

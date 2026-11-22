@@ -56,6 +56,7 @@ A small Nextcloud-compatible server written in Go. It implements enough of the N
 | `navbar.go` | App bar icons and links (icon with the title below it on hover), shared by the web layout and the Tasks app |
 | `calsettings.go` | Settings page of one calendar (`/apps/calendar/settings?col=…`): name/color, sharing, booking pages (list, editor, upcoming bookings), import/export, sync address, delete; the month view only links to it |
 | `booking.go` | Booking pages (Calendly-like; tables `booking_pages`, `booking_bookings`, migrated by the calendar module): per calendar, allowed lengths, weekly hours per weekday in a time zone, notice, horizon, buffers, start-time step, max per day, calendars not checked for conflicts (`free_cals`). Free slots = hours minus busy events (not TRANSPARENT/cancelled/declined; all-day events block unless TRANSPARENT). Public `/book/<link>` (week view in the visitor's time zone, no login) and `/book/cancel/<token>` (secret link, .ics, cancel). A booking is stored with `storeScheduled` with the visitor as guest (iTIP invitation when Mail is on, else a plain confirmation via SMTP), under `bookingState.mu` so a slot is booked once; per-client and per-page rate limits, honeypot |
+| `taskscomments.go` | Comments on task cards (Trello/Deck-like): `task_comments` table by board + card UID (not in the VTODO, so CalDAV clients can't write in others' names), Markdown (`webassets/tasks/md.mjs`, the chat renderer plus headings), newest first; API `boards/<id>/comments` (GET `?card=` with board members, POST, PATCH own, DELETE own or any as board owner); read-only members may comment; counts per card in the board list (card tiles); @mentions of board members notify them (link `/apps/tasks/?card=<uid>` opens the card); deleting a card deletes its comments |
 
 ### Modules
 
@@ -134,6 +135,7 @@ Key test files:
 - `booking_test.go` — Booking pages: settings validation, free slots (busy/free/cancelled events, calendars not checked, buffers, step, horizon), public week view in other time zones, booking with invitation, double booking and per-day limit, cancel link (CANCEL sent), without Mail, deleting the calendar
 - `internal/modules/forms/forms_test.go` — Forms: branching paths and validation, conditional questions (hidden not required, answers dropped, hidden jumps ignored, any/all, earlier questions only; hidden attribute on the page), appending to an existing workbook, end to end (editor save, closed/preview, sections with Back, tampered section, spreadsheet contents, unreadable target file kept and written later, accounts-only, stale editor, delete)
 - `tasksattach_test.go` — Task attachments
+- `taskscomments_test.go` — Card comments: newest first, read-only members commenting, edit own only, owner deletes any, validation, outsiders locked out, mention notifications (members only, not the author, not again on edit), counts in the board list, removed with the card; `web/tasks/md_test.js` — comment Markdown
 - `webupload_test.go` — Web uploads
 - `webpim_test.go` — Web PIM operations
 - `webdupes_test.go` — Duplicate handling
