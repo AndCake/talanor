@@ -54,52 +54,48 @@ __NAV__  </nav>
   </div>
 </dialog>
 
-<dialog id="editor" class="sheet right" aria-labelledby="ed-title">
-  <form method="dialog" id="ed-form">
-    <div class="sheet-head">
-      <textarea id="ed-title" class="title-input" rows="1" placeholder="Card title" required></textarea>
-      <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<dialog id="editor" class="sheet right detail" aria-labelledby="ed-title" tabindex="-1">
+  <div id="ed-form">
+    <div class="sheet-head ed-head">
+      <span class="ed-crumb"><span class="swatch" id="ed-swatch"></span><span id="ed-board"></span></span>
+      <span class="grow"></span>
+      <span class="ed-saved muted small" id="ed-saved" aria-live="polite"></span>
+      <button type="button" class="icon-btn" id="ed-more" aria-label="More actions" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <fieldset id="ed-fields" class="plain">
-    <div class="grid">
-      <label>Column<select id="ed-column"></select></label>
-      <label>Priority<select id="ed-priority"><option value="0">None</option><option value="1">High</option><option value="5">Medium</option><option value="9">Low</option></select></label>
-      <label>Due date<input type="date" id="ed-due-date"></label>
-      <label>Time<input type="time" id="ed-due-time"></label>
+    <div class="ed-title-row">
+      <button type="button" class="ed-done" id="ed-done" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4L18 8"/></svg></button>
+      <textarea id="ed-title" class="title-input" rows="1" placeholder="Card title" aria-label="Title" enterkeyhint="done"></textarea>
     </div>
-    <label>Tags<input type="text" id="ed-tags" placeholder="Comma separated" list="tag-list" autocomplete="off"></label>
-    <datalist id="tag-list"></datalist>
-    <label>Description<textarea id="ed-desc" rows="5"></textarea></label>
-    <div class="checklist">
-      <h3>Checklist <span id="ed-check-count" class="muted"></span></h3>
+    <dl class="props" id="ed-props"></dl>
+    <section class="ed-sec" id="ed-desc-sec" aria-labelledby="ed-desc-h">
+      <h3 id="ed-desc-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Description</h3>
+      <div id="ed-desc"></div>
+    </section>
+    <section class="ed-sec checklist" id="ed-check-sec" aria-labelledby="ed-check-h">
+      <h3 id="ed-check-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 12l3 3 5-6"/></svg>Checklist <span id="ed-check-count" class="count"></span></h3>
+      <div class="progress" id="ed-check-progress" hidden><i></i></div>
       <ul id="ed-checklist"></ul>
-      <div class="add-check"><input type="text" id="ed-check-new" placeholder="Add an item" enterkeyhint="done"><button type="button" class="btn light" id="ed-check-add">Add</button></div>
-    </div>
-    </fieldset>
-    <div class="attachments" id="ed-att">
-      <h3>Attachments <span id="ed-att-count" class="muted"></span></h3>
+      <button type="button" class="ghost-btn" id="ed-check-open">+ Add an item</button>
+      <div class="add-check" id="ed-check-row" hidden><input type="text" id="ed-check-new" placeholder="Add an item" enterkeyhint="done" aria-label="New checklist item"><button type="button" class="btn" id="ed-check-add">Add</button><button type="button" class="btn light" id="ed-check-cancel">Cancel</button></div>
+    </section>
+    <section class="ed-sec attachments" id="ed-att" aria-labelledby="ed-att-h">
+      <h3 id="ed-att-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>Attachments <span id="ed-att-count" class="count"></span></h3>
       <ul id="ed-attachments" class="att-list"></ul>
       <div class="att-add" id="ed-att-add-row">
-        <button type="button" class="btn light" id="ed-att-add">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>Attach files
-        </button>
+        <button type="button" class="ghost-btn" id="ed-att-add">+ Attach files</button>
         <input type="file" id="ed-att-file" multiple hidden>
         <span class="muted small">or drop them here, or paste an image</span>
       </div>
-    </div>
-    <section class="comments" id="ed-com" aria-labelledby="ed-com-h">
-      <h3 id="ed-com-h">Comments <span id="ed-com-count" class="muted"></span></h3>
+    </section>
+    <section class="ed-sec comments" id="ed-com" aria-labelledby="ed-com-h">
+      <h3 id="ed-com-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>Comments <span id="ed-com-count" class="count"></span></h3>
       <div id="ed-com-new"></div>
       <p class="muted small" id="ed-com-status" hidden></p>
       <ul id="ed-comments" class="com-list"></ul>
     </section>
-    <p class="muted small" id="ed-info"></p>
-    <div class="ed-actions">
-      <button type="button" class="btn danger" id="ed-delete">Delete</button>
-      <span class="grow"></span>
-      <button class="btn" value="save" id="ed-save">Done</button>
-    </div>
-  </form>
+    <p class="muted small ed-info" id="ed-info"></p>
+  </div>
 </dialog>
 </body>
 </html>
