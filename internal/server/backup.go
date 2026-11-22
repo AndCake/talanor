@@ -257,8 +257,8 @@ func (s *Server) backupTo(ctx context.Context, dest string, keep int) (*BackupIn
 		if rel == "." {
 			return nil
 		}
-		if p == destAbs {
-			return filepath.SkipDir
+		if p == destAbs || d.IsDir() && rel == "cache" {
+			return filepath.SkipDir // the backup itself, caches
 		}
 		// Caches and unfinished uploads: made again / restarted by the clients.
 		if d.IsDir() {

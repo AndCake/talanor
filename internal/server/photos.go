@@ -44,8 +44,9 @@ func (s *Server) photosSettings(h *Host) {
 		Order:       120,
 		Fields: []SettingField{
 			{Key: "map_tiles", Label: "Map tiles", Default: defaultMapTiles, Placeholder: defaultMapTiles,
-				Help: "URL of the map images with {z}, {x} and {y} (and optionally {s}). The browser loads them directly from that server, " +
-					"so it learns which areas are looked at. Leave empty to turn the map off.",
+				Help: "URL of the map images with {z}, {x} and {y} (and optionally {s}). This server fetches them, caches them for at least a week " +
+					"and passes them on, so the provider does not see who looks at which places. OpenStreetMap's servers are run by volunteers: " +
+					"they are fine for a few people, larger installations should use a commercial or own tile server. Leave empty to turn the map off.",
 				Validate: validTileURL},
 			{Key: "map_attribution", Label: "Map attribution", Default: "© OpenStreetMap contributors",
 				Help: "Credit shown on the map, as required by the tile provider."},
@@ -67,19 +68,6 @@ func validTileURL(v string) error {
 		}
 	}
 	return nil
-}
-
-// tileOrigin is the CSP source for the map tiles ("" when the map is off).
-func tileOrigin(tiles string) string {
-	if validTileURL(tiles) != nil || tiles == "" {
-		return ""
-	}
-	u, _ := url.Parse(strings.ReplaceAll(tiles, "{s}", "SUBDOMAIN"))
-	host := strings.ReplaceAll(u.Host, "SUBDOMAIN", "*")
-	if strings.Contains(host, "{") || strings.Contains(host, "*") && !strings.HasPrefix(host, "*.") {
-		return ""
-	}
-	return "https://" + host
 }
 
 // --- metadata index ---
@@ -403,14 +391,13 @@ func (s *Server) handlePhotosApp(w http.ResponseWriter, r *http.Request) {
 	}
 	page := s.newWebPage(ws, "Photos", "photos")
 	page.Full = true
-	tiles := s.Setting("photos.map_tiles")
-	csp := "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
-	if o := tileOrigin(tiles); o != "" {
-		csp += " " + o
-	} else {
-		tiles = ""
+	// The tiles come through this server (phototiles.go).
+	tiles := ""
+	if t := s.Setting("photos.map_tiles"); t != "" && validTileURL(t) == nil {
+		tiles = s.prefix + "/index.php/apps/photos/tiles/{z}/{x}/{y}.png"
 	}
-	csp += "; media-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'"
+	csp := "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+		"media-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'"
 	w.Header().Set("Content-Security-Policy", csp)
 	attr := template.HTMLEscapeString
 	page.Head = template.HTML(`<link rel="stylesheet" href="` + s.prefix + `/index.php/apps/photos/js/photos.css">` +

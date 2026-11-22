@@ -1,6 +1,10 @@
 package server
 
-import "net/http"
+import (
+	"context"
+	"net/http"
+	"time"
+)
 
 // The apps that ship with the server, registered as modules. WebDAV,
 // CalDAV and CardDAV stay in the core (the sync clients rely on them); a
@@ -105,6 +109,8 @@ func builtinModules() []Module {
 				h.HandlePrefix("/apps/photos/api/", s.handlePhotosAPI)
 				h.HandlePrefix("/apps/photos/js/", s.handleWebAsset)
 				h.HandlePrefix("/apps/photos/public/", s.handlePublicAlbum)
+				h.HandlePrefix("/apps/photos/tiles/", s.handlePhotoTile)
+				h.Every(time.Hour, func(context.Context) { s.pruneTiles() })
 				s.photosSettings(h)
 				h.Background("index", s.photoIndexLoop)
 				h.Events().Subscribe(EventFileWritten, func(ev Event) {
