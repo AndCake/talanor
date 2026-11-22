@@ -331,6 +331,8 @@ type taskBoard struct {
 	ReadOnly bool   `json:"readOnly,omitempty"`
 	Owner    string `json:"owner,omitempty"`
 	Token    int64  `json:"token"`
+	// Comments per card UID; only in the board list, which the app polls.
+	Comments map[string]int `json:"comments,omitempty"`
 }
 
 func boardJSON(c *collection) taskBoard {
@@ -416,7 +418,9 @@ func (s *Server) handleTasksAPI(w http.ResponseWriter, r *http.Request, route st
 		boards := []taskBoard{}
 		for _, c := range cols {
 			if hasTasks(c) {
-				boards = append(boards, boardJSON(c))
+				b := boardJSON(c)
+				b.Comments = s.boardCommentCounts(c)
+				boards = append(boards, b)
 			}
 		}
 		writeJSON(w, 200, map[string]any{"boards": boards})
@@ -485,6 +489,10 @@ func (s *Server) handleTasksAPI(w http.ResponseWriter, r *http.Request, route st
 			s.taskAttachGet(w, r, c, segs[3])
 		case len(segs) == 4 && segs[2] == "attachments" && r.Method == http.MethodDelete:
 			s.taskAttachDelete(w, r, c, segs[3], loc)
+		case len(segs) == 3 && segs[2] == "comments":
+			s.handleTaskComments(w, r, u, c, "")
+		case len(segs) == 4 && segs[2] == "comments":
+			s.handleTaskComments(w, r, u, c, segs[3])
 		default:
 			taskError(w, 404, "not found")
 		}
@@ -655,12 +663,15 @@ func (s *Server) applyTaskOp(c *collection, op *taskOp, loc *time.Location) (*ta
 		if err := s.deleteObject(c, op.URI); err != nil {
 			return nil, false, err
 		}
-		// The card's attachment files go with it.
+		// The card's attachment files and comments go with it.
 		if _, t := mainTodo(o.Data); t != nil {
 			for _, a := range taskAttachments(t) {
 				if a.ID != "" {
 					s.removeAttachmentFile(c, a.ID)
 				}
+			}
+			if uid := t.text("UID"); uid != "" {
+				s.db.Exec(`DELETE FROM task_comments WHERE collection_id=? AND card_uid=?`, c.ID, uid)
 			}
 		}
 		return nil, true, nil

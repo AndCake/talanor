@@ -1,7 +1,7 @@
 // Service worker: keeps the app files so the board opens offline. Task data
 // is not cached here; the app keeps it in IndexedDB and syncs it itself.
 const CACHE = 'gonext-tasks-__VERSION__';
-const FILES = ['./', 'app.mjs', 'board.mjs', 'store.mjs', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'app.mjs', 'board.mjs', 'store.mjs', 'md.mjs', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

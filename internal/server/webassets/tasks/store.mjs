@@ -387,6 +387,37 @@ export class Store extends EventTarget {
     await this.putItem(board, res.item);
   }
 
+  // --- comments (online only) ---
+
+  async comments(board, cardUID) {
+    return this.api(`boards/${encodeURIComponent(board)}/comments?card=${encodeURIComponent(cardUID)}`);
+  }
+
+  async addComment(board, cardUID, body) {
+    const c = await this.api(`boards/${encodeURIComponent(board)}/comments`, { method: 'POST', body: JSON.stringify({ card: cardUID, body }) });
+    this.countComments(board, cardUID, 1);
+    return c;
+  }
+
+  async editComment(board, id, body) {
+    return this.api(`boards/${encodeURIComponent(board)}/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) });
+  }
+
+  async deleteComment(board, cardUID, id) {
+    await this.api(`boards/${encodeURIComponent(board)}/comments/${id}`, { method: 'DELETE' });
+    this.countComments(board, cardUID, -1);
+  }
+
+  // countComments adjusts the card's comment count until the next sync
+  // brings the server's.
+  countComments(board, cardUID, delta) {
+    const b = this.board(board);
+    if (!b) return;
+    b.comments = { ...(b.comments || {}) };
+    b.comments[cardUID] = Math.max(0, (b.comments[cardUID] || 0) + delta);
+    this.emit('change', { board });
+  }
+
   // --- boards (online only) ---
 
   async createBoard(name) {
