@@ -24,6 +24,7 @@ import (
 type filesPage struct {
 	webPage
 	Dir, Q, Type, Self, ClearHref, UploadURL, Summary string
+	VaultHref                                         string
 	Crumbs                                            []crumb
 	Entries                                           []webEntry
 	Cols                                              []filesCol
@@ -50,7 +51,7 @@ type filesChip struct {
 type webEntry struct {
 	Name, Path, Dir, Href, Download, Thumb, Owner, ShareHref, Kind, Where, WhereHref string
 	Mime, View, Big, Edit, EditLabel, Icon, VersionsHref                             string
-	IsDir, Shared, SharedOut, CanRename, CanDelete                                   bool
+	IsDir, Shared, SharedOut, CanRename, CanDelete, Vault                            bool
 	Size, Mtime                                                                      int64
 }
 
@@ -103,14 +104,17 @@ var kindIcons = map[string]string{
 	"folder": `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>`,
 	// Shared with others or by others: the folder with two people on it.
 	"folder-shared": `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>` + sharedGlyph,
-	"image":         `<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M20 15l-4.5-4.5L6 20"/>`,
-	"video":         `<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>`,
-	"audio":         `<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`,
-	"pdf":           `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 13h7M8.5 16.5h5"/>`,
-	"archive":       `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M11 4v2h2v2h-2v2h2v2h-2M11 15h2v2h-2z"/>`,
-	"document":      `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 12.5h7M8.5 15.5h7M8.5 18.5h4"/>`,
-	"text":          `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>`,
-	"file":          `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>`,
+	// The vault: the folder with a padlock.
+	"folder-vault": `<path class="fill" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>` +
+		`<rect x="9.5" y="12" width="5" height="4" rx=".8" fill="#fff" stroke="none"/><path d="M10.6 12v-1.2a1.4 1.4 0 0 1 2.8 0V12" stroke="#fff" stroke-width="1.2" fill="none"/>`,
+	"image":    `<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M20 15l-4.5-4.5L6 20"/>`,
+	"video":    `<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>`,
+	"audio":    `<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`,
+	"pdf":      `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 13h7M8.5 16.5h5"/>`,
+	"archive":  `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M11 4v2h2v2h-2v2h2v2h-2M11 15h2v2h-2z"/>`,
+	"document": `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M8.5 12.5h7M8.5 15.5h7M8.5 18.5h4"/>`,
+	"text":     `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>`,
+	"file":     `<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>`,
 }
 
 // sharedGlyph is drawn on a filled folder (class "glyph": the card colour).
@@ -168,7 +172,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .where{font-size:12px;color:var(--muted);margin-top:1px}.where a{color:inherit!important}.where a:hover{text-decoration:underline!important}
 .icon{background:transparent;color:var(--muted)}
 .icon svg{width:30px;height:30px;stroke-width:1.5}
-.icon.k-folder,.icon.k-folder-shared{color:var(--c)}.icon svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
+.icon.k-folder,.icon.k-folder-shared,.icon.k-folder-vault{color:var(--c)}.icon svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
 .icon svg .glyph,.fx-folders svg .glyph{stroke:var(--card);stroke-width:1.4}
 .icon.k-image{color:#2e9d6a}.icon.k-video{color:#b03ab8}.icon.k-audio{color:#e07a00}.icon.k-pdf{color:#d93a2b}
 .icon.k-archive{color:#8a6d3b}.icon.k-document{color:#2f6fd6}.icon.k-text{color:#5c6b7a}
@@ -275,7 +279,7 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 <tr class="fx-row" data-name="{{.Name}}" data-path="{{.Path}}" data-href="{{.Href}}"{{if not .IsDir}} data-mime="{{.Mime}}" data-view="{{.View}}" data-dl="{{.Download}}" data-big="{{.Big}}" data-size="{{.Size}}"{{end}}>
 <td class="ck js-only"><input type="checkbox" name="path" value="{{.Path}}" form="fx-bulk-del" aria-label="Select {{.Name}}"></td>
 <td class="ic">{{if .Thumb}}<img class="thumb" loading="lazy" src="{{.Thumb}}" alt="">{{else}}<div class="icon k-{{.Icon}}"{{if eq .Icon "folder-shared"}} title="Shared folder"{{end}}>{{kicon .Icon}}</div>{{end}}</td>
-<td class="n"><a class="fx-name" href="{{if .Edit}}{{.Edit}}{{else}}{{.Href}}{{end}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}
+<td class="n"><a class="fx-name" href="{{if .Edit}}{{.Edit}}{{else}}{{.Href}}{{end}}">{{.Name}}</a>{{if .Shared}}<span class="badge">shared by {{.Owner}}</span>{{end}}{{if .SharedOut}}<span class="badge">shared</span>{{end}}{{if .Vault}}<span class="badge">encrypted</span>{{end}}
 {{if .Where}}<div class="where"><a href="{{.WhereHref}}">in {{.Where}}</a></div>{{end}}</td>
 <td class="r hide"><time data-t="{{.Mtime}}">{{date .Mtime}}</time></td>
 <td class="r">{{size .Size}}</td>
@@ -297,7 +301,7 @@ dialog.fx-move{width:min(520px,calc(100vw - 32px))}
 {{end}}
 <tr id="fx-nomatch" hidden><td colspan="6" class="fx-empty">No matches in this folder.</td></tr>
 </tbody></table>
-<div class="fx-foot muted"><span>{{.Summary}}</span>{{if .TrashHref}}<a class="fx-trash" href="{{.TrashHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Trash</a>{{end}}</div>
+<div class="fx-foot muted"><span>{{.Summary}}</span><span class="row">{{if .VaultHref}}<a class="fx-trash" href="{{.VaultHref}}" title="Your end-to-end encrypted folder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Vault</a>{{end}}{{if .TrashHref}}<a class="fx-trash" href="{{.TrashHref}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Trash</a>{{end}}</span></div>
 </div>
 
 <dialog class="fx-dlg" id="fx-rename"><form method="post" action="{{.Prefix}}/index.php/apps/files/">
@@ -441,12 +445,17 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		return
 	}
 
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	raw := r.URL.Query().Get("raw") == "1"
+	if q == "" && !raw && s.isVaultDir(v, dir) {
+		s.handleVaultView(w, r, ws) // also before the folder exists: setting up
+		return
+	}
 	n, err := v.stat(dir)
 	if err != nil || n == nil || !n.fi.IsDir {
 		http.Redirect(w, r, s.prefix+"/index.php/apps/files/", http.StatusSeeOther)
 		return
 	}
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	typ := r.URL.Query().Get("type")
 	var children []*node
 	page := filesPage{webPage: s.newWebPage(ws, "Files", "files"), Q: q, Type: typ, Searching: q != ""}
@@ -480,12 +489,18 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 	if s.trashDays() > 0 {
 		page.TrashHref = s.prefix + "/index.php/apps/files/trash"
 	}
+	if s.vaultOn {
+		page.VaultHref = s.filesURL(vaultDir, "", "")
+	}
 	versions := s.versionDays() > 0
 	for i, nt := range s.newFileTypes {
 		page.NewTypes = append(page.NewTypes, newTypeLink{Label: nt.Label, Name: nt.Name, Index: i})
 	}
 	page.Msg = r.URL.Query().Get("msg")
 	page.Err = r.URL.Query().Get("err")
+	if raw && s.isVaultDir(v, dir) && page.Msg == "" {
+		page.Msg = "These are the encrypted files of your vault, as the server and your sync apps see them."
+	}
 	page.Crumbs = []crumb{{Name: "Files", Href: s.filesURL("", "", "")}}
 	acc := ""
 	for _, seg := range strings.Split(dir, "/") {
@@ -513,6 +528,9 @@ func (s *Server) handleWebFiles(w http.ResponseWriter, r *http.Request, sub stri
 		e.Icon = kind
 		if c.fi.IsDir && (e.Shared || e.SharedOut) {
 			e.Icon = "folder-shared"
+		}
+		if c.fi.IsDir && c.mount == nil && s.isVaultDir(v, c.vpath) {
+			e.Icon, e.Vault = "folder-vault", true
 		}
 		if c.mount == nil {
 			e.ShareHref = s.prefix + "/index.php/apps/files/share?path=" + url.QueryEscape("/"+c.vpath)

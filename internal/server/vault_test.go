@@ -90,9 +90,16 @@ func TestVaultAPI(t *testing.T) {
 		}
 		return h
 	}
-	page := anon.expect("GET", "/index.php/apps/vault/", "", ck, 200)
-	mustContain(t, page, `id="vault"`, "vault.mjs")
-	if b := strings.TrimSpace(anon.expect("GET", "/index.php/apps/vault/api/list", "", ck, 200)); b != `{"config":false,"files":[]}` {
+	// The vault lives in Files: Files → Vault (also before it exists).
+	resp, _ := anon.do("GET", "/index.php/apps/vault/", "", ck)
+	if resp.StatusCode != http.StatusMovedPermanently || !strings.Contains(resp.Header.Get("Location"), "/apps/files/?dir=%2FVault") {
+		t.Fatalf("old address: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	page := anon.expect("GET", "/index.php/apps/files/?dir=%2FVault", "", ck, 200)
+	mustContain(t, page, `id="vault"`, "/apps/files/js/vault.mjs", ">Files</a> › <a")
+	mustNotContain(t, page, `/apps/vault/"`) // no app bar entry
+	mustContain(t, anon.expect("GET", "/index.php/apps/files/", "", ck, 200), `>Vault</a>`)
+	if b := strings.TrimSpace(anon.expect("GET", "/index.php/apps/vault/api/list", "", ck, 200)); b != `{"config":false,"files":[],"plain":[]}` {
 		t.Fatalf("empty list: %s", b)
 	}
 	cfg, dk, _ := NewVaultConfig("passphrase one", 1000)
@@ -122,7 +129,7 @@ func TestVaultAPI(t *testing.T) {
 	}
 	// Bob has his own (empty) vault.
 	bck, _ := e.webLogin(t, "bob", "bobpw")
-	if b := strings.TrimSpace(anon.expect("GET", "/index.php/apps/vault/api/list", "", bck, 200)); b != `{"config":false,"files":[]}` {
+	if b := strings.TrimSpace(anon.expect("GET", "/index.php/apps/vault/api/list", "", bck, 200)); b != `{"config":false,"files":[],"plain":[]}` {
 		t.Fatalf("bob's list: %s", b)
 	}
 	anon.expect("GET", "/index.php/apps/vault/api/file?name="+name, "", bck, 404)
@@ -141,4 +148,28 @@ func TestVaultAPI(t *testing.T) {
 	if b := anon.expect("GET", "/index.php/apps/vault/api/list", "", ck, 200); strings.Contains(b, name) {
 		t.Fatal("deleted file still listed")
 	}
+
+	// In Files: the folder is marked; ?raw=1 shows the encrypted files.
+	root := anon.expect("GET", "/index.php/apps/files/", "", ck, 200)
+	mustContain(t, root, `class="icon k-folder-vault"`, `<span class="badge">encrypted</span>`)
+	anon.expect("PUT", "/index.php/apps/vault/api/file?name="+name, enc.String(), hdr(), 200)
+	raw := anon.expect("GET", "/index.php/apps/files/?dir=%2FVault&raw=1", "", ck, 200)
+	mustContain(t, raw, name, "encrypted files of your vault")
+
+	// A file put there by a sync app is listed as not encrypted; after the
+	// page encrypted it, the original is deleted for good.
+	e.expect("PUT", "/remote.php/dav/files/alice/Vault/scan.pdf", "plain secret", nil, 201)
+	mustContain(t, anon.expect("GET", "/index.php/apps/vault/api/list", "", ck, 200), `"plain":[{"name":"scan.pdf"`)
+	if got := anon.expect("GET", "/index.php/apps/vault/api/plain?name=scan.pdf", "", ck, 200); got != "plain secret" {
+		t.Fatalf("plain read: %q", got)
+	}
+	anon.expect("GET", "/index.php/apps/vault/api/plain?name=../x", "", ck, 400)
+	anon.expect("GET", "/index.php/apps/vault/api/plain?name=.vault.json", "", ck, 400)
+	anon.expect("DELETE", "/index.php/apps/vault/api/plain?name=scan.pdf", "", map[string]string{"Cookie": ck["Cookie"]}, 403)
+	before := len(trashHrefs(t, e))
+	anon.expect("DELETE", "/index.php/apps/vault/api/plain?name=scan.pdf", "", hdr(), 200)
+	if after := len(trashHrefs(t, e)); after != before {
+		t.Fatal("the unencrypted original went to the trash")
+	}
+	e.expect("GET", "/remote.php/dav/files/alice/Vault/scan.pdf", "", nil, 404)
 }

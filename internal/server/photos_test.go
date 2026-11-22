@@ -9,8 +9,12 @@ import (
 	"image/jpeg"
 	"math"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -246,7 +250,7 @@ func TestPhotosLibraryAndSharedAlbums(t *testing.T) {
 	carol := photosClient{e, cck, ccsrf}
 
 	page := e.as("", "").expect("GET", "/index.php/apps/photos/", "", ck, 200)
-	mustContain(t, page, `id="ph"`, "photos.mjs", `data-tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png"`)
+	mustContain(t, page, `id="ph"`, "photos.mjs", `data-tiles="/index.php/apps/photos/tiles/{z}/{x}/{y}.png"`)
 
 	var lib struct{ Items []libItem }
 	alice.get(t, "library", 200, &lib)
@@ -353,16 +357,93 @@ func TestPhotosLibraryAndSharedAlbums(t *testing.T) {
 	}
 }
 
-func TestTileOrigin(t *testing.T) {
-	for in, want := range map[string]string{
-		defaultMapTiles: "https://tile.openstreetmap.org",
-		"https://{s}.tile.example.org/{z}/{x}/{y}.png": "https://*.tile.example.org",
-		"http://tile.example.org/{z}/{x}/{y}.png":      "",
-		"https://tile.example.org/{z}/{x}.png":         "",
-		"":                                             "",
-	} {
-		if got := tileOrigin(in); got != want {
-			t.Errorf("tileOrigin(%q) = %q, want %q", in, got, want)
+func TestPhotoTiles(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []*http.Request
+		status   = http.StatusOK
+	)
+	png := testJPEG(t, nil) // any picture does
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests = append(requests, r.Clone(context.Background()))
+		st := status
+		mu.Unlock()
+		if st == http.StatusOK && r.Header.Get("If-Modified-Since") != "" {
+			w.WriteHeader(http.StatusNotModified)
+			return
 		}
+		if st != http.StatusOK {
+			http.Error(w, "blocked", st)
+			return
+		}
+		w.Header().Set("Cache-Control", "max-age=60")
+		w.Write(png)
+	}))
+	defer up.Close()
+	e := newEnv(t)
+	e.s.tiles.client = up.Client()
+	if err := e.s.SetSetting("photos.map_tiles", up.URL+"/{z}/{x}/{y}.png"); err != nil {
+		t.Fatal(err)
 	}
+	ck, _ := e.webLogin(t, "alice", "secret")
+	anon := e.as("", "")
+
+	page := anon.expect("GET", "/index.php/apps/photos/", "", ck, 200)
+	mustContain(t, page, `data-tiles="/index.php/apps/photos/tiles/{z}/{x}/{y}.png"`)
+	resp, _ := anon.do("GET", "/index.php/apps/photos/", "", ck)
+	if csp := resp.Header.Get("Content-Security-Policy"); strings.Contains(csp, "127.0.0.1") || strings.Contains(csp, "https:") {
+		t.Fatalf("the page may load from elsewhere: %s", csp)
+	}
+
+	tile := "/index.php/apps/photos/tiles/3/4/2.png"
+	if got := anon.expect("GET", tile, "", ck, 200); got != string(png) {
+		t.Fatal("tile content")
+	}
+	anon.expect("GET", tile, "", ck, 200) // from the cache
+	anon.expect("GET", tile, "", nil, 401)
+	anon.expect("GET", "/index.php/apps/photos/tiles/3/8/2.png", "", ck, 404) // outside the map
+	anon.expect("GET", "/index.php/apps/photos/tiles/20/0/0.png", "", ck, 404)
+	mu.Lock()
+	if len(requests) != 1 {
+		t.Fatalf("%d requests to the tile server, want 1", len(requests))
+	}
+	r0 := requests[0]
+	mu.Unlock()
+	if r0.URL.Path != "/3/4/2.png" || !strings.HasPrefix(r0.Header.Get("User-Agent"), "gonext/") || !strings.HasPrefix(r0.Header.Get("Referer"), e.ts.URL) {
+		t.Fatalf("request to the tile server: %s UA=%q Referer=%q", r0.URL.Path, r0.Header.Get("User-Agent"), r0.Header.Get("Referer"))
+	}
+
+	// After a week the tile is asked again, conditionally.
+	files, _ := filepath.Glob(filepath.Join(e.s.tileCacheDir(), "*", "3", "4", "2.png"))
+	if len(files) != 1 {
+		t.Fatalf("cache files: %v", files)
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(files[0], old, old)
+	anon.expect("GET", tile, "", ck, 200)
+	mu.Lock()
+	if len(requests) != 2 || requests[1].Header.Get("If-Modified-Since") == "" {
+		t.Fatalf("revalidation: %d requests", len(requests))
+	}
+	// Blocked or down: the stale copy is still shown; unknown tiles fail.
+	status = http.StatusForbidden
+	mu.Unlock()
+	os.Chtimes(files[0], old, old)
+	if got := anon.expect("GET", tile, "", ck, 200); got != string(png) {
+		t.Fatal("stale tile not served")
+	}
+	anon.expect("GET", "/index.php/apps/photos/tiles/3/1/1.png", "", ck, http.StatusBadGateway)
+	anon.expect("GET", "/index.php/apps/photos/tiles/3/1/1.png", "", ck, http.StatusBadGateway) // not asked again for a minute
+	mu.Lock()
+	n := len(requests)
+	mu.Unlock()
+	if n != 4 {
+		t.Fatalf("%d requests to the tile server after failures, want 4", n)
+	}
+
+	// Map off: no tiles, no Places.
+	e.s.SetSetting("photos.map_tiles", "")
+	anon.expect("GET", tile, "", ck, 404)
+	mustContain(t, anon.expect("GET", "/index.php/apps/photos/", "", ck, 200), `data-tiles=""`)
 }

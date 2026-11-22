@@ -428,7 +428,7 @@ class TileMap {
     this.tiles = el('div', { class: 'tiles' });
     this.marks = el('div', { class: 'marks' });
     const zoomBtn = (label, d) => el('button', { type: 'button', 'aria-label': label, onclick: (e) => { e.stopPropagation(); this.zoomAt(this.z + d); } }, d > 0 ? '+' : '−');
-    box.append(this.tiles, this.marks, el('div', { class: 'zoom' }, zoomBtn('Zoom in', 1), zoomBtn('Zoom out', -1)), el('div', { class: 'attr' }, ATTRIBUTION || ''));
+    box.append(this.tiles, this.marks, el('div', { class: 'zoom' }, zoomBtn('Zoom in', 1), zoomBtn('Zoom out', -1)), el('div', { class: 'attr' }, /openstreetmap/i.test(ATTRIBUTION || '') ? el('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, ATTRIBUTION) : (ATTRIBUTION || '')));
     this.fit();
     this.bind();
     this.ro = new ResizeObserver(() => this.render());

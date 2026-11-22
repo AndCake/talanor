@@ -114,6 +114,8 @@ type Server struct {
 	passkeys        passkeyChallenges
 	scanned         chan struct{} // closed after Run's first scan of the files
 	scannedOnce     sync.Once
+	tiles           *tileFetcher
+	vaultOn         bool // Files → Vault is the encrypted vault
 }
 
 func New(cfg Config) (*Server, error) {
@@ -130,7 +132,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1), scanned: make(chan struct{})}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1), scanned: make(chan struct{}), tiles: newTileFetcher()}
 	s.events = newEventBus(s.log.Printf)
 	fail := func(err error) (*Server, error) {
 		db.Close()

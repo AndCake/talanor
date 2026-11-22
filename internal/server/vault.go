@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 const vaultDir = "Vault"
@@ -21,31 +22,42 @@ const vaultDir = "Vault"
 var vaultName = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}\.gnv$`)
 
 func (s *Server) vaultModule(h *Host) {
-	h.AddNav(NavItem{Title: "Vault", Icon: iconVault, Path: "/apps/vault/", Order: 85})
-	h.Handle("/apps/vault", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, s.prefix+"/index.php/apps/vault/", http.StatusMovedPermanently)
-	})
-	h.Handle("/apps/vault/", s.handleVaultPage)
+	// The vault is a folder of the Files app (Files → Vault); it has no app
+	// bar entry of its own. Old links lead there.
+	s.vaultOn = true
+	toFiles := func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, s.filesURL(vaultDir, "", ""), http.StatusMovedPermanently)
+	}
+	h.Handle("/apps/vault", toFiles)
+	h.Handle("/apps/vault/", toFiles)
 	h.HandlePrefix("/apps/vault/api/", s.handleVaultAPI)
-	h.HandlePrefix("/apps/vault/js/", s.handleWebAsset)
 }
 
 const vaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; " +
 	"frame-src blob:; connect-src 'self' blob:; form-action 'self'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'"
 
-func (s *Server) handleVaultPage(w http.ResponseWriter, r *http.Request) {
-	ws := s.requireWebSession(w, r)
-	if ws == nil {
-		return
+// isVaultDir tells whether dir (a path in v) is the user's own vault
+// folder (not a shared folder that happens to be called so).
+func (s *Server) isVaultDir(v *view, dir string) bool {
+	if !s.vaultOn || dir != vaultDir || v.user == nil {
+		return false
 	}
-	page := s.newWebPage(ws, "Vault", "vault")
-	page.Wide = true
+	t := v.resolve(dir)
+	return t.owner != nil && t.owner.ID == v.user.ID && t.mount == nil
+}
+
+// handleVaultView shows Files → Vault: the decrypted list, inside the
+// Files app's frame. The encrypted files themselves are at ?raw=1.
+func (s *Server) handleVaultView(w http.ResponseWriter, r *http.Request, ws *webSession) {
+	page := s.newWebPage(ws, "Vault", "files")
 	w.Header().Set("Content-Security-Policy", vaultCSP)
 	attr := template.HTMLEscapeString
-	page.Head = template.HTML(`<script type="module" src="` + s.prefix + `/index.php/apps/vault/js/vault.mjs"></script>`)
+	page.Head = template.HTML(`<script type="module" src="` + s.prefix + `/index.php/apps/files/js/vault.mjs"></script>`)
 	page.Body = template.HTML(`<div class="card" id="vault" data-api="` + attr(s.prefix+"/index.php/apps/vault/api/") +
-		`" data-csrf="` + attr(ws.csrf) + `" data-files="` + attr(s.prefix+"/index.php/apps/files/?dir=%2F"+vaultDir) + `">` +
-		`<h1>Vault</h1><p class="muted">Loading…</p><noscript><p class="err">The vault needs JavaScript: files are encrypted and decrypted in the browser.</p></noscript></div>`)
+		`" data-csrf="` + attr(ws.csrf) + `" data-root="` + attr(s.filesURL("", "", "")) +
+		`" data-raw="` + attr(s.filesURL(vaultDir, "", "", "raw", "1")) + `">` +
+		`<nav class="crumbs" aria-label="Folder"><a href="` + attr(s.filesURL("", "", "")) + `">Files</a> › <a href="` + attr(s.filesURL(vaultDir, "", "")) + `">Vault</a></nav>` +
+		`<p class="muted">Loading…</p><noscript><p class="err">The vault needs JavaScript: files are encrypted and decrypted in the browser.</p></noscript></div>`)
 	s.renderWeb(w, http.StatusOK, "page", page)
 }
 
@@ -73,7 +85,8 @@ func (s *Server) handleVaultAPI(w http.ResponseWriter, r *http.Request, rest str
 		out := struct {
 			Config bool   `json:"config"`
 			Files  []item `json:"files"`
-		}{Files: []item{}}
+			Plain  []item `json:"plain"` // not encrypted (put there by a sync app, …)
+		}{Files: []item{}, Plain: []item{}}
 		if err == nil && n != nil && n.fi.IsDir {
 			kids, err := v.list(n)
 			if err != nil {
@@ -86,11 +99,39 @@ func (s *Server) handleVaultAPI(w http.ResponseWriter, r *http.Request, rest str
 					out.Config = true
 				case vaultName.MatchString(k.name()) && !k.fi.IsDir:
 					out.Files = append(out.Files, item{k.name(), k.fi.Size, k.fi.Mtime})
+				case !k.fi.IsDir && k.mount == nil:
+					out.Plain = append(out.Plain, item{k.name(), k.fi.Size, k.fi.Mtime})
 				}
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, out)
+	case "plain":
+		// An unencrypted file in the vault folder: read it to encrypt it,
+		// then delete it for good (no copy in the trash or the versions).
+		name := r.URL.Query().Get("name")
+		if !validName(name) || strings.Contains(name, "/") || name == ".vault.json" || vaultName.MatchString(name) {
+			fail(http.StatusBadRequest, "Invalid name.")
+			return
+		}
+		n, err := v.stat(vaultDir + "/" + name)
+		if err != nil || n == nil || n.fi.IsDir || n.mount != nil {
+			fail(http.StatusNotFound, "Not found.")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Cache-Control", "no-store")
+			s.serveFile(w, r, n.owner, n.fi, name, true)
+		case http.MethodDelete:
+			if err := s.deletePath(n.owner, n.fi.Path); err != nil {
+				s.serverError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		default:
+			fail(http.StatusMethodNotAllowed, "Not allowed.")
+		}
 	case "config", "file":
 		name := ".vault.json"
 		if rest == "file" {

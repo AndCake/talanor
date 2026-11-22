@@ -7,7 +7,9 @@ import { openViewer, fmtSize } from './viewer.mjs';
 const box = document.getElementById('vault');
 const API = box.dataset.api;
 const CSRF = box.dataset.csrf;
-const FILES = box.dataset.files;
+const ROOT = box.dataset.root;
+const RAW = box.dataset.raw;
+const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:2"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 const CHUNK = 1 << 20;
 const ITER = 600000;
 const AUTO_LOCK = 15 * 60 * 1000;
@@ -147,8 +149,12 @@ async function headerOf(name) {
 
 // --- UI ---
 
+// show replaces the page below the Files › Vault breadcrumbs.
 function show(...kids) {
-  box.replaceChildren(el('h1', {}, 'Vault'), ...kids);
+  const pill = el('span', { class: 'badge', title: 'Encrypted in this browser; the server cannot read these files' });
+  pill.innerHTML = LOCK + ' end-to-end encrypted';
+  const crumbs = el('nav', { class: 'crumbs', 'aria-label': 'Folder' }, el('a', { href: ROOT }, 'Files'), ' › ', el('a', { href: location.pathname + location.search }, 'Vault'), ' ', pill);
+  box.replaceChildren(crumbs, ...kids.filter((k) => k != null));
 }
 
 function msg(text, cls = 'muted') {
@@ -200,12 +206,12 @@ function setupView() {
       form.querySelector('button').disabled = false;
     }
   });
-  show(msg('Files you put in the vault are encrypted in this browser with a passphrase before they are uploaded. The server, its backups and sync apps only see unreadable files with random names.'),
+  show(msg('The Vault is a folder for your most private files. They are encrypted in this browser with a passphrase before they are uploaded: the server, its backups and sync apps only see unreadable files with random names.'),
     msg('Choose a long passphrase you do not use anywhere else. It cannot be reset: without it, the files in the vault are lost.', 'err'),
     form);
 }
 
-function unlockView(config) {
+function unlockView(config, plainCount) {
   const err = msg('', 'err');
   err.hidden = true;
   const form = el('form', { class: 'row', style: 'max-width:520px' },
@@ -227,7 +233,8 @@ function unlockView(config) {
       btn.textContent = 'Unlock';
     }
   });
-  show(msg('Your vault is locked. Enter your vault passphrase to see and add files; it stays in this tab only and locks after 15 minutes without activity.'), form, err);
+  show(msg('The vault is locked. Enter your vault passphrase to see and add files; it stays in this tab only and locks again after 15 minutes without activity.'), form, err,
+    plainCount ? msg(`${plainCount} ${plainCount === 1 ? 'file in this folder is' : 'files in this folder are'} not encrypted yet. Unlock the vault to encrypt ${plainCount === 1 ? 'it' : 'them'}.`, 'err') : null);
   form.p.focus();
 }
 
@@ -248,7 +255,7 @@ function saveBlob(blob, name) {
 async function listView() {
   touch();
   show(msg('Loading…'));
-  const { files } = await (await api('list')).json();
+  const { files, plain } = await (await api('list')).json();
   const rows = [];
   const status = msg('');
   const input = el('input', { type: 'file', multiple: true, hidden: true });
@@ -306,11 +313,48 @@ async function listView() {
     changePw.append(msg('The files stay as they are: only the key file is written again with the new passphrase.'), form);
   }
 
-  show(el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:8px' },
+  // Files put into the folder some other way (a sync app, Move in Files):
+  // not encrypted until they are encrypted here.
+  let plainBox = null;
+  if (plain.length) {
+    const encryptPlain = async (list, btn) => {
+      if (!confirm(`Encrypt ${list.length === 1 ? `“${list[0].name}”` : `${list.length} files`}? The unencrypted ${list.length === 1 ? 'original is' : 'originals are'} then deleted for good (not kept in the trash).`)) return;
+      btn.disabled = true;
+      for (const p of list) {
+        touch();
+        btn.textContent = `Encrypting ${p.name}…`;
+        try {
+          const r = await api('plain?name=' + encodeURIComponent(p.name));
+          const type = (r.headers.get('Content-Type') || '').split(';')[0] || 'application/octet-stream';
+          const file = new File([await r.blob()], p.name, { type, lastModified: p.mtime * 1000 });
+          const blob = await encryptFile(dataKey, file);
+          const id = b64(rand(18)).replace(/\+/g, '-').replace(/\//g, '_') + '.gnv';
+          await api(fileURL(id), { method: 'PUT', body: blob });
+          // Only once the encrypted copy is stored, and it reads back.
+          await download(id);
+          await api('plain?name=' + encodeURIComponent(p.name), { method: 'DELETE' });
+        } catch (ex) {
+          alert(`${p.name}: ${ex.message}`);
+          break;
+        }
+      }
+      listView();
+    };
+    const t = el('table', {}, plain.map((p) => el('tr', {},
+      el('td', { class: 'n' }, p.name), el('td', { class: 'r' }, fmtSize(p.size)),
+      el('td', { class: 'r' }, el('button', { class: 'btn small', type: 'button', onclick: (e) => encryptPlain([p], e.target) }, 'Encrypt')))));
+    plainBox = el('div', { class: 'err', style: 'margin:0 0 14px' },
+      el('div', { class: 'row', style: 'justify-content:space-between' },
+        el('b', {}, `${plain.length} ${plain.length === 1 ? 'file is' : 'files are'} not encrypted`),
+        plain.length > 1 ? el('button', { class: 'btn small', type: 'button', onclick: (e) => encryptPlain(plain, e.target) }, 'Encrypt all') : null),
+      el('p', { style: 'margin:6px 0' }, 'They were put into this folder without going through the vault (for example by a sync app), so the server can read them.'), t);
+  }
+
+  show(plainBox, el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:8px' },
     el('span', { class: 'muted' }, `${files.length} encrypted ${files.length === 1 ? 'file' : 'files'} · drop files here to add them`),
     el('span', { class: 'row' }, addBtn, lockBtn)), input, uploads, status, table, changePw,
-  msg(el('span', {}, 'The encrypted files are in ', el('a', { href: FILES }, 'Files → Vault'), ' and sync like any other file. ',
-    'They can also be decrypted without this page: gonext vault decrypt.')));
+  msg(el('span', {}, 'On your devices the vault syncs as encrypted .gnv files (',
+    el('a', { href: RAW }, 'show them'), '). Without this page they can be opened with gonext vault decrypt.')));
 
   if (!files.length) {
     table.append(el('tr', {}, el('td', { class: 'muted' }, 'The vault is empty.')));
@@ -367,11 +411,11 @@ async function start() {
     return;
   }
   try {
-    const { config } = await (await api('list')).json();
+    const { config, plain } = await (await api('list')).json();
     if (!config) return setupView();
     const cfg = await (await api('config')).json();
     if (dataKey) return listView();
-    unlockView(cfg);
+    unlockView(cfg, plain.length);
   } catch (ex) {
     show(msg(ex.message, 'err'));
   }
