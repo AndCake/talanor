@@ -115,6 +115,7 @@ type Server struct {
 	scanned         chan struct{} // closed after Run's first scan of the files
 	scannedOnce     sync.Once
 	tiles           *tileFetcher
+	vaultOn         bool // Files → Vault is the encrypted vault
 }
 
 func New(cfg Config) (*Server, error) {
