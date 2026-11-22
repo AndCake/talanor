@@ -55,6 +55,9 @@ const ICON = {
   text: 'M4 7h16M4 12h16M4 17h10',
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  chevron: 'M6 9l6 6 6-6',
+  flag: 'M5 21V4M5 4h12l-2.5 4.5L17 13H5',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
 };
 
 function toast(msg, ms = 3500) {
@@ -162,6 +165,7 @@ function render() {
   if (composer && focused) boardEl.querySelector('.new-card textarea')?.focus();
   renderMenu();
   if (editing) {
+    renderDetails();
     renderChecklist();
     renderAttachments();
   }
@@ -216,7 +220,7 @@ function renderCard(card) {
       card.description && h('span', { title: 'Has a description' }, icon(ICON.text, 13)),
       atts.length > 0 && h('span', { title: `${atts.length} attachment${atts.length === 1 ? '' : 's'}` }, icon(ICON.clip, 13), ` ${atts.length}`),
       ncom > 0 && h('span', { title: `${ncom} comment${ncom === 1 ? '' : 's'}` }, icon(ICON.comment, 13), ` ${ncom}`),
-      (card.tags || []).map((t) => h('span', { class: 'chip' }, t)),
+      (card.tags || []).map((t) => tagChip(t)),
       card.status === 'CANCELLED' && h('span', { class: 'chip' }, 'cancelled')),
     card.pending && h('span', { class: 'pending', title: 'Not synced yet' }));
 }
@@ -350,17 +354,42 @@ async function addColumn() {
   requestAnimationFrame(() => boardEl.scrollTo({ left: boardEl.scrollWidth, behavior: 'smooth' }));
 }
 
-function popup(anchor, items) {
+// popover shows content next to anchor (inside the open dialog, if any,
+// so it isn't covered by it).
+function popover(anchor, content, { align = 'right' } = {}) {
   closePopup();
-  const menu = h('div', { class: 'popup', role: 'menu' }, items.filter(Boolean).map(([label, fn, cls]) =>
-    h('button', { class: `menu-item ${cls || ''}`, role: 'menuitem', onclick: () => { closePopup(); fn(); } }, label)));
-  document.body.append(menu);
+  const pop = h('div', { class: 'popup' }, content);
+  (anchor.closest('dialog') || document.body).append(pop);
   const r = anchor.getBoundingClientRect();
-  const w = menu.offsetWidth;
-  menu.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-  menu.style.top = `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
-  menu.querySelector('button')?.focus();
+  const w = pop.offsetWidth;
+  const ph = pop.offsetHeight;
+  const left = align === 'left' ? r.left : r.right - w;
+  pop.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
+  const below = r.bottom + 4;
+  pop.style.top = `${Math.max(8, below + ph > innerHeight - 8 && r.top - ph - 4 > 8 ? r.top - ph - 4 : Math.min(below, innerHeight - ph - 8))}px`;
+  pop.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePopup();
+      anchor.focus();
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pop.getAttribute('role') === 'menu') {
+      e.preventDefault();
+      const items = [...pop.querySelectorAll('button')];
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    }
+  });
   setTimeout(() => document.addEventListener('pointerdown', closePopupOutside, true));
+  return pop;
+}
+
+function popup(anchor, items, opts) {
+  const pop = popover(anchor, items.filter(Boolean).map(([label, fn, cls]) =>
+    h('button', { type: 'button', class: `menu-item ${cls || ''}`, role: 'menuitem', onclick: () => { closePopup(); fn(); } }, label)), opts);
+  pop.setAttribute('role', 'menu');
+  (pop.querySelector('.menu-item.on') || pop.querySelector('button'))?.focus();
+  return pop;
 }
 
 function closePopupOutside(e) {
@@ -426,37 +455,98 @@ function newBoard() {
   });
 }
 
-// --- card editor ---
+// --- card details: every field edits in place and is saved as soon as it changes ---
+
+const PRIO = [[1, 'High', 'p1'], [5, 'Medium', 'p5'], [9, 'Low', 'p9'], [0, 'None', '']];
+const prioOf = (card) => (card.priority ? (card.priority <= 4 ? 1 : card.priority === 5 ? 5 : 9) : 0);
+const colOf = (card) => lay?.columns.find((c) => c.cards.some((x) => x.uri === card.uri));
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+let descEdit = null; // {uri, value} while the description editor is open
+let tagEdit = null; // {uri, value} while the tag input is open
+let rerendering = false;
+
+function tagHue(t) {
+  let x = 7;
+  for (const ch of t.toLowerCase()) x = (x * 31 + ch.codePointAt(0)) >>> 0;
+  return x % 360;
+}
+
+function tagChip(t, ...kids) {
+  const el = h('span', { class: 'chip tag' }, h('span', null, t), ...kids);
+  el.style.setProperty('--h', String(tagHue(t)));
+  return el;
+}
+
+function fmtDueLong(due) {
+  const d = new Date(due.length > 10 ? due : `${due}T00:00`);
+  if (Number.isNaN(d.getTime())) return due;
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  let s = same(d, now) ? 'Today' : same(d, tomorrow) ? 'Tomorrow' : same(d, yesterday) ? 'Yesterday'
+    : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  if (due.length > 10) s += `, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  return s;
+}
+
+function flashSaved() {
+  const el = $('ed-saved');
+  el.textContent = navigator.onLine ? 'Saved' : 'Saved on this device';
+  el.classList.add('on');
+  clearTimeout(flashSaved.timer);
+  flashSaved.timer = setTimeout(() => el.classList.remove('on'), 1600);
+}
+
+async function saveFields(card, fields) {
+  if (readOnly() || !Object.keys(fields).length) return;
+  await change('update', card, fields);
+  flashSaved();
+}
+
+// moveTo moves the card to the end of another column (completing or
+// reopening it when the done column is involved).
+async function moveTo(card, target) {
+  const from = colOf(card);
+  const to = lay.columns.find((c) => c.uid === target);
+  if (!from || !to || from === to || readOnly()) return;
+  const fields = {};
+  for (const m of moveCard(lay, card, target, to.cards.length)) {
+    if (m.item.uri === card.uri) Object.assign(fields, m.fields);
+    else await change('update', m.item, m.fields);
+  }
+  await saveFields(card, fields);
+}
+
+function toggleDone() {
+  const card = findItem(editing);
+  if (!card) return;
+  const target = isClosed(card) ? lay.columns.find((c) => !c.done) : lay.columns.find((c) => c.done);
+  if (target) moveTo(card, target.uid);
+}
 
 function openEditor(uri) {
   const card = findItem(uri);
   if (!card) return;
   editing = uri;
-  const ro = readOnly();
-  const col = lay.columns.find((c) => c.cards.some((x) => x.uri === uri));
+  descEdit = null;
+  tagEdit = null;
   $('ed-title').value = card.title;
-  $('ed-title').readOnly = ro;
-  $('ed-fields').disabled = ro;
-  $('ed-delete').hidden = ro;
-  $('ed-column').replaceChildren(...lay.columns.map((c) => h('option', { value: c.uid, selected: c === col }, c.title)));
-  $('ed-priority').value = String(card.priority ? (card.priority <= 4 ? 1 : card.priority === 5 ? 5 : 9) : 0);
-  $('ed-due-date').value = card.due ? card.due.slice(0, 10) : '';
-  $('ed-due-time').value = card.due && card.due.length > 10 ? card.due.slice(11, 16) : '';
-  $('ed-tags').value = (card.tags || []).join(', ');
-  $('tag-list').replaceChildren(...lay.tags.map((t) => h('option', { value: t })));
-  $('ed-desc').value = card.description || '';
   $('ed-check-new').value = '';
-  const info = [];
-  if (card.created) info.push(`Created ${new Date(card.created * 1000).toLocaleString()}`);
-  if (card.completed) info.push(`completed ${new Date(card.completed * 1000).toLocaleString()}`);
-  $('ed-info').textContent = info.join(', ');
+  $('ed-saved').classList.remove('on');
+  showCheckAdd(false);
+  renderDetails();
   renderChecklist();
-  $('ed-att-add-row').hidden = ro;
   renderAttachments();
   loadComments(card);
   $('editor').showModal();
+  $('editor').scrollTop = 0;
   autoGrow($('ed-title'));
-  if (!ro && !card.title) $('ed-title').focus();
+  // Focus the sheet itself, not its first button, so Tab starts at the top.
+  if (!readOnly() && !card.title) $('ed-title').focus();
+  else $('editor').focus();
 }
 
 function autoGrow(ta) {
@@ -464,18 +554,360 @@ function autoGrow(ta) {
   ta.style.height = `${ta.scrollHeight}px`;
 }
 
+function renderDetails() {
+  if (!editing) return;
+  const card = findItem(editing);
+  if (!card || !lay) {
+    editing = null;
+    if ($('editor').open) {
+      $('editor').close('deleted');
+      toast('This card was deleted.');
+    }
+    return;
+  }
+  const ro = readOnly();
+  const b = board();
+  $('ed-board').textContent = b.name + (ro ? ' · read only' : '');
+  $('ed-swatch').style.setProperty('background', b.color || '#0082c9');
+
+  const title = $('ed-title');
+  title.readOnly = ro;
+  if (document.activeElement !== title && title.value !== card.title) {
+    title.value = card.title;
+    autoGrow(title);
+  }
+  const closed = isClosed(card);
+  const doneCol = lay.columns.find((c) => c.done);
+  const done = $('ed-done');
+  done.hidden = !doneCol;
+  done.disabled = ro;
+  done.classList.toggle('on', closed);
+  done.setAttribute('aria-pressed', String(closed));
+  done.setAttribute('aria-label', closed ? 'Completed' : 'Mark as done');
+  done.title = closed ? (ro ? 'Completed' : 'Completed – click to reopen') : doneCol ? `Mark as done (moves the card to ${doneCol.title})` : '';
+  $('editor').classList.toggle('closed', closed);
+  $('editor').classList.toggle('ro', ro);
+
+  renderProps(card, ro);
+  renderDesc(card, ro);
+
+  const info = [];
+  if (card.created) info.push(`Created ${new Date(card.created * 1000).toLocaleString()}`);
+  if (card.completed) info.push(`completed ${new Date(card.completed * 1000).toLocaleString()}`);
+  if (card.pending) info.push('not synced yet');
+  $('ed-info').textContent = info.join(' · ');
+}
+
+// valueButton is a field value that turns into an editor when clicked.
+function valueButton(ro, label, kids, onclick, cls = '') {
+  if (ro) return h('span', { class: `val ro ${cls}` }, kids);
+  const caret = icon(ICON.chevron, 14);
+  caret.classList.add('caret');
+  return h('button', { type: 'button', class: `val ${cls}`, 'aria-label': label, 'aria-haspopup': 'true', onclick }, kids, caret);
+}
+
+function renderProps(card, ro) {
+  const col = colOf(card);
+  const prio = PRIO.find((p) => p[0] === prioOf(card));
+  const ds = isClosed(card) ? '' : dueState(card.due);
+  const row = (label, value) => [h('dt', null, label), h('dd', null, value)];
+
+  const status = valueButton(ro, `Column: ${col?.title || 'none'}. Change`,
+    h('span', { class: `status${col?.done ? ' done' : ''}` }, col?.done && icon(ICON.check, 13), col?.title || '—'),
+    (e) => statusMenu(e.currentTarget, card));
+  const priority = valueButton(ro, `Priority: ${prio[1]}. Change`,
+    prio[0] ? [h('span', { class: `flag ${prio[2]}` }, icon(ICON.flag, 16)), prio[1]] : h('span', { class: 'muted' }, ro ? 'None' : 'Set priority'),
+    (e) => priorityMenu(e.currentTarget, card));
+  const due = valueButton(ro, card.due ? `Due ${fmtDueLong(card.due)}. Change` : 'Add a due date',
+    card.due
+      ? [h('span', { class: `due ${ds}` }, icon(ICON.clock, 16), fmtDueLong(card.due)),
+        ds && h('span', { class: `badge ${ds}` }, ds === 'overdue' ? 'Overdue' : 'Due today')]
+      : h('span', { class: 'muted' }, ro ? 'None' : 'Add a due date'),
+    (e) => dueEditor(e.currentTarget, card), 'due-val');
+
+  rerendering = true;
+  $('ed-props').replaceChildren(
+    ...row('Column', status),
+    ...row('Priority', priority),
+    ...row('Due', due),
+    ...row('Tags', tagsField(card, ro)));
+  rerendering = false;
+  $('ed-props').querySelector('.tag-input')?.focus();
+}
+
+function tagsField(card, ro) {
+  const tags = card.tags || [];
+  const wrap = h('div', { class: 'tags' });
+  for (const t of tags) {
+    wrap.append(tagChip(t, !ro && h('button', {
+      type: 'button', class: 'x', 'aria-label': `Remove tag ${t}`, title: 'Remove',
+      onclick: () => saveFields(card, { tags: tags.filter((x) => x !== t) }),
+    }, icon(ICON.close, 12))));
+  }
+  if (ro) {
+    if (!tags.length) wrap.append(h('span', { class: 'muted val ro' }, 'None'));
+    return wrap;
+  }
+  if (tagEdit?.uri !== card.uri) {
+    wrap.append(h('button', {
+      type: 'button', class: `val add-tag${tags.length ? ' compact' : ''}`, 'aria-label': 'Add a tag', title: 'Add a tag',
+      onclick: () => {
+        tagEdit = { uri: card.uri, value: '' };
+        renderProps(card, ro);
+      },
+    }, tags.length ? '+' : h('span', { class: 'muted' }, '+ Add tags')));
+    return wrap;
+  }
+  const known = lay.tags.filter((t) => !tags.includes(t));
+  const input = h('input', { type: 'text', class: 'tag-input', list: 'ed-tag-list', placeholder: 'New tag', 'aria-label': 'New tag', autocomplete: 'off', enterkeyhint: 'done', maxlength: 60 });
+  input.value = tagEdit.value;
+  const add = () => {
+    const t = input.value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    tagEdit.value = input.value = '';
+    if (!t) return false;
+    const cur = findItem(card.uri)?.tags || [];
+    if (!cur.some((x) => x.toLowerCase() === t.toLowerCase())) saveFields(card, { tags: [...cur, t] });
+    return true;
+  };
+  const close = () => {
+    tagEdit = null;
+    renderProps(findItem(card.uri) || card, readOnly());
+  };
+  input.addEventListener('input', () => {
+    tagEdit.value = input.value;
+    // Picking a suggestion from the list adds it right away.
+    if (known.includes(input.value)) add();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      if (!add() && e.key === 'Enter') close();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Backspace' && !input.value && tags.length) {
+      e.preventDefault();
+      saveFields(card, { tags: tags.slice(0, -1) });
+    }
+  });
+  input.addEventListener('blur', () => {
+    if (rerendering || !tagEdit) return;
+    add();
+    close();
+  });
+  wrap.append(input, h('datalist', { id: 'ed-tag-list' }, known.map((t) => h('option', { value: t }))));
+  return wrap;
+}
+
+function statusMenu(anchor, card) {
+  const col = colOf(card);
+  popup(anchor, lay.columns.map((c) => [
+    [icon(c === col ? ICON.check : '', 16), h('span', { class: 'grow' }, c.title), c.done && h('span', { class: 'done-mark', title: 'Done column: moving the card here completes it' }, '✓')],
+    () => moveTo(findItem(card.uri) || card, c.uid), c === col ? 'on' : '']), { align: 'left' });
+}
+
+function priorityMenu(anchor, card) {
+  const cur = prioOf(card);
+  popup(anchor, PRIO.map(([value, label, cls]) => [
+    [h('span', { class: `flag ${cls}` }, icon(value ? ICON.flag : '', 16)), h('span', { class: 'grow' }, label), value === cur && icon(ICON.check, 16)],
+    () => value !== cur && saveFields(findItem(card.uri) || card, { priority: value }), value === cur ? 'on' : '']), { align: 'left' });
+}
+
+function dueEditor(anchor, card) {
+  const date = h('input', { type: 'date', 'aria-label': 'Due date' });
+  const time = h('input', { type: 'time', 'aria-label': 'Time (optional)' });
+  date.value = card.due ? card.due.slice(0, 10) : '';
+  time.value = card.due && card.due.length > 10 ? card.due.slice(11, 16) : '';
+  const set = (due) => {
+    closePopup();
+    anchor.focus();
+    const cur = findItem(card.uri) || card;
+    if (due !== (cur.due || '')) saveFields(cur, { due });
+  };
+  const save = () => set(date.value ? (time.value ? `${date.value}T${time.value}` : date.value) : '');
+  const inDays = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return ymd(d);
+  };
+  const monday = ((8 - new Date().getDay()) % 7) || 7;
+  const quick = [['Today', 0], ['Tomorrow', 1], ['Next week', monday]].map(([label, n]) => h('button', {
+    type: 'button', class: 'pick',
+    onclick: () => set(time.value ? `${inDays(n)}T${time.value}` : inDays(n)),
+  }, label));
+  for (const el of [date, time]) {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        save();
+      }
+    });
+  }
+  const pop = popover(anchor, h('div', { class: 'due-pop' },
+    h('div', { class: 'quick' }, quick),
+    h('div', { class: 'fields' }, h('label', null, 'Date', date), h('label', null, 'Time', time)),
+    h('div', { class: 'row' },
+      card.due && h('button', { type: 'button', class: 'btn danger', onclick: () => set('') }, 'Remove'),
+      h('span', { class: 'grow' }),
+      h('button', { type: 'button', class: 'btn light', onclick: () => { closePopup(); anchor.focus(); } }, 'Cancel'),
+      h('button', { type: 'button', class: 'btn', onclick: save }, 'Save'))), { align: 'left' });
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'Due date');
+  (card.due ? date : quick[0]).focus();
+}
+
+function moreMenu(anchor) {
+  const card = findItem(editing);
+  if (!card) return;
+  popup(anchor, [
+    [[icon(ICON.link, 16), 'Copy link'], () => copyLink(card)],
+    !readOnly() && [[icon(ICON.trash, 16), 'Delete card'], deleteCard, 'danger'],
+  ]);
+}
+
+async function copyLink(card) {
+  const url = new URL(`${location.pathname}?card=${encodeURIComponent(card.uid)}`, location.origin).href;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Link copied');
+  } catch (e) {
+    prompt('Link to this card', url);
+  }
+}
+
+function renderDesc(card, ro) {
+  const box = $('ed-desc');
+  const text = (card.description || '').trim();
+  $('ed-desc-sec').hidden = ro && !text;
+  if (descEdit?.uri === card.uri && !ro) {
+    if (box.querySelector('.com-box')) return; // keep the open editor as it is
+    const ed = commentBox({
+      value: descEdit.value,
+      placeholder: 'Add a description…',
+      saveLabel: 'Save',
+      mentions: false,
+      allowEmpty: true,
+      hint: 'Markdown · Ctrl+Enter to save · Esc to cancel',
+      onDraft: (v) => descEdit && (descEdit.value = v),
+      onCancel: () => {
+        descEdit = null;
+        renderDesc(findItem(card.uri) || card, readOnly());
+      },
+      onSave: async (v) => {
+        descEdit = null;
+        const cur = findItem(card.uri) || card;
+        if (v !== (cur.description || '').trim()) await saveFields(cur, { description: v });
+        renderDesc(findItem(card.uri) || cur, readOnly());
+        return true;
+      },
+    });
+    ed.classList.add('desc-box');
+    box.replaceChildren(ed);
+    queueMicrotask(() => ed.focusInput());
+    return;
+  }
+  const view = h('div', { class: `md desc-view${text ? '' : ' empty'}${ro ? ' ro' : ''}` });
+  if (text) view.innerHTML = renderMarkdown(text, mdCtx());
+  else view.textContent = 'Add a more detailed description…';
+  if (!ro) {
+    const edit = () => {
+      descEdit = { uri: card.uri, value: findItem(card.uri)?.description || '' };
+      renderDesc(card, false);
+    };
+    view.tabIndex = 0;
+    view.title = 'Click to edit';
+    view.setAttribute('aria-label', text ? 'Description, press Enter to edit' : 'Add a description');
+    view.addEventListener('click', (e) => {
+      if (e.target.closest('a') || String(getSelection()).length) return;
+      edit();
+    });
+    view.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target === view) {
+        e.preventDefault();
+        edit();
+      }
+    });
+  }
+  box.replaceChildren(view);
+}
+
+function commitTitle() {
+  const card = findItem(editing);
+  if (!card || readOnly()) return;
+  const el = $('ed-title');
+  const title = el.value.replace(/\s+/g, ' ').trim();
+  if (!title) {
+    el.value = card.title;
+    autoGrow(el);
+  } else if (title !== card.title) {
+    el.value = title;
+    saveFields(card, { title });
+  }
+}
+
+// --- checklist ---
+
 function renderChecklist() {
   const card = findItem(editing);
   if (!card || !lay) return;
   const items = lay.checklists.get(card.uid) || [];
   const ro = readOnly();
-  $('ed-check-count').textContent = items.length ? `${items.filter(isClosed).length}/${items.length}` : '';
+  const done = items.filter(isClosed).length;
+  $('ed-check-sec').hidden = ro && !items.length;
+  $('ed-check-count').textContent = items.length ? `${done}/${items.length}` : '';
+  const prog = $('ed-check-progress');
+  prog.hidden = !items.length;
+  prog.classList.toggle('full', items.length > 0 && done === items.length);
+  prog.firstElementChild.style.width = `${items.length ? Math.round((done / items.length) * 100) : 0}%`;
+  $('ed-check-open').hidden = ro || !$('ed-check-row').hidden;
+  if (ro) $('ed-check-row').hidden = true;
+  // Don't take the item being renamed away from under the cursor.
+  if (document.activeElement?.matches?.('#ed-checklist input[type=text]')) return;
   $('ed-checklist').replaceChildren(...items.map((it) => {
     const cb = h('input', { type: 'checkbox', checked: isClosed(it), disabled: ro, 'aria-label': it.title });
     cb.addEventListener('change', () => change('update', it, { status: cb.checked ? 'COMPLETED' : 'NEEDS-ACTION' }));
-    return h('li', { class: isClosed(it) ? 'done' : '' }, cb, h('span', null, it.title),
-      !ro && h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remove ${it.title}`, onclick: () => change('delete', it, {}) }, icon(ICON.close)));
+    const text = h(ro ? 'span' : 'button', { type: ro ? null : 'button', class: 'ci-text', title: ro ? null : 'Click to rename' }, it.title);
+    const li = h('li', { class: isClosed(it) ? 'done' : '' }, cb, text,
+      !ro && h('button', { type: 'button', class: 'icon-btn ci-del', 'aria-label': `Remove ${it.title}`, title: 'Remove', onclick: () => change('delete', it, {}) }, icon(ICON.close)));
+    if (!ro) text.addEventListener('click', () => renameCheck(text, it));
+    return li;
   }));
+}
+
+function renameCheck(el, it) {
+  const input = h('input', { type: 'text', class: 'ci-input', 'aria-label': 'Checklist item', enterkeyhint: 'done' });
+  input.value = it.title;
+  el.replaceWith(input);
+  input.focus();
+  input.select();
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    const t = input.value.replace(/\s+/g, ' ').trim();
+    input.blur();
+    renderChecklist();
+    if (save && t && t !== it.title) change('update', it, { title: t }).then(flashSaved);
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+function showCheckAdd(on) {
+  $('ed-check-row').hidden = !on;
+  $('ed-check-open').hidden = on || readOnly();
+  if (on) $('ed-check-new').focus();
+  else $('ed-check-new').value = '';
 }
 
 async function addChecklistItem() {
@@ -489,35 +921,21 @@ async function addChecklistItem() {
   input.focus();
 }
 
+// saveEditor keeps what is still being typed when the card is closed.
 async function saveEditor() {
   const card = findItem(editing);
+  const desc = descEdit;
   editing = null;
+  descEdit = null;
+  tagEdit = null;
+  closePopup();
   if (!card || readOnly()) return;
   const fields = {};
   const title = $('ed-title').value.replace(/\s+/g, ' ').trim();
   if (title && title !== card.title) fields.title = title;
-  const desc = $('ed-desc').value.trim();
-  if (desc !== (card.description || '').trim()) fields.description = desc;
-  const prio = Number($('ed-priority').value);
-  const curPrio = card.priority ? (card.priority <= 4 ? 1 : card.priority === 5 ? 5 : 9) : 0;
-  if (prio !== curPrio) fields.priority = prio;
-  const date = $('ed-due-date').value;
-  const time = $('ed-due-time').value;
-  const due = date ? (time ? `${date}T${time}` : date) : '';
-  if (due !== (card.due || '')) fields.due = due;
-  const tags = $('ed-tags').value.split(',').map((t) => t.trim()).filter(Boolean);
-  if (tags.join('\n') !== (card.tags || []).join('\n')) fields.tags = tags;
-  const target = $('ed-column').value;
-  const from = lay.columns.find((c) => c.cards.some((x) => x.uri === card.uri));
-  let moves = [];
-  if (from && target !== from.uid) {
-    const to = lay.columns.find((c) => c.uid === target);
-    moves = moveCard(lay, card, target, to.cards.length);
-  }
-  for (const m of moves) {
-    if (m.item.uri === card.uri) Object.assign(fields, m.fields);
-    else await change('update', m.item, m.fields);
-  }
+  if (desc && desc.uri === card.uri && desc.value.trim() !== (card.description || '').trim()) fields.description = desc.value.trim();
+  const tag = $('ed-props').querySelector('.tag-input')?.value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  if (tag && !(card.tags || []).includes(tag)) fields.tags = [...(card.tags || []), tag];
   if (Object.keys(fields).length) await change('update', card, fields);
 }
 
@@ -594,6 +1012,7 @@ function renderAttachments() {
   const atts = card.attachments || [];
   const jobs = uploads.get(editing) || [];
   $('ed-att').hidden = ro && !atts.length;
+  $('ed-att-add-row').hidden = ro;
   $('ed-att-count').textContent = atts.length ? String(atts.length) : '';
   const viewable = atts.filter((a) => a.id);
   $('ed-attachments').replaceChildren(
@@ -742,7 +1161,8 @@ const MD_TOOLS = [
 ];
 
 // commentBox is the Markdown editor for a new or an existing comment.
-function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel = 'Save', compact = false, onSave, onCancel, onDraft }) {
+function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel = 'Save', compact = false, mentions = true, allowEmpty = false,
+  hint = 'Markdown · @ to mention · Ctrl+Enter to save', onSave, onCancel, onDraft }) {
   const ta = h('textarea', { class: 'com-input', rows: compact ? 1 : 3, placeholder, 'aria-label': placeholder, maxlength: 10000 });
   ta.value = value;
   const preview = h('div', { class: 'md com-preview', hidden: true });
@@ -761,7 +1181,7 @@ function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel 
     h('span', { class: 'grow' }), previewBtn);
   const actions = h('div', { class: 'com-actions' }, save,
     onCancel && h('button', { type: 'button', class: 'btn light', onclick: () => onCancel() }, 'Cancel'),
-    h('span', { class: 'muted small hint' }, 'Markdown · @ to mention · Ctrl+Enter to save'));
+    h('span', { class: 'muted small hint' }, hint));
   const box = h('div', { class: `com-box${compact && !value ? ' collapsed' : ''}` }, tools, ta, preview, suggest, actions);
 
   function togglePreview() {
@@ -776,12 +1196,12 @@ function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel 
   previewBtn.addEventListener('click', togglePreview);
 
   const update = () => {
-    save.disabled = !ta.value.trim();
+    save.disabled = !allowEmpty && !ta.value.trim();
     autoGrow(ta);
   };
   async function submit() {
     const body = ta.value.trim();
-    if (!body || save.disabled) return;
+    if ((!body && !allowEmpty) || save.disabled) return;
     save.disabled = true;
     const ok = await onSave(body);
     if (ok && !onCancel) {
@@ -815,7 +1235,7 @@ function commentBox({ value = '', placeholder = 'Write a comment…', saveLabel 
     update();
   };
   const showSuggest = () => {
-    const at = mentionAt();
+    const at = mentions ? mentionAt() : null;
     const me = store.user?.user;
     matches = at ? (comments?.members || []).filter((m) => m.user !== me
       && (m.user.toLowerCase().startsWith(at.query) || m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(at.query)))).slice(0, 6) : [];
@@ -1229,16 +1649,36 @@ function wire() {
     renderMenu();
   });
 
-  $('ed-form').addEventListener('submit', () => {});
   $('editor').addEventListener('close', () => {
     if ($('editor').returnValue !== 'deleted') saveEditor();
     $('editor').returnValue = '';
   });
   $('ed-title').addEventListener('input', (e) => autoGrow(e.target));
   $('ed-title').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') e.preventDefault();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.target.blur();
+    } else if (e.key === 'Escape') {
+      // Undo the typing instead of closing the card.
+      const card = findItem(editing);
+      if (card && e.target.value !== card.title) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.value = card.title;
+        autoGrow(e.target);
+        e.target.blur();
+      }
+    }
   });
-  $('ed-delete').addEventListener('click', deleteCard);
+  $('ed-title').addEventListener('blur', commitTitle);
+  $('ed-done').addEventListener('click', toggleDone);
+  $('ed-more').addEventListener('click', (e) => moreMenu(e.currentTarget));
+  $('editor').addEventListener('scroll', () => {
+    const pop = $('editor').querySelector('.popup');
+    if (pop && !pop.contains(document.activeElement)) closePopup();
+  }, { passive: true });
+  $('ed-check-open').addEventListener('click', () => showCheckAdd(true));
+  $('ed-check-cancel').addEventListener('click', () => showCheckAdd(false));
   $('ed-att-add').addEventListener('click', () => $('ed-att-file').click());
   $('ed-att-file').addEventListener('change', (e) => {
     attachFiles(editing, e.target.files);
@@ -1306,6 +1746,10 @@ function wire() {
     if (e.key === 'Enter') {
       e.preventDefault();
       addChecklistItem();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      showCheckAdd(false);
     }
   });
 
