@@ -516,3 +516,14 @@ moveDlg?.querySelector('[data-close]')?.addEventListener('click', () => moveDlg.
 moveDlg?.addEventListener('click', (e) => {
   if (e.target === moveDlg) moveDlg.close();
 });
+
+// ?open=<name> (links from search and notifications): show that file.
+{
+  const want = new URLSearchParams(location.search).get('open');
+  const row = want && rows().find((r) => r.dataset.name === want);
+  if (row) {
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('fx-hl');
+    if (row.dataset.view) preview(row);
+  }
+}

@@ -45,6 +45,7 @@ type adminPage struct {
 	Restarting          bool
 	MailOK, BaseURLSet  bool
 	CertProblem         string
+	BackupProblem       string
 	SetupName, SetupURL string // setup page
 
 	// settings section
@@ -184,6 +185,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request, ws *webSe
 	if s.certs != nil {
 		p.CertProblem = s.certs.problem()
 	}
+	p.BackupProblem = s.backupProblem(time.Now())
 	s.renderAdmin(w, http.StatusOK, "adm-overview", p)
 }
 
@@ -841,6 +843,7 @@ const adminTemplates = `
 <div class="card"><h2>Setup checklist</h2><ul class="checklist">
 <li>{{if .BaseURLSet}}<span class="ok">✓</span> The server address is set{{else}}<span class="todo">!</span> <a href="{{.Prefix}}/index.php/settings/admin/general">Set the server address</a> — needed for links in emails{{end}}</li>
 {{with .CertProblem}}<li><span class="todo">!</span> <a href="{{$.Prefix}}/index.php/settings/admin/certificates">{{.}}</a></li>{{end}}
+<li>{{with .BackupProblem}}<span class="todo">!</span> <a href="{{$.Prefix}}/index.php/settings/admin/backup">{{.}}</a>{{else}}<span class="ok">✓</span> Backups are made{{end}}</li>
 <li>{{if .MailOK}}<span class="ok">✓</span> Outgoing email is set up{{else}}<span class="todo">!</span> <a href="{{.Prefix}}/index.php/settings/admin/email">Set up outgoing email</a> — for password resets, invitations and new-device notices{{end}}</li>
 <li>{{if gt .UserCount 1}}<span class="ok">✓</span> {{.UserCount}} accounts{{else}}<span class="todo">!</span> <a href="{{.Prefix}}/index.php/settings/admin/users">Create accounts</a> for the people in your workspace{{end}}</li>
 </ul></div>

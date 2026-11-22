@@ -11,6 +11,10 @@
     {
       "in": "slides/entry.js",
       "out": "internal/modules/slides/assets/slides.js"
+    },
+    {
+      "in": "boards/entry.js",
+      "out": "internal/modules/boards/assets/boards.js"
     }
   ]
 }

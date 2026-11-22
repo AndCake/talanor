@@ -305,6 +305,23 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 {{end}}
 </div>
 
+<div class="card" style="max-width:620px" id="passkeys"><h2>Passkeys</h2>
+<p class="muted">Log in without typing your password: with your fingerprint, face or the screen lock of a phone or computer, or a security key. A passkey can't be phished or guessed.</p>
+{{if .Passkeys}}<table style="margin-bottom:10px">
+{{range .Passkeys}}<tr><td class="n"><b>{{.Name}}</b><div class="muted">Added {{date .Created}}{{if .LastUse}} · last used {{date .LastUse}}{{end}}{{if .Synced}} · synced between devices{{end}}</div>
+<details><summary>Rename</summary><form method="post" class="row" action="{{$.Prefix}}/index.php/settings/user#passkeys" style="margin-top:6px"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="passkey-rename"><input type="hidden" name="passkey" value="{{.ID}}"><input type="text" name="name" value="{{.Name}}" maxlength="60" required aria-label="Name"><button class="btn small">Save</button></form></details></td>
+<td class="r"><form method="post" action="{{$.Prefix}}/index.php/settings/user#passkeys"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="passkey-delete"><input type="hidden" name="passkey" value="{{.ID}}"><button class="btn small danger">Remove</button></form></td></tr>
+{{end}}</table>{{end}}
+<form class="stack" id="passkey-add" data-endpoint="{{.Prefix}}/index.php/settings/passkeys" data-csrf="{{.CSRF}}" hidden>
+<label>Name (where it is stored)<input type="text" name="name" maxlength="60" placeholder="e.g. iPhone, YubiKey, Bitwarden" required></label>
+<label>Current password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="btn" type="submit">Add a passkey</button>
+<p class="err" hidden></p>
+</form>
+<p class="muted" id="passkey-unsupported">Passkeys need a browser that supports them and the server opened over HTTPS with its domain name.</p>
+</div>
+<script type="module" src="{{.Prefix}}/index.php/core/passkey.mjs"></script>
+
 <div class="card" id="devices"><h2>Devices</h2>
 <p class="muted">Apps that logged in with the login page get their own app password. Revoke a device to log it out.</p>
 {{if .NewAppPassword}}<div class="msg">App password for <b>{{.NewAppName}}</b> — enter it in the app together with the user name <b>{{.User.Username}}</b>. It is shown only now:<br><code style="font-size:15px;user-select:all">{{.NewAppPassword}}</code></div>{{end}}
@@ -350,6 +367,7 @@ type accountPage struct {
 	BackupLeft                 int
 	BasicPWUsed                int64
 	NewAppPassword, NewAppName string
+	Passkeys                   []passkeyInfo
 }
 
 func (s *Server) renderAccount(w http.ResponseWriter, status int, name string, p accountPage) {
@@ -554,6 +572,8 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 					page.Msg = "Two-factor authentication is off."
 				}
 			}
+		case "passkey-rename", "passkey-delete":
+			page.Msg, err = s.passkeyAction(u, r)
 		default:
 			err = errors.New("unknown action")
 		}
@@ -564,6 +584,10 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 			page.Err = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 			status = http.StatusBadRequest
 		}
+	}
+	page.Passkeys = s.listPasskeys(u.ID)
+	if m := r.URL.Query().Get("msg"); m == "The passkey was added." && page.Msg == "" && page.Err == "" {
+		page.Msg = m // after the passkey script's reload (only this fixed text)
 	}
 	if t, _ := s.totpState(u.ID); t != nil {
 		page.TOTPEnabled = t.Enabled

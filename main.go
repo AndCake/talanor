@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +48,12 @@ Usage:
   gonext module list|enable|disable [-data dir] [<module>]   (takes effect at the next start)
   gonext mail check [-data dir] [-probe]   (DNS records for the mail domain)
   gonext mail alias add|del|list [-data dir] [<address> [<username>]]
+  gonext backup [-data dir] [-to dir] [-keep n]   (a backup now; default: the folder set in Administration → Backup)
+  gonext backup list [-data dir] [<backup folder>]
+  gonext backup verify <backup>                 (check one backup: database, files)
+  gonext restore -from <backup> -data <new empty dir>
+  gonext vault decrypt -key <.vault.json> [-out dir] <file.gnv>...   (open vault files without the server;
+                passphrase asked, or $GONEXT_VAULT_PASSPHRASE)
   gonext import-nextcloud [-data dir] [-map ncuser=user,...] [-user ncuser,...] [-replace] [-dry-run] <export.json>
   gonext version
 
@@ -97,6 +104,15 @@ func main() {
 			usage()
 		}
 		mailCmd(os.Args[2], os.Args[3:])
+	case "backup":
+		backupCmd(os.Args[2:])
+	case "restore":
+		restoreCmd(os.Args[2:])
+	case "vault":
+		if len(os.Args) < 3 || os.Args[2] != "decrypt" {
+			usage()
+		}
+		vaultDecryptCmd(os.Args[3:])
 	default:
 		usage()
 	}
@@ -466,4 +482,156 @@ func importNextcloud(args []string) {
 	if *dryRun {
 		fmt.Println("Dry run: nothing was changed.")
 	}
+}
+
+func backupCmd(args []string) {
+	sub := ""
+	if len(args) > 0 && (args[0] == "list" || args[0] == "verify") {
+		sub, args = args[0], args[1:]
+	}
+	if sub == "verify" {
+		if len(args) != 1 {
+			usage()
+		}
+		info, err := server.VerifyBackup(args[0])
+		if err != nil {
+			log.Fatalf("%s: %v", args[0], err)
+		}
+		fmt.Printf("%s is fine: %d accounts, %d files (%d bytes), made %s\n", info.Name, info.Users, info.Files, info.Bytes,
+			time.Unix(info.Created, 0).Format("2006-01-02 15:04"))
+		return
+	}
+	fs := flag.NewFlagSet("backup", flag.ExitOnError)
+	data := fs.String("data", defaultDataDir(), "data directory")
+	to := fs.String("to", "", "backup folder (default: the one set in Administration → Backup)")
+	keep := fs.Int("keep", 0, "backups to keep in the folder (default: as set in Administration, or all)")
+	fs.Parse(args)
+	srv, err := server.New(server.Config{DataDir: *data, Logger: log.New(os.Stderr, "", 0)})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer srv.Close()
+	dir := *to
+	if dir == "" {
+		dir = srv.Setting("backup.dir")
+	}
+	if sub == "list" && fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	if dir == "" {
+		log.Fatal("no backup folder: give -to or set one in Administration → Backup")
+	}
+	if sub == "list" {
+		list, err := server.ListBackups(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, b := range list {
+			fmt.Printf("%s  %6d files  %12d bytes  %12d new\n", b.Name, b.Files, b.Bytes, b.Copied)
+		}
+		return
+	}
+	n := *keep
+	if n == 0 && *to == "" {
+		n, _ = strconv.Atoi(srv.Setting("backup.keep"))
+	}
+	info, err := srv.BackupTo(context.Background(), dir, n)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s: %d files, %d bytes (%d new) in %s\n", filepath.Join(dir, info.Name), info.Files, info.Bytes, info.Copied, info.Duration)
+}
+
+func restoreCmd(args []string) {
+	fs := flag.NewFlagSet("restore", flag.ExitOnError)
+	from := fs.String("from", "", "backup to restore (a gonext-YYYYMMDD-HHMMSS folder)")
+	data := fs.String("data", "", "new, empty data directory")
+	fs.Parse(args)
+	if *from == "" || *data == "" || fs.NArg() != 0 {
+		usage()
+	}
+	info, err := server.RestoreBackup(*from, *data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("restored %s (%d accounts, %d files) into %s\nstart the server with: gonext serve -data %s\n", info.Name, info.Users, info.Files, *data, *data)
+}
+
+func vaultDecryptCmd(args []string) {
+	fs := flag.NewFlagSet("vault decrypt", flag.ExitOnError)
+	keyFile := fs.String("key", "", "the vault's key file (.vault.json in the Vault folder)")
+	outDir := fs.String("out", ".", "folder for the decrypted files")
+	fs.Parse(args)
+	if *keyFile == "" || fs.NArg() == 0 {
+		usage()
+	}
+	cfg, err := os.ReadFile(*keyFile)
+	if err != nil {
+		log.Fatal(err)
+	}
+	pass := os.Getenv("GONEXT_VAULT_PASSPHRASE")
+	if pass == "" {
+		fmt.Fprint(os.Stderr, "Vault passphrase: ")
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		pass = string(b)
+	}
+	dk, err := server.UnlockVault(cfg, pass)
+	if err != nil {
+		log.Fatal(err)
+	}
+	failed := false
+	for _, in := range fs.Args() {
+		if err := decryptOne(dk, in, *outDir); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", in, err)
+			failed = true
+		}
+	}
+	if failed {
+		os.Exit(1)
+	}
+}
+
+func decryptOne(dk []byte, in, outDir string) error {
+	f, err := os.Open(in)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h, err := server.DecryptVaultFile(dk, f, nil)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(filepath.Clean("/" + strings.ReplaceAll(h.Name, "\\", "/")))
+	if name == "/" || name == "." || name == "" {
+		name = filepath.Base(in) + ".out"
+	}
+	target := filepath.Join(outDir, name)
+	if _, err := os.Stat(target); err == nil {
+		return fmt.Errorf("%s exists already", target)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := server.DecryptVaultFile(dk, f, out); err != nil {
+		out.Close()
+		os.Remove(target)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if h.Mtime > 0 {
+		t := time.Unix(h.Mtime, 0)
+		os.Chtimes(target, t, t)
+	}
+	fmt.Printf("%s -> %s\n", in, target)
+	return nil
 }

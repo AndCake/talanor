@@ -92,8 +92,10 @@ type peer struct {
 	key     clientKey
 	pc      *webrtc.PeerConnection
 	up      *webrtc.RTPTransceiver // receives the screen
+	cam     *webrtc.RTPTransceiver // receives the camera
 	muted   bool
 	screen  bool // sharing the screen
+	camera  bool // camera on
 	joined  int64
 	offered bool // an offer was sent at least once
 	force   bool // make an offer even without track changes (the browser changed direction)
@@ -104,7 +106,7 @@ type peer struct {
 type fwdTrack struct {
 	owner *peer
 	local *webrtc.TrackLocalStaticRTP
-	video bool
+	video bool        // screen or camera
 	ssrc  webrtc.SSRC // of the owner's incoming track (for key frame requests)
 }
 
@@ -206,6 +208,7 @@ type Participant struct {
 	User   int64 `json:"user"`
 	Muted  bool  `json:"muted,omitempty"`
 	Screen bool  `json:"screen,omitempty"`
+	Camera bool  `json:"camera,omitempty"`
 	Joined int64 `json:"joined"`
 }
 
@@ -219,7 +222,7 @@ type HuddleState struct {
 func (h *huddle) state() HuddleState {
 	st := HuddleState{Room: h.room, Since: h.since, Participants: []Participant{}}
 	for p := range h.peers {
-		st.Participants = append(st.Participants, Participant{User: p.key.user, Muted: p.muted, Screen: p.screen, Joined: p.joined})
+		st.Participants = append(st.Participants, Participant{User: p.key.user, Muted: p.muted, Screen: p.screen, Camera: p.camera, Joined: p.joined})
 	}
 	sortParticipants(st.Participants)
 	return st
@@ -290,9 +293,12 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 	}
 	recv := webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}
 	_, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, recv)
-	var up *webrtc.RTPTransceiver
+	var up, cam *webrtc.RTPTransceiver
 	if err == nil {
 		up, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, recv)
+	}
+	if err == nil {
+		cam, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, recv)
 	}
 	if err != nil {
 		pc.Close()
@@ -305,7 +311,7 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 		h = &huddle{room: room.ID, since: nowMS(), peers: map[*peer]bool{}, tracks: map[string]*fwdTrack{}, people: map[int64]bool{}}
 		s.huddles[room.ID] = h
 	}
-	p := &peer{h: h, key: key, pc: pc, up: up, joined: nowMS()}
+	p := &peer{h: h, key: key, pc: pc, up: up, cam: cam, joined: nowMS()}
 	h.peers[p] = true
 	h.people[uid] = true
 	s.byClient[key] = p
@@ -320,8 +326,8 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 			go s.leavePeer(p, "connection")
 		}
 	})
-	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		s.forward(p, remote)
+	pc.OnTrack(func(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		s.forward(p, remote, receiver)
 	})
 	s.signalLocked(h)
 	st := h.state()
@@ -337,15 +343,21 @@ func (s *sfu) join(uid int64, client string, room *Room) error {
 	return nil
 }
 
-// forward copies a participant's microphone or screen to everyone else.
-func (s *sfu) forward(p *peer, remote *webrtc.TrackRemote) {
+// forward copies a participant's microphone, camera or screen to everyone
+// else. The stream id tells the browsers what it is: u<user> for the
+// microphone, c<user> for the camera, s<user> for the screen.
+func (s *sfu) forward(p *peer, remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
 	video := remote.Kind() == webrtc.RTPCodecTypeVideo
-	id := "a"
+	id, stream := "a", "u"
 	if video {
-		id = "v"
+		id, stream = "v", "s"
+		if p.cam != nil && p.cam.Receiver() == receiver {
+			id, stream = "c", "c"
+		}
 	}
-	id += strconv.FormatInt(p.key.user, 10) + "-" + p.key.client
-	local, err := webrtc.NewTrackLocalStaticRTP(remote.Codec().RTPCodecCapability, id, "u"+strconv.FormatInt(p.key.user, 10))
+	uid := strconv.FormatInt(p.key.user, 10)
+	id += uid + "-" + p.key.client
+	local, err := webrtc.NewTrackLocalStaticRTP(remote.Codec().RTPCodecCapability, id, stream+uid)
 	if err != nil {
 		return
 	}
@@ -431,9 +443,10 @@ func (s *sfu) signalLocked(h *huddle) {
 	}
 }
 
-// offerEvent tells the browser which transceiver takes its screen.
+// offerEvent tells the browser which transceivers take its screen and
+// its camera.
 func (p *peer) offerEvent(sdp any) map[string]any {
-	return map[string]any{"room": p.h.room, "sdp": sdp, "video": p.up.Mid()}
+	return map[string]any{"room": p.h.room, "sdp": sdp, "video": p.up.Mid(), "camera": p.cam.Mid()}
 }
 
 // readRTCP handles the viewers' feedback on a forwarded track: requests
@@ -533,19 +546,39 @@ func (s *sfu) mute(uid int64, client string, room int64, muted bool) error {
 // screen records that a participant started or stopped sharing the
 // screen. Starting needs a new offer: the browser now sends video.
 func (s *sfu) screen(uid int64, client string, room int64, on bool) error {
+	return s.video(uid, client, room, on, false)
+}
+
+// camera records that a participant turned the camera on or off.
+func (s *sfu) camera(uid int64, client string, room int64, on bool) error {
+	return s.video(uid, client, room, on, true)
+}
+
+func (s *sfu) video(uid int64, client string, room int64, on, camera bool) error {
 	s.mu.Lock()
 	p, err := s.peer(uid, client, room)
 	if err != nil {
 		s.mu.Unlock()
+		if camera {
+			return errors.New("join the huddle to turn on your camera")
+		}
 		return errors.New("join the huddle to share your screen")
 	}
-	p.screen = on
+	if camera {
+		p.camera = on
+	} else {
+		p.screen = on
+	}
 	if on {
 		p.force = true
 		s.signalLocked(p.h)
-		for _, t := range p.h.tracks {
-			if t.owner == p && t.video {
-				t.keyFrame() // sharing again on the same track
+		prefix := "v"
+		if camera {
+			prefix = "c"
+		}
+		for id, t := range p.h.tracks {
+			if t.owner == p && t.video && strings.HasPrefix(id, prefix) {
+				t.keyFrame() // on again on the same track
 			}
 		}
 	}

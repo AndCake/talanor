@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -211,6 +209,8 @@ func (s *Server) handleOCS(w http.ResponseWriter, r *http.Request, ver int, p st
 			"exact": map[string]any{"users": []any{}, "groups": []any{}, "remotes": []any{}},
 			"users": []any{}, "groups": []any{}, "remotes": []any{},
 		})
+	case strings.HasPrefix(p, "/apps/notifications/api/v1/notifications"), strings.HasPrefix(p, "/apps/notifications/api/v2/notifications"):
+		s.ocsNotifications(w, r, ver, u, strings.TrimPrefix(p[len("/apps/notifications/api/v1/notifications"):], "/"))
 	case strings.HasPrefix(p, "/apps/notifications/api/") && r.Method == http.MethodGet:
 		s.ocsOK(w, r, ver, []any{})
 	case strings.HasPrefix(p, "/hovercard/v1/"):
@@ -223,9 +223,9 @@ func (s *Server) handleOCS(w http.ResponseWriter, r *http.Request, ver int, p st
 	case p == "/apps/dav/api/v1/direct":
 		s.ocsDirectLink(w, r, ver, u)
 	case p == "/search/providers":
-		s.ocsOK(w, r, ver, []any{map[string]any{"id": "files", "appId": "files", "name": "Files", "icon": "", "order": 5, "triggers": []string{"files"}, "filters": map[string]any{"term": "string"}}})
-	case strings.HasPrefix(p, "/search/providers/"):
-		s.ocsUnifiedSearch(w, r, ver, u, strings.TrimPrefix(p, "/search/providers/"))
+		s.ocsOK(w, r, ver, s.ocsSearchProviders(u))
+	case strings.HasPrefix(p, "/search/providers/") && strings.HasSuffix(p, "/search"):
+		s.ocsProviderSearch(w, r, ver, u, strings.TrimSuffix(strings.TrimPrefix(p, "/search/providers/"), "/search"))
 	default:
 		s.ocsError(w, r, ver, http.StatusNotFound, 998, "Invalid query, please check the syntax. API specifications are here: http://www.freedesktop.org/wiki/Specifications/open-collaboration-services.")
 	}
@@ -314,6 +314,7 @@ func (s *Server) capabilities(r *http.Request, u *User) map[string]any {
 				"logoheader":           base + "/core/img/logo/logo.svg",
 				"favicon":              base + "/core/img/logo/logo.svg",
 			},
+			"notifications":  s.notifyCapability(),
 			"user_status":    map[string]any{"enabled": false, "restore": false, "supports_emoji": false},
 			"weather_status": map[string]any{"enabled": false},
 		},
@@ -367,53 +368,3 @@ func (s *Server) userData(u *User) map[string]any {
 }
 
 // ocsUnifiedSearch implements the "files" provider of the unified search.
-func (s *Server) ocsUnifiedSearch(w http.ResponseWriter, r *http.Request, ver int, u *User, rest string) {
-	provider := strings.TrimSuffix(rest, "/search")
-	if provider != "files" || !strings.HasSuffix(rest, "/search") {
-		s.ocsOK(w, r, ver, map[string]any{"name": provider, "isPaginated": false, "entries": []any{}, "cursor": nil})
-		return
-	}
-	q := r.URL.Query()
-	term := strings.TrimSpace(q.Get("term"))
-	limit, err := strconv.Atoi(q.Get("limit"))
-	if err != nil || limit <= 0 || limit > 200 {
-		limit = 25
-	}
-	offset, _ := strconv.Atoi(q.Get("cursor"))
-	entries := []any{}
-	if term != "" {
-		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term)
-		files, err := collectFiles(s.db.Query(`SELECT `+fileCols+` FROM files WHERE user_id=? AND path != '' AND name LIKE ? ESCAPE '\'
-			ORDER BY mtime DESC LIMIT ? OFFSET ?`, u.ID, "%"+esc+"%", limit, offset))
-		if err != nil {
-			s.ocsError(w, r, ver, http.StatusInternalServerError, 996, "Search failed")
-			return
-		}
-		base := s.baseURL(r)
-		for _, fi := range files {
-			dir := path.Dir("/" + fi.Path)
-			icon := "icon-filetype-file"
-			if fi.IsDir {
-				icon = "icon-folder"
-			}
-			thumb := ""
-			if s.canPreview(fi) {
-				thumb = base + "/index.php/core/preview?x=32&y=32&fileId=" + strconv.FormatInt(fi.ID, 10)
-			}
-			entries = append(entries, map[string]any{
-				"thumbnailUrl": thumb,
-				"title":        fi.Name,
-				"subline":      "in " + strings.TrimPrefix(dir, "/"),
-				"resourceUrl":  base + "/index.php/f/" + strconv.FormatInt(fi.ID, 10),
-				"icon":         icon,
-				"rounded":      false,
-				"attributes":   map[string]any{"fileId": strconv.FormatInt(fi.ID, 10), "path": "/" + fi.Path},
-			})
-		}
-	}
-	var cursor any
-	if len(entries) == limit {
-		cursor = offset + limit
-	}
-	s.ocsOK(w, r, ver, map[string]any{"name": "Files", "isPaginated": true, "entries": entries, "cursor": cursor})
-}

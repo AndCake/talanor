@@ -99,11 +99,21 @@ type Server struct {
 	// memberModules are the modules limited accounts may use.
 	memberModules map[string]bool
 
-	settings    settingsStore
-	certs       *certManager // nil without Let's Encrypt certificates
-	setupMu     sync.Mutex   // first account
-	restartOnce sync.Once
-	restart     chan struct{}
+	settings        settingsStore
+	certs           *certManager // nil without Let's Encrypt certificates
+	setupMu         sync.Mutex   // first account
+	restartOnce     sync.Once
+	restart         chan struct{}
+	photoKick       chan struct{} // new or changed pictures to index
+	notifyOn        bool          // the notifications module is on
+	reminders       reminderState
+	navBadges       []navBadge // counts shown on app bar icons
+	backup          backupState
+	textKick        chan struct{} // new or changed files for the search index
+	searchProviders []SearchProvider
+	passkeys        passkeyChallenges
+	scanned         chan struct{} // closed after Run's first scan of the files
+	scannedOnce     sync.Once
 }
 
 func New(cfg Config) (*Server, error) {
@@ -120,7 +130,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{})}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, previewSem: make(chan struct{}, 4), restart: make(chan struct{}), photoKick: make(chan struct{}, 1), textKick: make(chan struct{}, 1), scanned: make(chan struct{})}
 	s.events = newEventBus(s.log.Printf)
 	fail := func(err error) (*Server, error) {
 		db.Close()
@@ -134,6 +144,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.coreSettings()
 	s.certSettings()
+	s.backupSettings()
 	s.refreshLive()
 	if base := s.configuredBaseURL(); base != "" {
 		if err := validBaseURL(base); err != nil {
@@ -184,9 +195,11 @@ func (s *Server) Run(ctx context.Context) {
 	if s.certs != nil {
 		go s.certs.run(ctx)
 	}
+	go s.backupLoop(ctx)
 	s.runJobs(ctx)
 	s.rescanAll()
 	s.fixDirMtimesOnce()
+	s.scannedOnce.Do(func() { close(s.scanned) })
 	cleanup := time.NewTicker(time.Hour)
 	defer cleanup.Stop()
 	var rescan <-chan time.Time
@@ -363,6 +376,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePublicDAV(w, r, p)
 	case p == "/login":
 		s.handleWebLogin(w, r)
+	case p == "/login/passkey":
+		s.handlePasskeyLogin(w, r)
+	case p == "/settings/passkeys":
+		s.handlePasskeyRegister(w, r)
+	case p == "/core/passkey.mjs":
+		s.handleWebAsset(w, r, "passkey.mjs")
 	case p == "/login/forgot":
 		s.handleForgot(w, r)
 	case strings.HasPrefix(p, "/login/reset/"):

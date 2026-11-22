@@ -2,6 +2,7 @@ package server
 
 import (
 	"html/template"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,10 @@ const (
 	iconContacts  = `<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c.6-3.6 3.7-5.8 7.5-5.8s6.9 2.2 7.5 5.8"/>`
 	iconTasks     = `<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.2 2.8 2.8L16.2 9"/>`
 	iconAdmin     = `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>`
+	iconPhotos    = `<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m3.5 17 5-5 4 4 3-3 5 5"/>`
+	iconBell      = `<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>`
+	iconSearch    = `<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>`
+	iconVault     = `<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/>`
 	iconPasswords = `<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/>`
 )
 
@@ -30,7 +35,15 @@ func navLinks(prefix, active string, items []NavItem) template.HTML {
 		if icon == "" {
 			icon = iconApp
 		}
-		b.WriteString(`><svg viewBox="0 0 24 24" aria-hidden="true">` + icon + `</svg><span class="lbl" aria-hidden="true">` + title + "</span></a>\n")
+		b.WriteString(`><svg viewBox="0 0 24 24" aria-hidden="true">` + icon + `</svg><span class="lbl" aria-hidden="true">` + title + "</span>")
+		if n.Count > 0 {
+			c := strconv.Itoa(n.Count)
+			if n.Count > 99 {
+				c = "99+"
+			}
+			b.WriteString(`<span class="cnt" aria-hidden="true">` + c + `</span><span class="vh"> (` + c + ` new)</span>`)
+		}
+		b.WriteString("</a>\n")
 	}
 	return template.HTML(b.String())
 }

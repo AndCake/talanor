@@ -277,7 +277,7 @@ func TestHuddleScreenShare(t *testing.T) {
 	}
 	select {
 	case id := <-seen:
-		if id != fmt.Sprintf("u%d", alice.me.ID) {
+		if id != fmt.Sprintf("s%d", alice.me.ID) {
 			t.Fatalf("stream id %q", id)
 		}
 	case <-time.After(20 * time.Second):

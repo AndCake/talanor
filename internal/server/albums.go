@@ -79,24 +79,45 @@ func (s *Server) listAlbums(uid int64) ([]*album, error) {
 	return out, rows.Err()
 }
 
-// albumItems returns the album's files that are still visible to the owner,
-// most recently added first.
+// albumItems returns the album's files, most recently added first. Each
+// file is looked up as seen by the member who added it (v is the owner's
+// view); files added by people the album is no longer shared with, or that
+// they can no longer see, are left out.
 func (s *Server) albumItems(v *view, a *album) []albumItem {
-	rows, err := s.db.Query(`SELECT file_id, added FROM album_files WHERE album_id=? ORDER BY added DESC, file_id DESC`, a.ID)
+	rows, err := s.db.Query(`SELECT file_id, added, added_by FROM album_files WHERE album_id=? ORDER BY added DESC, file_id DESC`, a.ID)
 	if err != nil {
 		return nil
 	}
-	type ref struct{ id, added int64 }
+	type ref struct{ id, added, by int64 }
 	var refs []ref
 	for rows.Next() {
 		var r ref
-		rows.Scan(&r.id, &r.added)
+		rows.Scan(&r.id, &r.added, &r.by)
 		refs = append(refs, r)
 	}
 	rows.Close()
+	var members map[int64]bool
+	views := map[int64]*view{}
 	var out []albumItem
 	for _, r := range refs {
-		if n, err := v.nodeByID(r.id); err == nil && n != nil && !n.fi.IsDir {
+		rv := v
+		if r.by != 0 && r.by != a.UserID {
+			if members == nil {
+				members = s.albumMembers(a)
+			}
+			if !members[r.by] {
+				continue
+			}
+			if rv = views[r.by]; rv == nil {
+				bu, err := s.userByID(r.by)
+				if err != nil {
+					continue
+				}
+				rv = s.userView(bu)
+				views[r.by] = rv
+			}
+		}
+		if n, err := rv.nodeByID(r.id); err == nil && n != nil && !n.fi.IsDir {
 			out = append(out, albumItem{n: n, added: r.added})
 		}
 	}
@@ -451,7 +472,7 @@ func (s *Server) albumItemRequest(w http.ResponseWriter, r *http.Request, u *Use
 		return
 	}
 	v := s.userView(u)
-	n, err := v.nodeByID(fid)
+	n, err := s.albumItemNode(a, fid) // also pictures that members added
 	if err != nil || n == nil {
 		davError(w, http.StatusNotFound, "File not found")
 		return

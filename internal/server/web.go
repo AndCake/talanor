@@ -245,6 +245,9 @@ header nav a{flex:none}
 @media (max-width:900px){header{gap:10px}header nav a{min-width:50px}header .me-name{display:none}}
 @media (max-width:640px){td.hide{display:none}header{gap:6px;padding:0 10px}header b{font-size:15px;margin-right:0}header nav a{min-width:42px;padding:0 3px}header nav .lbl{display:none}header nav svg,header nav a:hover svg{transform:none!important}header a.me{padding:3px}header button{padding:4px 8px;font-size:12px}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 @media (max-width:400px){header b{display:none}}
+@media (display-mode:standalone),(display-mode:fullscreen){header nav[aria-label=Apps]{display:none}}
+header nav .cnt{position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>{{block "head" .}}{{end}}{{.Head}}</head><body>
 {{if .User}}<header><b>{{.Server}}</b>
 <nav aria-label="Apps">{{navlinks .Prefix .Nav .NavItems}}</nav>
@@ -301,11 +304,16 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <p class="muted">Log in to manage your files, calendars, contacts and passwords.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/login">
 <input type="hidden" name="redirect_url" value="{{.Redirect}}">
-<label>Username<input type="text" name="user" autocomplete="username" autocapitalize="none" required autofocus></label>
+<label>Username<input type="text" name="user" autocomplete="username webauthn" autocapitalize="none" required autofocus></label>
 <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
 <button class="btn" type="submit">Log in</button>
 </form>
+<div id="passkey-login" data-endpoint="{{.Prefix}}/index.php/login/passkey" data-redirect="{{.Redirect}}" hidden>
+<div class="row" style="margin:14px 0 4px;color:var(--muted);font-size:13px"><span style="flex:1;border-top:1px solid var(--line)"></span>or<span style="flex:1;border-top:1px solid var(--line)"></span></div>
+<button class="btn light" type="button" style="width:100%">Log in with a passkey</button>
+<p class="err" hidden style="margin-top:10px"></p></div>
 <p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p></div>
+<script type="module" src="{{.Prefix}}/index.php/core/passkey.mjs"></script>
 {{template "bottom" .}}{{end}}
 
 {{define "login2fa"}}{{template "top" .}}
@@ -500,6 +508,13 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		if s.webSessionFromRequest(r) != nil {
 			http.Redirect(w, r, safeRedirect(s.prefix, redirect), http.StatusSeeOther)
 			return
+		}
+		// After a passkey that did not verify the user: the code is asked.
+		if ch := r.URL.Query().Get("challenge"); ch != "" {
+			if p := s.logins.get(ch, "web"); p != nil && p.needCode {
+				s.renderWeb(w, http.StatusOK, "login2fa", webPage{Title: "Log in", Challenge: ch})
+				return
+			}
 		}
 		s.renderWeb(w, http.StatusOK, "login", webPage{Title: "Log in", Redirect: redirect, Msg: r.URL.Query().Get("msg")})
 		return
