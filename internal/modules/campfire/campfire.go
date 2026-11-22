@@ -65,7 +65,7 @@ func New(opts ...Options) server.Module {
 }
 
 func (m *Module) Info() server.ModuleInfo {
-	return server.ModuleInfo{ID: "campfire", Name: "Campfire",
+	return server.ModuleInfo{ID: "campfire", Name: "Chat",
 		Description: "Group chat with rooms, mentions, notifications and voice huddles; invite links for chat-only members"}
 }
 
