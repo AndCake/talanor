@@ -327,15 +327,17 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <p class="muted"><a href="{{.Prefix}}/index.php/login">Cancel</a></p></div>
 {{template "bottom" .}}{{end}}
 
+{{define "pwswitch"}}{{if .BW}}<select class="pw-switch" aria-label="Switch between Passwords and Bitwarden"><option value="passwords">Passwords</option><option value="bitwarden"{{if eq .View "bitwarden"}} selected{{end}}>Bitwarden</option></select>{{else}}Passwords{{end}}{{end}}
 {{define "passwords"}}{{template "top" .}}
-<div id="pw-app" data-csrf="{{.CSRF}}" data-api="{{.Prefix}}/index.php/apps/passwords/api/1.0/" data-setup="{{.Prefix}}/index.php/apps/passwords/setup" data-enabled="{{if .Enabled}}1{{else}}0{{end}}">
+<div id="pw-app" data-view="{{.View}}" data-csrf="{{.CSRF}}" data-api="{{.Prefix}}/index.php/apps/passwords/api/1.0/" data-setup="{{.Prefix}}/index.php/apps/passwords/setup" data-enabled="{{if .Enabled}}1{{else}}0{{end}}">
 <noscript><div class="err">The Passwords page needs JavaScript: your passwords are decrypted in the browser, never on the server.</div></noscript>
 <div id="pw-loading" class="card muted">Loading…</div>
 
 <div id="pw-setup" class="pw-gate" hidden>
 <div class="pw-gate-card">
 <div class="pw-lockicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
-<h1>Set up Passwords</h1>
+<h1>{{template "pwswitch" .}}</h1>
+<h2 class="pw-gatetitle">Set up Passwords</h2>
 <p>Your passwords are end-to-end encrypted: this page and your devices encrypt them with a <b>master password</b> before they are stored. The server never sees it. The Passwords app and the Murena backup app need this to be set up.</p>
 <p class="pw-warn"><b>If you forget the master password, your passwords and device backups cannot be recovered.</b></p>
 <form id="setup-form" class="stack">
@@ -349,7 +351,8 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <div id="pw-unlock" class="pw-gate" hidden>
 <div class="pw-gate-card">
 <div class="pw-lockicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
-<h1>Passwords are locked</h1>
+<h1>{{template "pwswitch" .}}</h1>
+<h2 class="pw-gatetitle">Passwords are locked</h2>
 <p class="muted" id="unlock-hint">Enter your master password to unlock.</p>
 <div id="pw-msg" class="msg" hidden></div>
 <form id="unlock-form" class="stack">
@@ -362,12 +365,12 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <div id="pw-vault" hidden>
 <div class="pw-shell" id="pw-shell">
 <aside class="pw-side">
-<div class="pw-brand"><span class="pw-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>Passwords</div>
+<div class="pw-brand"><span class="pw-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>{{template "pwswitch" .}}</div>
 <nav id="pw-nav" aria-label="Categories"></nav>
 <div class="pw-side-foot">
 <button class="pw-navbtn" id="pw-import-open" type="button"><span class="ic" data-ic="import"></span>Import…</button>
 <button class="pw-navbtn" id="pw-export-open" type="button" title="Download all passwords as an unencrypted CSV file"><span class="ic" data-ic="export"></span>Export…</button>
-<a class="pw-navbtn" href="#pw-settings"><span class="ic" data-ic="gear"></span>Settings</a>
+<button class="pw-navbtn" id="pw-settings-open" type="button"><span class="ic" data-ic="gear"></span>Settings</button>
 <button class="pw-navbtn" id="pw-lock" type="button"><span class="ic" data-ic="lock"></span>Lock</button>
 </div>
 </aside>
@@ -445,30 +448,26 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 
 <div class="pw-toast" id="pw-toast" role="status" aria-live="polite" hidden></div>
 
-<div class="pw-settings" id="pw-settings">
-<h2>Settings</h2>
-<p class="muted">This vault is used by the Nextcloud Passwords app and for Murena device backups. It is separate from the Bitwarden vault at the bottom of this page.</p>
-<div class="card"><details id="cm-details"><summary>Change master password</summary>
+<dialog id="pw-settings" class="pw-dialog" aria-labelledby="st-title">
+<form method="dialog" class="pw-dhead"><h2 id="st-title">Settings</h2><button class="pw-x" aria-label="Close"></button></form>
+<p class="muted">This vault is used by the Nextcloud Passwords app and for Murena device backups.</p>
+<details id="cm-details"><summary>Change master password</summary>
 <form id="cm-form" class="stack" style="margin-top:12px;max-width:420px">
 <label>Current master password<input type="password" id="cm-old" autocomplete="current-password" required></label>
 <label>New master password<input type="password" id="cm-new" autocomplete="new-password" minlength="8" maxlength="128" required></label>
 <label>Repeat new master password<input type="password" id="cm-repeat" autocomplete="new-password" minlength="8" maxlength="128" required></label>
 <button class="btn" id="cm-btn" type="submit">Change</button>
-</form></details></div>
-</div>
-</div>
-
-{{if .Enabled}}
-<div class="card" style="max-width:520px"><details><summary>Reset Passwords</summary>
+</form></details>
+{{if .Enabled}}<details style="margin-top:14px"><summary>Reset Passwords</summary>
 <p class="muted">Deletes all stored passwords, folders and the encryption setup, including the Murena backup key. Existing device backups can no longer be restored afterwards. Use this if you forgot the master password.</p>
 <form id="reset-form" method="post" class="stack" action="{{.Prefix}}/index.php/apps/passwords/">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="reset">
 <label>Type RESET to confirm<input type="text" name="confirm" required></label>
-<button class="btn danger" type="submit">Delete everything</button></form></details></div>
-{{end}}
+<button class="btn danger" type="submit">Delete everything</button></form></details>{{end}}
+</dialog>
 </div>
-{{with .BW}}<div class="card" id="bitwarden" style="max-width:620px">
-<h1>Bitwarden</h1>
+{{with .BW}}<div id="pw-bitwarden" class="card" style="max-width:620px" hidden>
+<h1 class="pw-bwhead">{{template "pwswitch" $}}</h1>
 <p>Use the official Bitwarden apps (Android, iOS, browser extensions, desktop) with this server. They encrypt your passwords on the device with a <b>master password</b>; the server never sees it.</p>
 {{if .Vault}}
 <p>Your vault is set up for <b>{{.Email}}</b> ({{.Items}} items).</p>
@@ -478,7 +477,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <td class="r"><form method="post" style="margin:0"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-revoke"><input type="hidden" name="device" value="{{.Identifier}}"><button class="btn small light" type="submit">Log out</button></form></td></tr>{{end}}</tbody></table>
 {{else}}<p class="muted">No device is logged in.</p>{{end}}
 <details style="margin-top:14px"><summary>Reset Bitwarden vault</summary>
-<p class="muted">Deletes all items and folders in the Bitwarden vault and logs out every device. Use this if you forgot the master password. The Nextcloud Passwords vault above is not affected.</p>
+<p class="muted">Deletes all items and folders in the Bitwarden vault and logs out every device. Use this if you forgot the master password. The Passwords vault is not affected.</p>
 <form method="post" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-reset">
 <label>Type RESET to confirm<input type="text" name="confirm" required></label>
 <button class="btn danger" type="submit">Delete Bitwarden vault</button></form></details>
@@ -498,6 +497,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <button class="btn" type="submit">Enable Bitwarden</button></form>
 {{end}}
 </div>{{end}}
+</div>
 <script type="module" src="{{.Prefix}}/index.php/apps/passwords/js/passwords.mjs"></script>
 {{template "bottom" .}}{{end}}
 `))
@@ -514,6 +514,7 @@ type webPage struct {
 	Enabled bool
 	Count   int
 	BW      *bwPage
+	View    string // "bitwarden" opens that panel
 }
 
 type bwPage struct {
@@ -739,14 +740,17 @@ func (s *Server) handleWebPasswords(w http.ResponseWriter, r *http.Request) {
 				page.Msg = "All passwords and the encryption setup were deleted."
 			}
 		case "bw-enable":
+			page.View = "bitwarden"
 			if _, err = s.EnableBitwardenSignup(ws.user); err == nil {
 				page.Msg = "Bitwarden registration is open for 15 minutes."
 			}
 		case "bw-revoke":
+			page.View = "bitwarden"
 			if err = s.RevokeBitwardenDevice(uid, r.FormValue("device")); err == nil {
 				page.Msg = "The device was logged out."
 			}
 		case "bw-reset":
+			page.View = "bitwarden"
 			if r.FormValue("confirm") != "RESET" {
 				err = errors.New("type RESET to confirm")
 			} else if err = s.ResetBitwarden(uid); err == nil {

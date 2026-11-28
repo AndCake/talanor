@@ -215,7 +215,7 @@ function lock(text) {
   $("pw-view").replaceChildren();
   $("pw-nav").replaceChildren();
   closeImport(true);
-  for (const id of ["pw-import", "pw-export"]) if ($(id).open) $(id).close();
+  for (const id of ["pw-import", "pw-export", "pw-settings"]) if ($(id).open) $(id).close();
   clipboardClear();
   $("pw-shell").classList.remove("detail");
   editing = false;
@@ -236,6 +236,7 @@ async function changeMaster(oldPw, newPw, repeat) {
   session = null; // the server ended all sessions
   for (const id of ["cm-old", "cm-new", "cm-repeat"]) $(id).value = "";
   $("cm-details").open = false;
+  $("pw-settings").close();
   await unlock(newPw);
   message("The master password was changed. Use the new one on all your devices.");
 }
@@ -920,3 +921,17 @@ decorateIcons();
 await sodium.ready;
 C = createCrypto(sodium);
 show(app.dataset.enabled === "1" ? "pw-unlock" : "pw-setup");
+
+$("pw-settings-open").addEventListener("click", () => $("pw-settings").showModal());
+
+// Passwords <-> Bitwarden switch (the dropdown in the title)
+function applyView(view) {
+  const app = $("pw-app");
+  if (view === "bitwarden" && !$("pw-bitwarden")) view = "passwords";
+  app.classList.toggle("bw", view === "bitwarden");
+  if ($("pw-bitwarden")) $("pw-bitwarden").hidden = view !== "bitwarden";
+  for (const sel of document.querySelectorAll(".pw-switch")) sel.value = view;
+  history.replaceState(null, "", view === "bitwarden" ? "#bitwarden" : location.pathname + location.search);
+}
+for (const sel of document.querySelectorAll(".pw-switch")) sel.addEventListener("change", () => applyView(sel.value));
+applyView($("pw-app").dataset.view === "bitwarden" || location.hash === "#bitwarden" ? "bitwarden" : "passwords");
