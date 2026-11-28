@@ -172,8 +172,11 @@ END:VTODO`), nil, 201)
 	mustNotContain(t, page, "secret.txt") // bob's
 	page = anon.expect("GET", "/index.php/apps/search/?q=zzzunknown", "", ck, 200)
 	mustContain(t, page, "Nothing found")
+	// The search field is on the dashboard, so the app bar has no search icon.
 	page = anon.expect("GET", "/index.php/apps/files/", "", ck, 200)
-	mustContain(t, page, `/index.php/apps/search/`)
+	mustNotContain(t, page, `aria-label="Search"`)
+	page = anon.expect("GET", "/index.php/apps/dashboard/", "", ck, 200)
+	mustContain(t, page, `action="/index.php/apps/search/"`, `id="db-q"`)
 
 	// Mobile apps: providers and their results.
 	b := e.expect("GET", "/ocs/v2.php/search/providers?format=json", "", nil, 200)

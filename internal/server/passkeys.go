@@ -262,7 +262,7 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, err)
 			return
 		}
-		if u.Limited && strings.HasSuffix(redirect, "/apps/files/") {
+		if u.Limited && (strings.HasSuffix(redirect, "/apps/files/") || strings.HasSuffix(redirect, "/index.php/")) {
 			redirect = s.memberHome()
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"location": redirect})

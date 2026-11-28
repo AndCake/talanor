@@ -550,7 +550,7 @@ func (s *Server) newWebPage(ws *webSession, title, nav string) webPage {
 
 func safeRedirect(prefix, target string) string {
 	if target == "" || !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.Contains(target, "\\") {
-		return prefix + "/index.php/apps/files/"
+		return prefix + "/index.php/" // the start page (dashboard or Files)
 	}
 	return target
 }
@@ -561,11 +561,7 @@ func (s *Server) handleWebRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ws := s.webSessionFromRequest(r); ws != nil {
-		home := s.prefix + "/index.php/apps/files/"
-		if ws.user.Limited {
-			home = s.memberHome()
-		}
-		http.Redirect(w, r, home, http.StatusSeeOther)
+		http.Redirect(w, r, s.homeURL(ws.user), http.StatusSeeOther)
 		return
 	}
 	s.handleWebLogin(w, r)

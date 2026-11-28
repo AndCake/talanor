@@ -163,13 +163,14 @@ body::before {
 
 .t-mark { width: 22px; height: 22px; flex: none; display: block; overflow: visible; }
 .t-mark .t-mark-o { fill: var(--t-accent); }
-.t-mark .t-mark-i { fill: var(--t-nav-fg); transform-origin: 12px 13.5px; transition: transform .5s var(--t-ease), fill .3s; }
-.t-mark { filter: drop-shadow(0 0 6px rgba(245, 166, 35, .35)); }
+.t-mark .t-mark-i { fill: var(--t-accent-hi); transform-origin: 12px 13.5px; transition: transform .5s var(--t-ease), fill .3s; }
+.t-mark { filter: drop-shadow(0 0 6px rgba(245, 166, 35, .35)); stroke: none; }
 
 /* --- app bar ---------------------------------------------------------- */
 
+/* The bar stays at the top while the page scrolls. */
 .appnav {
-  position: relative; z-index: 20;
+  position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 16px; flex: none;
   white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   min-height: calc(var(--t-bar-h) + var(--safe-t, env(safe-area-inset-top, 0px)));
@@ -207,6 +208,7 @@ body::before {
 }
 .appnav .t-brand span { overflow: hidden; text-overflow: ellipsis; }
 .appnav .t-brand:hover .t-mark-i { transform: scale(.72); }
+.appnav .t-brand .t-mark { width: 24px; height: 24px; }
 
 /* app icons */
 .appnav nav {
@@ -214,6 +216,11 @@ body::before {
   min-width: 0; overflow-x: auto; scrollbar-width: none;
 }
 .appnav nav::-webkit-scrollbar { display: none; }
+/* The nav takes the free space, so an entry marked "end" (the bell) sits
+   at the right, next to the theme switch and the account. */
+.appnav nav { flex: 1 1 auto; }
+.appnav nav + .sp { flex: 0 0 0; }
+.appnav nav a.end { margin-left: auto; }
 .appnav nav a {
   position: relative; flex: none; display: flex; align-items: center; justify-content: center;
   min-width: 56px; padding: 0 6px; color: var(--t-nav-muted); font-weight: 400;
@@ -464,7 +471,7 @@ html.t-leaving::after {
 .t-emblem .t-sat.b { fill: var(--t-blue); filter: drop-shadow(0 0 4px rgba(91, 155, 213, .9)); }
 .t-emblem .t-core { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; }
 .t-emblem .t-core .t-mark { width: 44px; height: 44px; filter: drop-shadow(0 0 14px rgba(245, 166, 35, .45)); }
-.t-emblem .t-core .t-mark-i { fill: var(--t-fg); }
+.t-emblem .t-core .t-mark-i { fill: var(--t-accent-hi); }
 .t-emblem::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: 70px; height: 70px; translate: -50% -50%; border-radius: 50%;
   background: radial-gradient(circle, rgba(245, 166, 35, .18), transparent 70%); pointer-events: none;

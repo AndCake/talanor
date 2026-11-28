@@ -1195,6 +1195,12 @@ async function checkOutbox() {
 function route() {
   const parts = location.hash.replace(/^#/, '').split('/');
   $('app').classList.remove('menu');
+  if (parts[0] === 'compose') { // "Mail" on the dashboard
+    history.replaceState(null, '', location.pathname);
+    route();
+    openCompose();
+    return;
+  }
   if (parts[0] === 'box' && parts[1] === 'search') {
     S.query = decodeURIComponent(parts[2] || '');
     $('search').value = S.query;

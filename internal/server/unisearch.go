@@ -801,7 +801,10 @@ func (s *Server) ocsProviderSearch(w http.ResponseWriter, r *http.Request, ver i
 
 // searchModule wires search into the server (built-in module "search").
 func (s *Server) searchModule(h *Host) {
-	h.AddNav(NavItem{Title: "Search", Icon: iconSearch, Path: "/apps/search/", Order: 990, ID: "search"})
+	// The dashboard has the search field; without it, an app bar icon.
+	if !s.dashOn {
+		h.AddNav(NavItem{Title: "Search", Icon: iconSearch, Path: "/apps/search/", Order: 990, ID: "search"})
+	}
 	h.Handle("/apps/search", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.prefix+"/index.php/apps/search/?"+r.URL.RawQuery, http.StatusMovedPermanently)
 	})

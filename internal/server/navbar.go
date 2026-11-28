@@ -41,8 +41,18 @@ func navLinks(prefix, active string, items []NavItem) template.HTML {
 	for _, n := range items {
 		title := template.HTMLEscapeString(n.Title)
 		b.WriteString(`<a href="` + template.HTMLEscapeString(prefix+"/index.php"+n.Path) + `" aria-label="` + title + `"`)
+		var cls []string
 		if n.ID == active {
-			b.WriteString(` class="on" aria-current="page"`)
+			cls = append(cls, "on")
+		}
+		if n.End {
+			cls = append(cls, "end")
+		}
+		if len(cls) > 0 {
+			b.WriteString(` class="` + strings.Join(cls, " ") + `"`)
+		}
+		if n.ID == active {
+			b.WriteString(` aria-current="page"`)
 		}
 		icon := n.Icon
 		if icon == "" {

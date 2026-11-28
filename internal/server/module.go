@@ -73,6 +73,9 @@ type NavItem struct {
 	// Count is shown as a badge on the icon (set per user, e.g. unread
 	// notifications).
 	Count int
+	// End puts the entry at the right end of the app bar, next to the
+	// account (the notification bell).
+	End bool
 
 	module string
 }

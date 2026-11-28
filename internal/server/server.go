@@ -111,6 +111,8 @@ type Server struct {
 	backup          backupState
 	textKick        chan struct{} // new or changed files for the search index
 	searchProviders []SearchProvider
+	dashCards       []DashboardCard // cards modules add to the dashboard
+	dashOn          bool            // the dashboard module is on (the start page)
 	passkeys        passkeyChallenges
 	scanned         chan struct{} // closed after Run's first scan of the files
 	scannedOnce     sync.Once
