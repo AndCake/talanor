@@ -412,7 +412,7 @@ func (s *Server) book(r *http.Request, p *bookingPage, owner *User, req bookingR
 	now := time.Now().UTC().Format("20060102T150405Z")
 	uid := newUID()
 	ev := &vnode{Name: "VEVENT", Props: []*vline{newVLine("UID", uid), newVLine("CREATED", now), newVLine("DTSTAMP", now)}}
-	cal := &vnode{Name: "VCALENDAR", Props: []*vline{newVLine("VERSION", "2.0"), newVLine("PRODID", "-//GoNext//Booking//EN"), newVLine("CALSCALE", "GREGORIAN")},
+	cal := &vnode{Name: "VCALENDAR", Props: []*vline{newVLine("VERSION", "2.0"), newVLine("PRODID", "-//Talanor//Booking//EN"), newVLine("CALSCALE", "GREGORIAN")},
 		Children: []*vnode{ev}}
 	ev.setText("SUMMARY", p.Title+" with "+req.Name)
 	ev.setText("LOCATION", p.Location)
@@ -546,8 +546,8 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 .bk-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-top:12px}
 .bk-day h3{font-size:14px;margin:0 0 6px;font-weight:600}
 .bk-day .none{color:var(--muted);font-size:13px}
-.slot{display:block;text-align:center;padding:7px 4px;margin:0 0 6px;border:1px solid var(--c);color:var(--c);border-radius:8px;text-decoration:none;font-size:14px;font-weight:600}
-.slot:hover{background:var(--c);color:#fff}
+.slot{display:block;text-align:center;padding:7px 4px;margin:0 0 6px;border:1px solid var(--c);color:var(--link);border-radius:8px;text-decoration:none;font-size:14px;font-weight:600}
+.slot:hover{background:var(--c);color:var(--on-c)}
 .bk-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .bk-nav .grow{flex:1}
 .bk .when{font-size:17px;font-weight:600;margin:6px 0 2px}
@@ -580,7 +580,7 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <span class="muted">Times in</span><input type="text" name="tz" id="tz" value="{{.TZ}}" style="flex:1;max-width:260px" aria-label="Time zone"><button class="btn small light">Change</button></form>
 </div>
 {{if .AutoTZ}}<script>try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(z&&z!=={{.TZ}}){var u=new URL(location.href);u.searchParams.set('tz',z);location.replace(u)}}catch(e){}</script>{{end}}
-{{end}}</div><p class="bk-foot">Made with GoNext</p>{{template "bottom" .}}{{end}}
+{{end}}</div><p class="bk-foot">Made with Talanor</p>{{template "bottom" .}}{{end}}
 
 {{define "booked"}}{{template "top" .}}<div class="bk"><div class="card">
 {{if .Cancelled}}<h1>Cancelled</h1><p>The appointment “{{.P.Title}}” with {{.Owner}} on {{.SlotLabel}} is cancelled.</p>
@@ -592,7 +592,7 @@ var bookTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 Keep this page's address to cancel later.</p>{{end}}
 <div class="row"><a class="btn light" href="{{.ICS}}">Add to calendar (.ics)</a>
 {{if .CanCancel}}<form method="post" action="{{.Action}}" onsubmit="return confirm('Cancel this appointment?')"><button class="btn danger" name="cancel" value="1">Cancel appointment</button></form>{{end}}</div>
-{{end}}</div></div><p class="bk-foot">Made with GoNext</p>{{template "bottom" .}}{{end}}
+{{end}}</div></div><p class="bk-foot">Made with Talanor</p>{{template "bottom" .}}{{end}}
 `))
 
 type bookLink struct {

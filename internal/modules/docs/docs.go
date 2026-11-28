@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"strings"
 
-	"gonext/internal/collab"
-	"gonext/internal/modules/docs/docx"
-	"gonext/internal/server"
+	"talanor/internal/collab"
+	"talanor/internal/modules/docs/docx"
+	"talanor/internal/server"
 )
 
 // The bundle is built from web/docs with the pure-Go tool in tools/jsbuild.

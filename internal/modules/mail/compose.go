@@ -13,7 +13,7 @@ import (
 
 	gomail "github.com/emersion/go-message/mail"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // composeReq is a message written in the web client (sent or saved as draft).
@@ -174,7 +174,7 @@ func (m *Module) build(u *server.User, req *composeReq, draft bool) (*built, err
 			h.Set("References", strings.Join(refs, " "))
 		}
 		h.Set("MIME-Version", "1.0")
-		h.Set("User-Agent", "gonext mail")
+		h.Set("User-Agent", "talanor mail")
 		text := strings.ReplaceAll(strings.ReplaceAll(req.Text, "\r\n", "\n"), "\n", "\r\n")
 		var buf bytes.Buffer
 		if len(atts) == 0 {

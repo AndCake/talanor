@@ -456,10 +456,18 @@ func renderAvatar(name string, size int) image.Image {
 	return img
 }
 
-const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 128"><g fill="none" stroke="#fff" stroke-width="18"><circle cx="128" cy="64" r="38"/><circle cx="44" cy="64" r="22"/><circle cx="212" cy="64" r="22"/></g></svg>`
+// logoSVG is the Talanor mark for the Nextcloud apps' header (theming).
+const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#F5A623" d="M12 2 22 20h-4.5L12 9.5 6.5 20H2z"/><path fill="#fff" d="M12 9.5 15 15.5H9z"/></svg>`
+
+// faviconSVG is the mark on a deep blue tile, for browser tabs.
+const faviconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#131D31"/><rect x=".5" y=".5" width="31" height="31" rx="6.5" fill="none" stroke="#F5A623" stroke-opacity=".35"/><path fill="#F5A623" d="M16 5.5 26 23.5h-4.5L16 13 10.5 23.5H6z"/><path fill="#E8ECF4" d="M16 13 19 19H13z"/></svg>`
 
 func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	if strings.HasSuffix(r.URL.Path, "/favicon.ico") {
+		io.WriteString(w, faviconSVG)
+		return
+	}
 	io.WriteString(w, logoSVG)
 }

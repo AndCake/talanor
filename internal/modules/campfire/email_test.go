@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // mailbox is a fake SMTP server that keeps every message.

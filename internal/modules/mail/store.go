@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Storage follows the IMAP model so an IMAP server can be added later:

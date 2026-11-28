@@ -291,7 +291,7 @@ func (s *Server) refreshLive() {
 		diskReserve: s.settingSize("general.disk_reserve"),
 	}
 	if l.name == "" {
-		l.name = "GoNext"
+		l.name = "Talanor"
 	}
 	l.smtp.Port, _ = strconv.Atoi(s.Setting("email.smtp_port"))
 	var err error
@@ -382,7 +382,7 @@ func (s *Server) coreSettings() {
 	s.addSettingsSection(SettingsSection{ID: "general", Title: "General", Order: 10,
 		Description: "The workspace and how the server is reached.",
 		Fields: []SettingField{
-			{Key: "name", Label: "Workspace name", Default: "GoNext",
+			{Key: "name", Label: "Workspace name", Default: "Talanor",
 				Help: "Shown in the app bar, the apps, emails and authenticator apps.",
 				Validate: func(v string) error {
 					if v == "" {

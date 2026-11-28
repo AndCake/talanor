@@ -7,7 +7,7 @@
 .fe-note{margin:-6px 0 12px}
 .fe-chk{display:flex;gap:8px;align-items:center;margin:4px 0 10px}
 .fe-sechead{display:flex;gap:6px;align-items:center;margin-bottom:8px}
-.fe-sechead b{color:var(--c)}
+.fe-sechead b{color:var(--link)}
 .fe-sec input[type=text],.fe-sec textarea,.fe-sec select{width:100%}
 .fe-sectitle{font-size:17px!important;font-weight:600;margin-bottom:6px}
 .fe-sec>textarea{margin-bottom:6px}

@@ -354,7 +354,7 @@ async function listView() {
     el('span', { class: 'muted' }, `${files.length} encrypted ${files.length === 1 ? 'file' : 'files'} · drop files here to add them`),
     el('span', { class: 'row' }, addBtn, lockBtn)), input, uploads, status, table, changePw,
   msg(el('span', {}, 'On your devices the vault syncs as encrypted .gnv files (',
-    el('a', { href: RAW }, 'show them'), '). Without this page they can be opened with gonext vault decrypt.')));
+    el('a', { href: RAW }, 'show them'), '). Without this page they can be opened with talanor vault decrypt.')));
 
   if (!files.length) {
     table.append(el('tr', {}, el('td', { class: 'muted' }, 'The vault is empty.')));

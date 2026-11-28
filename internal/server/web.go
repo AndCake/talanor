@@ -18,8 +18,11 @@ import (
 // (end-to-end encryption master password).
 
 const (
-	webCookieName = "gonext_session"
-	webSessionTTL = 14 * 24 * time.Hour
+	webCookieName = "talanor_session"
+	// legacyWebCookie is the session cookie of servers from before the
+	// rename; it is still accepted, so nobody is logged out by the update.
+	legacyWebCookie = "gonext_session"
+	webSessionTTL   = 14 * 24 * time.Hour
 )
 
 type webSession struct {
@@ -28,9 +31,19 @@ type webSession struct {
 	blocked bool // limited account outside its pages
 }
 
+// sessionCookie returns the session cookie of r (also the old name).
+func sessionCookie(r *http.Request) *http.Cookie {
+	for _, name := range []string{webCookieName, legacyWebCookie} {
+		if c, err := r.Cookie(name); err == nil && c.Value != "" {
+			return c
+		}
+	}
+	return nil
+}
+
 func (s *Server) anyWebSession(r *http.Request) *webSession {
-	c, err := r.Cookie(webCookieName)
-	if err != nil || c.Value == "" {
+	c := sessionCookie(r)
+	if c == nil {
 		return nil
 	}
 	var uid int64
@@ -75,10 +88,12 @@ func (s *Server) startWebSession(w http.ResponseWriter, r *http.Request, u *User
 }
 
 func (s *Server) endWebSession(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(webCookieName); err == nil {
+	if c := sessionCookie(r); c != nil {
 		s.db.Exec(`DELETE FROM web_sessions WHERE token_hash=?`, sha256Hex(c.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: webCookieName, Value: "", Path: s.prefix + "/", MaxAge: -1, HttpOnly: true})
+	for _, name := range []string{webCookieName, legacyWebCookie} {
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: s.prefix + "/", MaxAge: -1, HttpOnly: true})
+	}
 }
 
 func (ws *webSession) csrfOK(r *http.Request) bool {
@@ -121,54 +136,35 @@ const webLayout = `{{define "top"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} – {{.Server}}</title>
+<meta name="theme-color" content="#131D31">
+<link rel="icon" type="image/svg+xml" href="{{.Prefix}}/index.php/favicon.ico">
+<link rel="stylesheet" href="{{.Prefix}}/index.php/core/theme.css">
+<script src="{{.Prefix}}/index.php/core/theme.js"></script>
 <style>
-:root{--c:#0082c9;--bg:#f5f6f8;--fg:#1f2328;--muted:#656d76;--card:#fff;--line:#e4e6ea;--hover:#f0f3f6;--danger:#c62828}
-@media (prefers-color-scheme: dark){:root{--bg:#16181c;--fg:#e8e8e8;--muted:#9da3ab;--card:#202329;--line:#30343b;--hover:#2a2e35}}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-header{background:var(--c);color:#fff;padding:0 16px;display:flex;align-items:center;gap:18px;height:52px;overflow-x:auto;white-space:nowrap}
-header b{font-size:17px;margin-right:8px}
-header a{color:#fff;text-decoration:none;opacity:.85;font-size:15px}
-header a.on,header a:hover{opacity:1;font-weight:600}
-header .sp{flex:1}
-header a.me{display:flex;align-items:center;gap:8px;opacity:.9;padding:4px 8px 4px 4px;border-radius:18px;font-weight:400}
-header a.me:hover,header a.me.on{opacity:1;background:rgba(255,255,255,.15);font-weight:400}
-header .me-av{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
-header nav{display:flex;gap:2px;align-items:stretch;align-self:stretch}
-header nav a{position:relative;display:flex;align-items:center;justify-content:center;min-width:58px;padding:0 6px;opacity:.82;font-weight:400}
-header nav a.on,header nav a:hover,header nav a:focus-visible{opacity:1;font-weight:400}
-header nav a.on::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#fff}
-header nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
-header nav .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:10.5px;line-height:1;letter-spacing:.02em;opacity:0;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
-header nav a:hover svg,header nav a:focus-visible svg{transform:translateY(-6px)}
-header nav a:hover .lbl,header nav a:focus-visible .lbl{opacity:1;transform:none}
-@media (prefers-reduced-motion:reduce){header nav svg,header nav .lbl{transition:none}}
-header form{margin:0}
-header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
-main{max-width:1000px;margin:22px auto;padding:0 16px}
+body{margin:0;background:var(--bg);color:var(--fg);font-size:15px}
+main{max-width:1000px;margin:24px auto;padding:0 16px}
 main.wide{max-width:1240px}
 main.full{max-width:none;margin:0;padding:0}
-.card{background:var(--card);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:16px}
+.card{padding:18px 20px;margin-bottom:16px}
 h1{font-size:21px;margin:0 0 10px}
 h2{font-size:17px;margin:0 0 10px}
-p{line-height:1.5}
+p{line-height:1.55}
 .muted{color:var(--muted);font-size:14px}
-.crumbs{font-size:15px;margin-bottom:10px;word-break:break-all}.crumbs a{color:var(--c);text-decoration:none}
+.crumbs{font-size:15px;margin-bottom:10px;word-break:break-all}.crumbs a{color:var(--link);text-decoration:none}.crumbs a:hover{text-decoration:underline}
 table{width:100%;border-collapse:collapse}
-td{padding:7px 6px;border-top:1px solid var(--line);vertical-align:middle;font-size:15px}
+td{padding:8px 6px;border-top:1px solid var(--t-line-soft);vertical-align:middle;font-size:15px;transition:background .15s}
 tr:hover td{background:var(--hover)}
 td.n{width:100%;word-break:break-all}td.n a{color:inherit;text-decoration:none}
-td.r{text-align:right;white-space:nowrap;color:var(--muted);font-size:13px}
-.thumb{width:36px;height:36px;border-radius:6px;object-fit:cover;display:block;background:var(--line)}
-.icon{width:36px;height:36px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--line);font-size:18px}
-.badge{display:inline-block;font-size:11px;background:var(--line);border-radius:10px;padding:1px 7px;margin-left:6px;color:var(--muted)}
-.btn{display:inline-block;background:var(--c);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:14px;text-decoration:none;cursor:pointer}
-.btn.light{background:var(--line);color:var(--fg)}
-.btn.danger{background:var(--danger)}
-.btn.small{padding:4px 9px;font-size:12px}
+td.r{text-align:right;white-space:nowrap;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.thumb{width:36px;height:36px;border-radius:7px;object-fit:cover;display:block;background:var(--t-surface-2)}
+.icon{width:36px;height:36px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:var(--t-surface-2);border:1px solid var(--t-line-soft);font-size:18px}
+.badge{display:inline-block;font-size:11px;background:var(--t-surface-2);border:1px solid var(--line);border-radius:10px;padding:0 7px;margin-left:6px;color:var(--muted)}
+.btn{padding:8px 14px;font-size:14px;text-decoration:none;cursor:pointer;font-family:inherit}
+.btn.small{padding:4px 10px;font-size:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-input[type=text],input[type=password],input[type=email],input[type=tel],input[type=url],input[type=date],input[type=time],input[type=search],select,textarea{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:15px;background:var(--bg);color:var(--fg);min-width:0;font-family:inherit}
-input[type=color]{width:42px;height:38px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--bg);vertical-align:middle}
+input[type=text],input[type=password],input[type=email],input[type=tel],input[type=url],input[type=date],input[type=time],input[type=search],select,textarea{padding:9px 11px;border-radius:8px;font-size:15px;min-width:0;font-family:inherit}
+input[type=color]{width:42px;height:38px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--t-surface-2);vertical-align:middle}
 .stack input:not([type=checkbox]):not([type=color]),.stack select,.stack textarea{display:block;width:100%;margin:6px 0 12px}
 .stack .frow input,.stack .frow select{margin:0}
 .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:0 0 12px}
@@ -182,10 +178,10 @@ code{font-size:12px;word-break:break-all}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
 .cal-grid .wd{font-size:12px;color:var(--muted);padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
 .cal-day{min-height:104px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
-.cal-day.out{background:var(--bg)}.cal-day.out .num b{color:var(--muted);font-weight:400}
+.cal-day.out{background:var(--t-surface-2)}.cal-day.out .num b{color:var(--muted);font-weight:400}
 .cal-day .num{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:3px}
 .cal-day .num b{padding:0 6px;border-radius:10px}
-.cal-day.today .num b{background:var(--c);color:#fff}
+.cal-day.today .num b{background:var(--c);color:var(--on-c);font-weight:700;box-shadow:0 0 12px -2px rgba(245,166,35,.6)}
 .cal-day .add{color:var(--muted);text-decoration:none;padding:0 6px;border-radius:6px;opacity:0}
 .cal-day:hover .add,.cal-day .add:focus{opacity:1}.cal-day .add:hover{background:var(--hover)}
 .ev{display:block;font-size:12px;line-height:1.4;padding:1px 5px;margin:2px 0;border-radius:4px;color:var(--fg);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--ec)}
@@ -194,15 +190,15 @@ code{font-size:12px;word-break:break-all}
 .ev:hover{background:var(--hover)}.ev.all:hover{filter:brightness(.92);background:var(--ec)}
 .agenda{display:none}
 .ag-day{margin-bottom:12px}.ag-date{font-weight:600;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
-.ag-day.today .ag-date{color:var(--c)}
+.ag-day.today .ag-date{color:var(--link)}
 .ev.inv{background:transparent;border:1px dashed var(--ec);border-left:3px dashed var(--ec)}.ev.inv::before{content:"? ";font-weight:700}
 .ev.cxl,.ag-ev.cxl{text-decoration:line-through;opacity:.6}.ag-ev.inv b::before{content:"? "}
 .invites h2{margin-top:0}.inv-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.inv-row a{color:inherit;text-decoration:none;min-width:200px}.inv-row .grow{flex:1}
 .rsvp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
-.invite-box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 14px;background:var(--bg)}.invite-box p{margin:0 0 8px}
-.notice-cxl{color:#c62828;font-weight:600}
+.invite-box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 14px;background:var(--t-surface-2)}.invite-box p{margin:0 0 8px}
+.notice-cxl{color:var(--danger);font-weight:600}
 .guests{margin:4px 0 14px}.guests ul{list-style:none;margin:6px 0 0;padding:0}.guests li{padding:3px 0}.guests .gi{display:inline-block;width:1.4em;text-align:center;font-weight:700}
-.g-ACCEPTED .gi{color:#2f7d32}.g-DECLINED .gi{color:#c62828}.g-TENTATIVE .gi{color:#b26a00}.g-NEEDS-ACTION .gi{color:var(--muted)}
+.g-ACCEPTED .gi{color:var(--ok)}.g-DECLINED .gi{color:var(--danger)}.g-TENTATIVE .gi{color:var(--warn)}.g-NEEDS-ACTION .gi{color:var(--muted)}
 .ag-ev{display:block;padding:8px 2px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;font-size:15px}
 .ag-t{color:var(--muted);font-size:13px;display:inline-block;min-width:92px}
 .swatch{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--ec);margin-right:8px;vertical-align:middle}
@@ -225,38 +221,45 @@ fieldset.plain{border:0;padding:0;margin:0;min-width:0}
 .ct-head{display:flex;gap:16px;align-items:center;margin-bottom:14px}.ct-head h1{margin:0}
 .kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 14px;margin:0}
 .kv dt{color:var(--muted);font-size:13px;padding-top:2px}.kv dd{margin:0;word-break:break-word}
-.kv a{color:var(--c);text-decoration:none}
+.kv a{color:var(--link);text-decoration:none}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.chip{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--line);color:var(--fg);text-decoration:none}
-.chip.on{background:var(--c);color:#fff}
+.chip{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--t-surface-2);border:1px solid var(--line);color:var(--fg);text-decoration:none;transition:border-color .2s,background .2s}.chip:hover{border-color:var(--t-accent-line)}
+.chip.on{background:var(--c);border-color:var(--c);color:var(--on-c);font-weight:600}
 fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px 2px;margin:0 0 14px}
 legend{font-size:14px;color:var(--muted);padding:0 4px}
 .rows .frow{align-items:center;margin-bottom:8px}
 .rows .frow select{flex:0 0 120px}.rows .frow input{flex:1;min-width:150px}
 @media (max-width:820px){.ct-layout{grid-template-columns:minmax(0,1fr)}.ct-layout .ct-main{order:-1}.ct-list{max-height:none}}
-.msg{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#e6f4ea;color:#1e5b2f}
-.err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px;background:#fde8e8;color:#9b1c1c}
+.msg{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px}
+.err{padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:14px}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts form{display:inline}
-header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:24vw;flex:none}
-header nav{min-width:0;overflow-x:auto;scrollbar-width:none}header nav::-webkit-scrollbar{display:none}
-header nav a{flex:none}
-@media (max-width:900px){header{gap:10px}header nav a{min-width:50px}header .me-name{display:none}}
-@media (max-width:640px){td.hide{display:none}header{gap:6px;padding:0 10px}header b{font-size:15px;margin-right:0}header nav a{min-width:42px;padding:0 3px}header nav .lbl{display:none}header nav svg,header nav a:hover svg{transform:none!important}header a.me{padding:3px}header button{padding:4px 8px;font-size:12px}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
-@media (max-width:400px){header b{display:none}}
-@media (display-mode:standalone){header nav[aria-label=Apps]{display:none}}
-header nav .cnt{position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
+@media (max-width:640px){td.hide{display:none}.hide-sm{display:none}.kv{grid-template-columns:84px minmax(0,1fr)}}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-</style>{{block "head" .}}{{end}}{{.Head}}</head><body>
-{{if .User}}<header><b>{{.Server}}</b>
+main:has(> .t-solo){max-width:none;margin:0;padding:0}
+main:has(> .t-solo) > .msg,main:has(> .t-solo) > .err{position:fixed;z-index:10;top:max(18px,env(safe-area-inset-top,0px));left:50%;translate:-50% 0;width:min(390px,calc(100vw - 32px));margin:0;box-shadow:var(--t-shadow-pop)}
+main > .t-solo{animation:none}
+.t-glass .stack label:has(input[type=checkbox]){text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;line-height:1.45}
+.t-glass .stack input:not([type=checkbox]):not([type=color]){margin:6px 0 0}
+.t-glass .muted a,.t-glass p a{color:var(--link);text-decoration:none}.t-glass .muted a:hover,.t-glass p a:hover{text-decoration:underline}
+.t-glass .row{margin:16px 0 4px!important}
+</style>{{block "head" .}}{{end}}{{.Head}}</head><body class="t-page">
+{{if .User}}<header class="appnav"><a class="t-brand" href="{{.Prefix}}/index.php/" title="{{.Server}}">` + markSVG + `<span>{{.Server}}</span></a>
 <nav aria-label="Apps">{{navlinks .Prefix .Nav .NavItems}}</nav>
-<span class="sp"></span><a class="me{{if eq .Nav "account"}} on{{end}}" href="{{.Prefix}}/index.php/settings/user" title="Your account and settings"><span class="me-av" aria-hidden="true">{{initial .User.DisplayName}}</span><span class="me-name">{{.User.DisplayName}}</span></a>
+<span class="sp"></span><button type="button" class="t-theme" data-theme-toggle aria-label="Theme"></button><a class="me{{if eq .Nav "account"}} on{{end}}" href="{{.Prefix}}/index.php/settings/user" title="Your account and settings"><span class="me-av" aria-hidden="true">{{initial .User.DisplayName}}</span><span class="me-name">{{.User.DisplayName}}</span></a>
 <form method="post" action="{{.Prefix}}/index.php/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Log out</button></form>
 </header>{{end}}
 <main{{if .Full}} class="full"{{else if .Wide}} class="wide"{{end}}>
 {{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}
 {{if .Err}}<div class="err">{{.Err}}</div>{{end}}
 {{end}}
+{{define "solo-top"}}{{template "top" .}}<div class="t-solo">
+<div class="t-solo-top"><button type="button" class="t-theme" data-theme-toggle aria-label="Theme"></button></div>
+` + emblemHTML + `<div class="t-wordmark">{{.Server}}</div>
+<div class="t-glass">{{end}}
+{{define "solo-bottom"}}</div>
+<p class="t-solo-foot">{{if ne .Server "Talanor"}}Powered by Talanor{{else}}Your space, your data{{end}}</p></div>
+{{template "bottom" .}}{{end}}
 {{define "bottom"}}</main>
 <script>
 // Import forms (.vcf / .ics): read the file in the browser first, so a file the
@@ -297,10 +300,9 @@ document.querySelectorAll('form[data-import]').forEach(function (f) {
 
 var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout + `
 {{define "page"}}{{template "top" .}}{{.Body}}{{template "bottom" .}}{{end}}
-{{define "login"}}{{template "top" .}}
-<div class="card" style="max-width:380px;margin:40px auto">
-<h1>{{.Server}}</h1>
-<p class="muted">Log in to manage your files, calendars, contacts and passwords.</p>
+{{define "login"}}{{template "solo-top" .}}
+<h1>Welcome back</h1>
+<p class="muted">Log in to your files, mail, calendars and chats.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/login">
 <input type="hidden" name="redirect_url" value="{{.Redirect}}">
 <label>Username<input type="text" name="user" autocomplete="username webauthn" autocapitalize="none" required autofocus></label>
@@ -311,12 +313,11 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <div class="row" style="margin:14px 0 4px;color:var(--muted);font-size:13px"><span style="flex:1;border-top:1px solid var(--line)"></span>or<span style="flex:1;border-top:1px solid var(--line)"></span></div>
 <button class="btn light" type="button" style="width:100%">Log in with a passkey</button>
 <p class="err" hidden style="margin-top:10px"></p></div>
-<p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p></div>
+<p class="muted"><a href="{{.Prefix}}/index.php/login/forgot">Forgot password?</a></p>
 <script type="module" src="{{.Prefix}}/index.php/core/passkey.mjs"></script>
-{{template "bottom" .}}{{end}}
+{{template "solo-bottom" .}}{{end}}
 
-{{define "login2fa"}}{{template "top" .}}
-<div class="card" style="max-width:380px;margin:40px auto">
+{{define "login2fa"}}{{template "solo-top" .}}
 <h1>Two-factor authentication</h1>
 <p class="muted">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
 <form method="post" class="stack" action="{{.Prefix}}/index.php/login">
@@ -324,8 +325,8 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <label>Code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" required autofocus></label>
 <button class="btn" type="submit">Verify</button>
 </form>
-<p class="muted"><a href="{{.Prefix}}/index.php/login">Cancel</a></p></div>
-{{template "bottom" .}}{{end}}
+<p class="muted"><a href="{{.Prefix}}/index.php/login">Cancel</a></p>
+{{template "solo-bottom" .}}{{end}}
 
 {{define "pwswitch"}}{{if .BW}}<select class="pw-switch" aria-label="Switch between Passwords and Bitwarden"><option value="passwords">Passwords</option><option value="bitwarden"{{if eq .View "bitwarden"}} selected{{end}}>Bitwarden</option></select>{{else}}Passwords{{end}}{{end}}
 {{define "passwords"}}{{template "top" .}}
@@ -636,7 +637,7 @@ func (s *Server) handleWebLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.prefix+"/index.php/login", http.StatusSeeOther)
 }
 
-//go:embed webassets/*.mjs webassets/*.css webassets/*.txt
+//go:embed webassets/*.mjs webassets/*.js webassets/*.css webassets/*.txt
 var webAssets embed.FS
 
 // handleWebAsset serves the JavaScript of the Passwords and Files pages.

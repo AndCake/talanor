@@ -16,26 +16,29 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Name}}</title>
+<meta name="theme-color" content="#131D31">
+<link rel="icon" type="image/svg+xml" href="{{.Prefix}}/index.php/favicon.ico">
+<link rel="stylesheet" href="{{.Prefix}}/index.php/core/theme.css">
+<script src="{{.Prefix}}/index.php/core/theme.js"></script>
 <style>
-:root{--c:#0082c9}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(135deg,#0082c9,#1cafff);color:#222}
-.card{background:#fff;border-radius:14px;padding:32px 28px;width:min(380px,calc(100vw - 32px));box-shadow:0 10px 40px rgba(0,0,0,.2)}
-h1{margin:0 0 6px;font-size:22px}
-p{color:#555;line-height:1.45;margin:0 0 18px}
-label{display:block;font-size:14px;margin:12px 0 4px;color:#444}
-input{width:100%;padding:11px 12px;border:1px solid #ccc;border-radius:8px;font-size:16px}
-input:focus{outline:2px solid var(--c);border-color:transparent}
-button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;background:var(--c);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
-.err{background:#fde8e8;color:#9b1c1c;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px}
-.ok{font-size:48px;text-align:center;color:#2e7d32;margin-bottom:6px}
-.small{font-size:14px}code{font-size:13px}
-</style></head><body><div class="card">
+body{margin:0;background:var(--bg);color:var(--fg)}
+input{padding:11px 12px;border-radius:9px;font-size:16px}
+.err{padding:10px 12px;border-radius:8px;margin:0 0 4px;font-size:14px}
+.small{font-size:13.5px}code{font-family:var(--t-mono);font-size:12.5px;color:var(--fg);background:var(--t-surface-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.ok{width:64px;height:64px;margin:0 auto 12px;display:block}
+.ok circle{fill:none;stroke:var(--t-ok);stroke-width:1.5;stroke-dasharray:176;stroke-dashoffset:176;animation:t-draw .8s var(--t-ease) .3s forwards}
+.ok path{fill:none;stroke:var(--t-ok);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:t-draw .45s var(--t-ease) .95s forwards;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--t-ok) 60%,transparent))}
+@keyframes t-draw{to{stroke-dashoffset:0}}
+.center{text-align:center}
+</style></head><body class="t-page"><div class="t-solo">
+<div class="t-solo-top"><button type="button" class="t-theme" data-theme-toggle aria-label="Theme"></button></div>
+` + emblemHTML + `<div class="t-wordmark">{{.Name}}</div>
+<div class="t-glass">
 {{if .Done}}
-<div class="ok">&#10003;</div>
-<h1>Account connected</h1>
-<p>{{.Client}} is now connected to your account. You can close this window.</p>
+<svg class="ok" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="M21 33l7.5 7.5L44 25"/></svg>
+<h1 class="center">Account connected</h1>
+<p class="center">{{.Client}} is now connected to your account. You can close this window.</p>
 {{else if .Code}}
 <h1>Two-factor authentication</h1>
 <p>Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
@@ -44,7 +47,7 @@ button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;backgr
 <input type="hidden" name="challenge" value="{{.Challenge}}"><input type="hidden" name="client" value="{{.Client}}">
 <label for="code">Code</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" required autofocus>
-<button type="submit">Verify</button>
+<button class="btn" type="submit">Verify</button>
 </form>
 {{else if .Grant}}
 <h1>Connect a device?</h1>
@@ -53,7 +56,7 @@ button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;backgr
 <p class="small">Only continue if you started this login yourself, in an app on your device. If someone sent you this link, close this page.</p>
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="challenge" value="{{.Challenge}}"><input type="hidden" name="grant" value="1">
-<button type="submit">Grant access</button>
+<button class="btn" type="submit">Grant access</button>
 </form>
 {{else if .Form}}
 <h1>{{.Name}}</h1>
@@ -65,22 +68,22 @@ button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:8px;backgr
 <input id="user" name="user" autocomplete="username" autocapitalize="none" autocorrect="off" value="{{.User}}" required autofocus>
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Log in and grant access</button>
+<button class="btn" type="submit">Log in and grant access</button>
 </form>
 {{else}}
 <h1>{{.Name}}</h1>
 <p>{{.Message}}</p>
 {{end}}
-</div></body></html>`))
+</div><p class="t-solo-foot">{{if ne .Name "Talanor"}}Powered by Talanor{{else}}Your space, your data{{end}}</p></div></body></html>`))
 
 type pageData struct {
-	Name, Client, Action, Error, User, Message string
-	Challenge, IP, MyIP, Time                  string
-	Form, Done, Code, Grant                    bool
+	Name, Prefix, Client, Action, Error, User, Message string
+	Challenge, IP, MyIP, Time                          string
+	Form, Done, Code, Grant                            bool
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, status int, d pageData) {
-	d.Name = s.name()
+	d.Name, d.Prefix = s.name(), s.prefix
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")

@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 type env struct {

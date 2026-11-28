@@ -557,7 +557,7 @@ func (s *Server) handlePasswordsAPI(w http.ResponseWriter, r *http.Request, rout
 	}
 	if ai == nil {
 		// No Basic challenge for browser requests: it would pop up a login dialog.
-		if _, err := r.Cookie(webCookieName); err != nil {
+		if sessionCookie(r) == nil {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Nextcloud", charset="UTF-8"`)
 		}
 		pwError(w, http.StatusUnauthorized, "Unauthorized")
@@ -740,7 +740,7 @@ func (s *Server) pwServerSetting(key string, cse bool) (any, bool) {
 	case "user.session.lifetime":
 		return int(pwSessionLifetime.Seconds()), true
 	case "server.theme.color.primary":
-		return "#0082c9", true
+		return "#f5a623", true
 	case "server.version":
 		return "2026.7", true
 	case "server.baseUrl":

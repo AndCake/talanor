@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // EditorConfig describes a module that edits one kind of file together:

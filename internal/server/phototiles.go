@@ -112,7 +112,7 @@ func (s *Server) tileUserAgent(r *http.Request) string {
 	if v == "" {
 		v = "dev"
 	}
-	return "gonext/" + v + " (self-hosted photo map; +" + s.baseURL(r) + ")"
+	return "talanor/" + v + " (self-hosted photo map; +" + s.baseURL(r) + ")"
 }
 
 // ensure makes sure file holds a fresh copy of src.

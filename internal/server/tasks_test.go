@@ -251,10 +251,10 @@ func TestTasksApp(t *testing.T) {
 		!strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'self'") {
 		t.Fatalf("app page: %d %v", resp.StatusCode, resp.Header)
 	}
-	mustContain(t, body, "Tasks – GoNext")
+	mustContain(t, body, "Tasks – Talanor")
 	anon.expect("GET", "/index.php/apps/tasks", "", nil, 301)
 	sw := anon.expect("GET", "/index.php/apps/tasks/sw.js", "", nil, 200)
-	mustContain(t, sw, "gonext-tasks-"+tasksVersion())
+	mustContain(t, sw, "talanor-tasks-"+tasksVersion())
 	var m map[string]any
 	if err := json.Unmarshal([]byte(anon.expect("GET", "/index.php/apps/tasks/manifest.webmanifest", "", nil, 200)), &m); err != nil || m["start_url"] != "./" {
 		t.Fatalf("manifest: %v %v", err, m)

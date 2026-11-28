@@ -22,7 +22,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // API below /index.php/apps/campfire/api/ (JSON; POSTs need the

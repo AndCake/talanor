@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/modules/sheets/xlsx"
-	"gonext/internal/server"
+	"talanor/internal/modules/sheets/xlsx"
+	"talanor/internal/server"
 )
 
 type env struct {

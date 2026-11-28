@@ -1123,7 +1123,7 @@ export class App {
     };
     const openPresenter = () => {
       if (presenter && !presenter.closed) return presenter.focus();
-      presenter = window.open('', 'gonext-presenter', 'width=1100,height=720');
+      presenter = window.open('', 'talanor-presenter', 'width=1100,height=720');
       if (!presenter) return;
       const d = presenter.document;
       d.title = 'Presenter view';
@@ -1230,6 +1230,6 @@ export function mountSlides() {
       if (!init.canWrite) root.classList.add('readonly');
     },
   });
-  window.gonextSlides = collab;
+  window.talanorSlides = collab;
   return collab;
 }

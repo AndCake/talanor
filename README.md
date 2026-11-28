@@ -1,6 +1,6 @@
-# GoNext
+# Talanor
 
-**Your own private cloud in one file.** GoNext is a small, self-hosted
+**Your own private cloud in one file.** Talanor is a small, self-hosted
 server for files, calendars, contacts, mail, chat and office documents. It
 works with the official **Nextcloud apps** on your phone and computer, and
 comes with a full web interface for everything else.
@@ -71,19 +71,19 @@ HTTPS certificates and scheduled backups.
 
 ## Install
 
-You need one file: the `gonext` program.
+You need one file: the `talanor` program.
 
 ### Option A: build it yourself (recommended)
 
 You need [Go](https://go.dev/dl/) 1.27 or newer. Nothing else.
 
 ```sh
-git clone <repository-url> gonext
-cd gonext
-go build -o gonext .
+git clone <repository-url> talanor
+cd talanor
+go build -o talanor .
 ```
 
-That's it — `./gonext` is the whole server.
+That's it — `./talanor` is the whole server.
 
 ### Option B: build for another machine
 
@@ -107,7 +107,7 @@ Copy the matching file from `dist/` to the target machine.
 ## First start
 
 ```sh
-./gonext serve -listen :8080 -data ./data
+./talanor serve -listen :8080 -data ./data
 ```
 
 1. Open **http://localhost:8080** (or `http://<your-server-ip>:8080`) in a
@@ -129,24 +129,24 @@ All your data goes into the `data` folder. You can choose any folder with
 
 Pick **one** of these three ways.
 
-### 1. Let GoNext get its own certificate (easiest)
+### 1. Let Talanor get its own certificate (easiest)
 
 If the machine is reachable from the internet on ports 80 and 443, and your
 domain (e.g. `cloud.example.com`) points to it:
 
 ```sh
-./gonext serve -listen :443 -http :80 -acme -data ./data
+./talanor serve -listen :443 -http :80 -acme -data ./data
 ```
 
-GoNext gets a free certificate from Let's Encrypt and renews it
+Talanor gets a free certificate from Let's Encrypt and renews it
 automatically. Status is shown in **Administration → Certificates**.
 
 To use ports below 1024 without running as root:
-`sudo setcap cap_net_bind_service=+ep ./gonext`
+`sudo setcap cap_net_bind_service=+ep ./talanor`
 
 ### 2. Behind a reverse proxy (Caddy, nginx, …)
 
-Keep GoNext on port 8080 and let your proxy handle HTTPS. A complete
+Keep Talanor on port 8080 and let your proxy handle HTTPS. A complete
 `Caddyfile`:
 
 ```
@@ -166,31 +166,31 @@ setup is needed.
 ### 3. Your own certificate files
 
 ```sh
-./gonext serve -listen :443 -tls-cert cert.pem -tls-key key.pem -data ./data
+./talanor serve -listen :443 -tls-cert cert.pem -tls-key key.pem -data ./data
 ```
 
 ---
 
 ## Run it as a service
 
-So GoNext starts automatically after a reboot (Linux with systemd):
+So Talanor starts automatically after a reboot (Linux with systemd):
 
 ```sh
-sudo useradd --system --home /var/lib/gonext --create-home gonext
-sudo cp gonext /usr/local/bin/
+sudo useradd --system --home /var/lib/talanor --create-home talanor
+sudo cp talanor /usr/local/bin/
 ```
 
-Create `/etc/systemd/system/gonext.service`:
+Create `/etc/systemd/system/talanor.service`:
 
 ```ini
 [Unit]
-Description=GoNext
+Description=Talanor
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=gonext
-ExecStart=/usr/local/bin/gonext serve -listen :8080 -data /var/lib/gonext
+User=talanor
+ExecStart=/usr/local/bin/talanor serve -listen :8080 -data /var/lib/talanor
 Restart=on-failure
 # Needed only for -listen :443 / -http :80 (option 1 above):
 # AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -202,8 +202,8 @@ WantedBy=multi-user.target
 Then:
 
 ```sh
-sudo systemctl enable --now gonext
-journalctl -u gonext -f      # watch the log
+sudo systemctl enable --now talanor
+journalctl -u talanor -f      # watch the log
 ```
 
 ---
@@ -232,15 +232,15 @@ Some settings take effect only after a restart; the page then shows a
 
 ### Mail
 
-Receiving email for your own domain needs a few things outside GoNext: DNS
+Receiving email for your own domain needs a few things outside Talanor: DNS
 records, a way for other mail servers to reach you on port 25, and an
 outgoing relay. The [step-by-step mail guide](docs/reference.md#going-live)
-walks through a setup that works even with GoNext at home behind a normal
+walks through a setup that works even with Talanor at home behind a normal
 internet connection (a small VPS forwards the mail). Check your setup at any
 time with:
 
 ```sh
-./gonext mail check -probe
+./talanor mail check -probe
 ```
 
 ### Chat huddles (voice and video)
@@ -274,26 +274,26 @@ server is behind a router (NAT), enter your public IP address in
 ### Backups
 
 Set a backup folder (e.g. a USB disk) in **Administration → Backup** and
-GoNext makes backups on its own. Unchanged files are not copied again, so
+Talanor makes backups on its own. Unchanged files are not copied again, so
 frequent backups take little space. You can also run one by hand:
 
 ```sh
-./gonext backup                                    # into the configured folder
-./gonext backup -to /mnt/usb/gonext                # somewhere else
-./gonext backup verify /mnt/usb/gonext/gonext-20260101-030000
+./talanor backup                                    # into the configured folder
+./talanor backup -to /mnt/usb/talanor                # somewhere else
+./talanor backup verify /mnt/usb/talanor/talanor-20260101-030000
 ```
 
 To restore, stop the server and restore into a new, empty folder:
 
 ```sh
-./gonext restore -from /mnt/usb/gonext/gonext-20260101-030000 -data ./data-restored
-./gonext serve -listen :8080 -data ./data-restored
+./talanor restore -from /mnt/usb/talanor/talanor-20260101-030000 -data ./data-restored
+./talanor serve -listen :8080 -data ./data-restored
 ```
 
 ### Updating
 
-1. Build or download the new `gonext` binary.
-2. Replace the old file and restart (`sudo systemctl restart gonext`).
+1. Build or download the new `talanor` binary.
+2. Replace the old file and restart (`sudo systemctl restart talanor`).
 
 The database is upgraded automatically on start. Making a backup first is
 always a good idea.
@@ -306,23 +306,23 @@ Everything is available in the browser; the command line is handy for
 scripts and emergencies. All commands accept `-data <folder>`.
 
 ```sh
-./gonext user add -email alice@example.com alice   # new user (asks for a password)
-./gonext user list
-./gonext user quota alice 10737418240              # 10 GB quota
-./gonext user reset-link alice                     # link to set a new password
-./gonext user 2fa-off alice                        # lost the phone with the authenticator
-./gonext user admin alice                          # make an administrator (-off to undo)
-./gonext user del -purge alice                     # delete user and their files
+./talanor user add -email alice@example.com alice   # new user (asks for a password)
+./talanor user list
+./talanor user quota alice 10737418240              # 10 GB quota
+./talanor user reset-link alice                     # link to set a new password
+./talanor user 2fa-off alice                        # lost the phone with the authenticator
+./talanor user admin alice                          # make an administrator (-off to undo)
+./talanor user del -purge alice                     # delete user and their files
 
-./gonext module list                               # list apps
-./gonext module disable notes                      # switch an app off (at next start)
+./talanor module list                               # list apps
+./talanor module disable notes                      # switch an app off (at next start)
 
-./gonext mail alias add postmaster alice           # mail alias
+./talanor mail alias add postmaster alice           # mail alias
 
-./gonext version
+./talanor version
 ```
 
-Run `./gonext` without arguments to see all commands.
+Run `./talanor` without arguments to see all commands.
 
 ---
 
@@ -335,16 +335,16 @@ losing anything:
 # on the Nextcloud server:
 sudo -u www-data php scripts/nextcloud-dav-export.php /var/www/nextcloud > nextcloud-dav.json
 
-# on the GoNext server (create the users first):
-./gonext import-nextcloud -dry-run nextcloud-dav.json   # preview
-./gonext import-nextcloud nextcloud-dav.json
+# on the Talanor server (create the users first):
+./talanor import-nextcloud -dry-run nextcloud-dav.json   # preview
+./talanor import-nextcloud nextcloud-dav.json
 ```
 
 **Important:** turn off calendar/contact sync on your phones until the
 import is done. Details in the
 [reference](docs/reference.md#moving-calendars-and-contacts-from-nextcloud).
 
-Files can simply be copied into `data/users/<name>/files/`; GoNext picks
+Files can simply be copied into `data/users/<name>/files/`; Talanor picks
 them up automatically.
 
 ---
@@ -355,7 +355,7 @@ Everything is inside the data folder (`-data`, default `./data`):
 
 | Path | Contents |
 |---|---|
-| `gonext.db` | The database: users, settings, calendars, contacts, chat, … |
+| `talanor.db` | The database: users, settings, calendars, contacts, chat, … |
 | `users/<name>/files/` | Each user's files, as normal files |
 | `users/<name>/Notes/` | Notes as Markdown files (also visible in Files) |
 | `users/<name>/trash/`, `versions/` | Deleted files and older versions |

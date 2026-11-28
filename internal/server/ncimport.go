@@ -15,7 +15,10 @@ import (
 // syncing incrementally: they find their collections under the same URLs,
 // their sync tokens stay valid and nothing looks changed or deleted.
 
-const ncExportFormat = "gonext-nextcloud-dav-1"
+const ncExportFormat = "talanor-nextcloud-dav-1"
+
+// legacyNCExportFormat is written by export scripts from before the rename.
+const legacyNCExportFormat = "gonext-nextcloud-dav-1"
 
 type ncExport struct {
 	Format string                  `json:"format"`
@@ -55,7 +58,7 @@ type ncChange struct {
 
 // NCImportOptions controls ImportNextcloud.
 type NCImportOptions struct {
-	// UserMap maps Nextcloud user names to gonext user names; unmapped
+	// UserMap maps Nextcloud user names to talanor user names; unmapped
 	// users keep their name.
 	UserMap map[string]string
 	// Users limits the import to these Nextcloud users (all when empty).
@@ -77,7 +80,7 @@ func (s *Server) ImportNextcloud(r io.Reader, opt NCImportOptions) error {
 	if err := json.NewDecoder(r).Decode(&ex); err != nil {
 		return fmt.Errorf("reading export: %w", err)
 	}
-	if ex.Format != ncExportFormat {
+	if ex.Format != ncExportFormat && ex.Format != legacyNCExportFormat {
 		return fmt.Errorf("unknown export format %q (expected %s)", ex.Format, ncExportFormat)
 	}
 	var failed []string
@@ -91,7 +94,7 @@ func (s *Server) ImportNextcloud(r io.Reader, opt NCImportOptions) error {
 		}
 		u, err := s.UserByName(name)
 		if err != nil {
-			opt.Log("skipped Nextcloud user %s: no gonext user %q (create it first, or map it with -map %s=<user>)", ncUser, name, ncUser)
+			opt.Log("skipped Nextcloud user %s: no talanor user %q (create it first, or map it with -map %s=<user>)", ncUser, name, ncUser)
 			failed = append(failed, ncUser)
 			continue
 		}
@@ -196,7 +199,7 @@ func (s *Server) importNCCollection(u *User, kind pimKind, nc *ncCollection, opt
 	defer tx.Rollback()
 	color := nc.Color
 	if kind == kindCal && color == "" {
-		color = "#0082c9"
+		color = defaultCalColor
 	}
 	comps := nc.Components
 	if kind == kindCal && comps == "" {

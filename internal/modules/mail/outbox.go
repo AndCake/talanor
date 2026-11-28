@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Outgoing mail to other domains waits in mail_outbox until the smarthost

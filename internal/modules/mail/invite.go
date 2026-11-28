@@ -11,7 +11,7 @@ import (
 
 	gomail "github.com/emersion/go-message/mail"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Calendar invitations: the calendar (core) decides what to send when an
@@ -131,7 +131,7 @@ func (m *Module) buildITIP(u *server.User, from string, to []string, it *server.
 	h.SetSubject(itipSubject(it))
 	h.Set("Message-Id", "<"+randID(16)+"@"+m.opts.Domain+">")
 	h.Set("MIME-Version", "1.0")
-	h.Set("User-Agent", "gonext mail")
+	h.Set("User-Agent", "talanor mail")
 	var buf bytes.Buffer
 	mw, err := gomail.CreateWriter(&buf, h)
 	if err != nil {

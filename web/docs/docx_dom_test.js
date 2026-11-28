@@ -105,7 +105,7 @@ Deno.test('docx toolbar: alignment, underline, size, table, picture', async () =
   });
   assertEquals(tables, 2);
   // An uploaded picture wider than the page is scaled down to fit.
-  await view.gonext.uploadFiles([{ type: 'image/png', name: 'wide.png' }]);
+  await view.talanor.uploadFiles([{ type: 'image/png', name: 'wide.png' }]);
   let pic;
   view.state.doc.descendants((n) => {
     if (n.type.name === 'image' && n.attrs.src === 'media:new') pic = n.attrs;

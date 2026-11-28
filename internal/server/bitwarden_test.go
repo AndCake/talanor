@@ -301,7 +301,7 @@ func TestBitwarden(t *testing.T) {
 	}
 	c.must("DELETE", "/api/folders/"+folder.str("id"), nil, 200)
 
-	// Another gonext user can't see or touch alice's items.
+	// Another talanor user can't see or touch alice's items.
 	e.s.CreateUser("bob", "pw", "Bob", "bob@example.com")
 	bob := &bwTestClient{t: t, base: c.base, email: "bob@example.com", pw: "bob master pw", iter: 100000, deviceID: newUUID()}
 	bb, bcsrf := e.webLogin(t, "bob", "pw")

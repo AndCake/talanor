@@ -1,27 +1,17 @@
 :root {
-  --c: #0082c9; --on-c: #fff;
-  --bg: #eef0f3; --fg: #1f2328; --muted: #656d76; --card: #fff; --col: #e2e5ea; --line: #d5d9df; --hover: #f4f6f8;
-  --danger: #c62828; --warn: #b26a00; --ok: #2e7d32;
-  --shadow: 0 1px 2px rgba(0,0,0,.12), 0 1px 1px rgba(0,0,0,.04);
-  --lift: 0 10px 28px rgba(0,0,0,.25);
+  /* colours: theme.css (--c, --on-c, --bg, --card, --line, ...); the board's own: */
+  --col: color-mix(in srgb, var(--t-surface-2) 72%, transparent);
+  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 1px 2px rgba(0,0,0,.18), 0 6px 14px -10px rgba(0,0,0,.45);
+  --lift: 0 18px 40px -12px rgba(0,0,0,.55), 0 0 0 1px var(--t-accent-line);
   --col-w: 300px;
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111317; --fg: #e8e8e8; --muted: #9da3ab; --card: #23272e; --col: #1a1d22; --line: #343943; --hover: #2a2f37;
-    --danger: #ef6b6b; --warn: #f0a640; --ok: #6cc070;
-    --shadow: 0 1px 2px rgba(0,0,0,.5); --lift: 0 12px 30px rgba(0,0,0,.6);
-    color-scheme: dark;
-  }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
   margin: 0; display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
-  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg);
+  font: 15px/1.4 var(--t-font); background: var(--bg); color: var(--fg);
   -webkit-tap-highlight-color: transparent;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -32,52 +22,12 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .small { font-size: 13px; }
 .grow { flex: 1; }
 
-/* app navigation, the same as on the other pages */
-.appnav {
-  display: flex; align-items: center; gap: 18px; flex: none; white-space: nowrap; overflow-x: auto;
-  background: #0082c9; color: #fff; min-height: calc(52px + var(--safe-t));
-  padding: var(--safe-t) calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l));
-}
-.appnav b { font-size: 17px; margin-right: 8px; }
-.appnav a { color: #fff; text-decoration: none; opacity: .85; font-size: 15px; }
-.appnav a.who:hover { opacity: 1; }
-.appnav nav{display:flex;gap:2px;align-items:stretch;align-self:stretch}
-.appnav nav a{position:relative;display:flex;align-items:center;justify-content:center;min-width:58px;padding:0 6px;opacity:.82;font-weight:400}
-.appnav nav a.on,.appnav nav a:hover,.appnav nav a:focus-visible{opacity:1;font-weight:400}
-.appnav nav a.on::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#fff}
-.appnav nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
-.appnav nav .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:10.5px;line-height:1;letter-spacing:.02em;opacity:0;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
-.appnav nav a:hover svg,.appnav nav a:focus-visible svg{transform:translateY(-6px)}
-.appnav nav a:hover .lbl,.appnav nav a:focus-visible .lbl{opacity:1;transform:none}
-@media (prefers-reduced-motion:reduce){.appnav nav svg,.appnav nav .lbl{transition:none}}
-.appnav .sp { flex: 1; }
-.appnav .who { opacity: .8; font-size: 14px; }
-.appnav form { margin: 0; }
-.appnav button { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13.3px; }
-/* small windows: one row; the app list scrolls instead of wrapping */
-.appnav b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; flex: none; }
-.appnav nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.appnav nav::-webkit-scrollbar { display: none; }
-.appnav nav a { flex: none; }
-@media (max-width: 900px) {
-  .appnav { gap: 10px; }
-  .appnav nav a { min-width: 50px; }
-  .appnav .who { display: none; }
-}
-@media (max-width: 640px) {
-  .appnav { gap: 6px; padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
-  .appnav b { font-size: 15px; margin-right: 0; }
-  .appnav nav a { min-width: 42px; padding: 0 3px; }
-  .appnav nav .lbl { display: none; }
-  .appnav nav svg, .appnav nav a:hover svg { transform: none !important; }
-  .appnav button { padding: 4px 8px; font-size: 12px; }
-}
-@media (max-width: 400px) { .appnav b { display: none; } }
+/* app navigation: theme.css (.appnav) */
 
 /* board toolbar */
 .bar {
   display: flex; align-items: center; gap: 6px; flex: none;
-  background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); box-shadow: inset 0 -3px 0 var(--c);
+  background: color-mix(in srgb, var(--card) 88%, transparent); color: var(--fg); border-bottom: 1px solid var(--line); box-shadow: inset 0 -1px 0 var(--t-accent-line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   padding: 6px calc(8px + var(--safe-r)) 6px calc(8px + var(--safe-l));
   min-height: 52px;
 }
@@ -140,7 +90,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .card .meta:empty { display: none; }
 .chip { background: var(--col); border-radius: 8px; padding: 1px 7px; color: var(--fg); }
 .chip.tag { --h: 210; background: hsl(var(--h) 70% 92%); color: hsl(var(--h) 55% 28%); font-weight: 500; }
-@media (prefers-color-scheme: dark) { .chip.tag { background: hsl(var(--h) 35% 24%); color: hsl(var(--h) 75% 84%); } }
+:root:not([data-scheme="light"]) .chip.tag { background: hsl(var(--h) 35% 24%); color: hsl(var(--h) 75% 84%); }
 .due.today { color: var(--warn); font-weight: 600; }
 .due.overdue { color: var(--danger); font-weight: 600; }
 .card .pending { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
@@ -210,8 +160,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .md code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--col); border-radius: 4px; padding: 1px 4px; }
 .md pre { background: var(--col); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; }
-.md a { color: var(--c); }
-.md .mention { color: var(--c); font-weight: 600; }
+.md a { color: var(--link); }
+.md .mention { color: var(--link); font-weight: 600; }
 .md .mention.me { background: color-mix(in srgb, var(--c) 15%, transparent); border-radius: 4px; padding: 0 3px; }
 .md p.big { font-size: 1.8em; line-height: 1.2; }
 #editor.file-over { outline: 3px dashed var(--c); outline-offset: -10px; }
@@ -278,7 +228,7 @@ dialog.sheet.right[open] { animation-name: slide-r; }
 .popup .menu-item .grow { text-align: left; }
 .popup .menu-item.danger svg { color: var(--danger); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--safe-b)); z-index: 60; background: #323232; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: var(--lift); max-width: calc(100vw - 32px); font-size: 14px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--safe-b)); z-index: 60; background: var(--t-nav-2); color: var(--t-nav-fg); border: 1px solid var(--t-accent-line); padding: 10px 16px; border-radius: 10px; box-shadow: var(--lift); max-width: calc(100vw - 32px); font-size: 14px; }
 
 /* phones: one column per screen, swipe between them */
 @media (max-width: 700px) {
@@ -293,7 +243,6 @@ dialog.sheet.right[open] { animation-name: slide-r; }
 @media (min-width: 1400px) { :root { --col-w: 320px; } }
 /* Installed as an app (PWA): the app has its own icon, so no links to the other apps. */
 @media (display-mode: standalone) { .appnav nav[aria-label="Apps"] { display: none; } }
-.appnav nav .cnt {position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
 .appnav nav .vh {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* card details: values look like text and turn into editors on click */

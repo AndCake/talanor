@@ -22,7 +22,7 @@ import (
 	gomessage "github.com/emersion/go-message"
 	"github.com/emersion/go-message/textproto"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // IMAP access for mail programs, on the same storage as the web client.

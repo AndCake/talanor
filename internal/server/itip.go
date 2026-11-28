@@ -259,7 +259,7 @@ func exdates(ev *vnode) map[string]*vline {
 // time zones they use.
 func itipCalendar(method string, src *vnode, events ...*vnode) string {
 	out := &vnode{Name: "VCALENDAR", Props: []*vline{
-		newVLine("VERSION", "2.0"), newVLine("PRODID", "-//gonext//Calendar//EN"), newVLine("METHOD", method)}}
+		newVLine("VERSION", "2.0"), newVLine("PRODID", "-//talanor//Calendar//EN"), newVLine("METHOD", method)}}
 	tzids := map[string]bool{}
 	for _, ev := range events {
 		for _, l := range ev.Props {

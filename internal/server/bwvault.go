@@ -287,7 +287,7 @@ func (s *Server) bwAPI(w http.ResponseWriter, r *http.Request, p string) {
 
 	// --- account ---
 	case p == "/accounts/profile" && m == "GET",
-		p == "/accounts/profile" && (m == "PUT" || m == "POST"): // the name comes from gonext
+		p == "/accounts/profile" && (m == "PUT" || m == "POST"): // the name comes from talanor
 		writeJSON(w, 200, s.bwProfile(u))
 	case p == "/accounts/revision-date" && m == "GET":
 		writeJSON(w, 200, u.Revision)

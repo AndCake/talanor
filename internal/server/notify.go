@@ -420,7 +420,7 @@ var notifyTmpl = template.Must(template.New("n").Parse(`
 {{if .Items}}<form method="post" action="{{.Self}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="clear"><button class="btn small light">Clear all</button></form>{{end}}</div>
 {{range .Items}}<div class="nt-item{{if not .Read}} new{{end}}"><span class="nt-dot" aria-hidden="true"></span>
 <div class="nt-body">{{if .Href}}<a href="{{.Href}}">{{end}}<b>{{.Subject}}</b>{{if .Message}}<p>{{.Message}}</p>{{end}}{{if .Href}}</a>{{end}}
-<div class="nt-meta">{{.App}} · {{.When}}{{if not .Read}} · <span style="color:var(--c)">new</span>{{end}}</div></div>
+<div class="nt-meta">{{.App}} · {{.When}}{{if not .Read}} · <span style="color:var(--link)">new</span>{{end}}</div></div>
 <form method="post" action="{{$.Self}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="nt-x" title="Dismiss" aria-label="Dismiss">×</button></form></div>
 {{else}}<p class="muted">No notifications. Reminders of events and tasks, and things people share with you, show up here.</p>{{end}}
 </div>

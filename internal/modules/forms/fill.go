@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // The form people fill in: one section per page, rendered on the server
@@ -92,7 +92,7 @@ type hidden struct{ Name, Value string }
 
 // footer replaces the app bar on the pages people fill in: they may know
 // nothing about the server.
-const footer = `<p style="text-align:center;color:var(--muted);font-size:12px;margin:24px 0 8px">Made with GoNext</p>`
+const footer = `<p style="text-align:center;color:var(--muted);font-size:12px;margin:24px 0 8px">Made with Talanor</p>`
 
 func (m *Module) serveFill(w http.ResponseWriter, r *http.Request, slug string) {
 	f := m.form(`slug=?`, strings.TrimSuffix(slug, "/"))

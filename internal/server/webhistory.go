@@ -22,7 +22,7 @@ var historyTmpl = template.Must(template.Must(webTmpl.Clone()).Funcs(template.Fu
 .hx td{padding:7px 6px;vertical-align:middle}
 .hx td.ic{width:40px}.hx .icon svg{width:26px;height:26px;stroke-width:1.5;color:var(--muted)}
 .hx .icon svg .fill{fill:currentColor;fill-opacity:.85;stroke:none}
-.hx .icon.k-folder svg{color:var(--c)}
+.hx .icon.k-folder svg{color:var(--link)}
 .hx td.r{text-align:right;white-space:nowrap}
 .hx .acts{display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
 .hx .acts form{margin:0}

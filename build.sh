@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile gonext for several platforms.
+# Cross-compile talanor for several platforms.
 #
 # Usage:
 #   ./build.sh                 # build all default targets
@@ -91,7 +91,7 @@ for t in "${selected[@]}"; do
   read -r goos goarch goarm <<<"$spec"
   ext=""
   [[ "$goos" == "windows" ]] && ext=".exe"
-  bin="$OUT/gonext-$VERSION-$t$ext"
+  bin="$OUT/talanor-$VERSION-$t$ext"
 
   printf '==> %-16s (%s/%s%s) ' "$t" "$goos" "$goarch" "${goarm:+ v$goarm}"
   if CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="${goarm:-}" \
@@ -99,10 +99,10 @@ for t in "${selected[@]}"; do
     printf 'ok  %s\n' "$(du -h "$bin" | cut -f1)"
     if [[ "$ARCHIVE" == "1" ]]; then
       stage="$(mktemp -d)"
-      cp "$bin" "$stage/gonext$ext"
+      cp "$bin" "$stage/talanor$ext"
       [[ -f README.md ]] && cp README.md "$stage/"
       if [[ "$goos" == "windows" ]]; then
-        zipfile="$(realpath -m "$OUT/gonext-$VERSION-$t.zip")"
+        zipfile="$(realpath -m "$OUT/talanor-$VERSION-$t.zip")"
         rm -f "$zipfile"
         if command -v zip >/dev/null; then
           (cd "$stage" && zip -q -r "$zipfile" .)
@@ -112,10 +112,10 @@ for t in "${selected[@]}"; do
           (cd "$stage" && python3 -m zipfile -c "$zipfile" ./*)
         else
           echo "  (no zip tool found, creating .tar.gz instead)"
-          tar -C "$stage" -czf "$OUT/gonext-$VERSION-$t.tar.gz" .
+          tar -C "$stage" -czf "$OUT/talanor-$VERSION-$t.tar.gz" .
         fi
       else
-        tar -C "$stage" -czf "$OUT/gonext-$VERSION-$t.tar.gz" .
+        tar -C "$stage" -czf "$OUT/talanor-$VERSION-$t.tar.gz" .
       fi
       rm -rf "$stage"
     fi
@@ -126,7 +126,7 @@ for t in "${selected[@]}"; do
 done
 
 # Checksums for everything in the output folder.
-(cd "$OUT" && sha256sum gonext-"$VERSION"-* >"SHA256SUMS-$VERSION" 2>/dev/null) || true
+(cd "$OUT" && sha256sum talanor-"$VERSION"-* >"SHA256SUMS-$VERSION" 2>/dev/null) || true
 
 echo
 echo "Output in $OUT/"

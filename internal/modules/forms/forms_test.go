@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/modules/sheets/xlsx"
-	"gonext/internal/server"
+	"talanor/internal/modules/sheets/xlsx"
+	"talanor/internal/server"
 )
 
 type env struct {
@@ -315,7 +315,7 @@ func TestFormsEndToEnd(t *testing.T) {
 	_, page = e.do(e.anon, "GET", "/index.php/form/"+e.slug(), "", "")
 	contains(t, page, "not accepting responses")
 	_, page = e.do(e.c, "GET", "/index.php/form/"+e.slug(), "", "")
-	contains(t, page, "About you", `name="a.name"`, "Made with GoNext", "/apps/forms/assets/fill.mjs")
+	contains(t, page, "About you", `name="a.name"`, "Made with Talanor", "/apps/forms/assets/fill.mjs")
 	notContains(t, page, "Log out", `aria-label="Apps"`) // no app bar, even for a logged in owner
 	resp, js = e.do(e.anon, "GET", "/index.php/apps/forms/assets/fill.mjs", "", "")
 	if resp.StatusCode != 200 || !strings.Contains(js, "data") {

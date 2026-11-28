@@ -855,7 +855,7 @@ export function createView(host, ydoc, awareness, opts = {}) {
     updateBar = buildToolbar(opts.toolbar, view, ctx);
     updateBar(view.state);
   }
-  view.gonext = { insertImage, uploadFiles, openMenu: ctx.openMenu };
+  view.talanor = { insertImage, uploadFiles, openMenu: ctx.openMenu };
   if (opts.onChange) opts.onChange(view, null);
   return view;
 }
@@ -1000,6 +1000,6 @@ export function mountEditor(options = {}) {
       root.classList.add('ready');
     },
   });
-  window.gonextDoc = collab; // for debugging
+  window.talanorDoc = collab; // for debugging
   return collab;
 }

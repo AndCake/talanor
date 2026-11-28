@@ -4,19 +4,19 @@
 .ph-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .ph-tabs { display: flex; gap: 4px; }
 .ph-tabs a { padding: 6px 12px; border-radius: 16px; text-decoration: none; color: var(--fg); font-size: 14px; }
-.ph-tabs a.on { background: var(--c); color: #fff; }
+.ph-tabs a.on { background: var(--c); color: var(--on-c); }
 .ph-tabs a:not(.on):hover { background: var(--hover); }
 .ph-bar[hidden] { display: none; }
 .ph-bar .sp { flex: 1; }
 .ph-bar .count { color: var(--muted); font-size: 14px; }
 .ph-btn { background: var(--line); color: var(--fg); border: 0; border-radius: 8px; padding: 7px 12px; font-size: 14px; cursor: pointer; font-family: inherit; text-decoration: none; display: inline-block; }
-.ph-btn.primary { background: var(--c); color: #fff; }
+.ph-btn.primary { background: var(--c); color: var(--on-c); }
 .ph-btn.danger { background: var(--danger); color: #fff; }
 .ph-btn:disabled { opacity: .5; cursor: default; }
-.ph-sel { background: var(--c); color: #fff; }
-.ph-sel .count { color: #fff; }
-.ph-sel .ph-btn { background: rgba(255,255,255,.2); color: #fff; }
-.ph-sel .ph-btn.primary { background: #fff; color: var(--c); }
+.ph-sel { background: var(--c); color: var(--on-c); }
+.ph-sel .count { color: var(--on-c); }
+.ph-sel .ph-btn { background: rgba(27,42,74,.12); color: var(--on-c); }
+.ph-sel .ph-btn.primary { background: var(--t-on-accent); color: var(--t-accent); }
 
 .ph-month { padding: 0 16px; content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .ph-month h2 { font-size: 17px; margin: 18px 0 8px; display: flex; align-items: baseline; gap: 10px; }
@@ -59,16 +59,16 @@
 .ph-dlg .link { display: flex; gap: 6px; margin-top: 8px; }
 .ph-dlg .link input { flex: 1; font-size: 13px; }
 .ph-dlg .muted { color: var(--muted); font-size: 13px; }
-.ph-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 14px; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.ph-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--t-nav-2); color: var(--t-nav-fg); border: 1px solid var(--t-accent-line); padding: 9px 16px; border-radius: 8px; font-size: 14px; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
 
 /* map */
-.ph-map { position: relative; overflow: hidden; height: calc(100vh - 52px - 57px); min-height: 320px; background: #dfe6ec; touch-action: none; user-select: none; cursor: grab; }
+.ph-map { position: relative; overflow: hidden; height: calc(100vh - 52px - 57px); min-height: 320px; background: var(--t-surface-2); touch-action: none; user-select: none; cursor: grab; }
 .ph-map.drag { cursor: grabbing; }
 .ph-map .tiles, .ph-map .marks { position: absolute; inset: 0; }
 .ph-map .tiles img { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .ph-mark { position: absolute; width: 54px; height: 54px; margin: -27px 0 0 -27px; border: 3px solid #fff; border-radius: 10px; overflow: hidden; padding: 0; background: var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: pointer; }
 .ph-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ph-mark span { position: absolute; right: -2px; top: -2px; min-width: 18px; padding: 1px 5px; border-radius: 10px; background: var(--c); color: #fff; font-size: 11px; font-weight: 600; box-sizing: border-box; }
+.ph-mark span { position: absolute; right: -2px; top: -2px; min-width: 18px; padding: 1px 5px; border-radius: 10px; background: var(--c); color: var(--on-c); font-size: 11px; font-weight: 600; box-sizing: border-box; }
 .ph-map .zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px; }
 .ph-map .zoom button { width: 34px; height: 34px; border: 0; border-radius: 8px; background: var(--card); color: var(--fg); font-size: 20px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .ph-map .attr a { color: inherit; }

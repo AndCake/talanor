@@ -52,8 +52,8 @@ var shareTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <div class="card" style="max-width:620px"><h2>Share with a user</h2>
 <form method="post" class="row" action="{{.Action}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="path" value="/{{.Path}}"><input type="hidden" name="action" value="create-user">
-<input type="text" name="user" list="gonext-users" placeholder="Username" required autocapitalize="none" style="flex:1">
-<datalist id="gonext-users">{{range .Users}}<option value="{{.Username}}">{{.DisplayName}}</option>{{end}}</datalist>
+<input type="text" name="user" list="share-users" placeholder="Username" required autocapitalize="none" style="flex:1">
+<datalist id="share-users">{{range .Users}}<option value="{{.Username}}">{{.DisplayName}}</option>{{end}}</datalist>
 <select name="perm">{{range .UserOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
 <button class="btn" type="submit">Share</button>
 </form></div>

@@ -6,6 +6,19 @@ import (
 	"strings"
 )
 
+// markSVG is the Talanor mark: an amber chevron around a small triangle
+// (app bar, login pages, favicon; colours come from theme.css).
+const markSVG = `<svg class="t-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="t-mark-o" d="M12 2 22 20h-4.5L12 9.5 6.5 20H2z"/><path class="t-mark-i" d="M12 9.5 15 15.5H9z"/></svg>`
+
+// emblemHTML is the mark at the centre of slowly turning orbits, above the
+// login and setup forms.
+const emblemHTML = `<div class="t-emblem" aria-hidden="true"><svg viewBox="0 0 148 148">` +
+	`<circle class="t-orbit" cx="74" cy="74" r="66" stroke-dasharray="1 5.91"/>` +
+	`<g class="t-ring"><circle class="t-orbit" cx="74" cy="74" r="73"/><circle class="t-sat b" cx="74" cy="1" r="2"/></g>` +
+	`<g class="t-ring r2"><circle class="t-orbit a" cx="74" cy="74" r="54"/><circle class="t-sat" cx="128" cy="74" r="2.6"/></g>` +
+	`<g class="t-ring r3"><circle class="t-orbit" cx="74" cy="74" r="38"/><circle class="t-sat" cx="47.1" cy="47.1" r="1.6"/></g>` +
+	`</svg><div class="t-core">` + markSVG + `</div></div>`
+
 // App bar icons: inner markup of 24×24 SVGs drawn with a 1.8px stroke.
 const (
 	iconApp       = `<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>`

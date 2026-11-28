@@ -26,7 +26,7 @@ import (
 	"github.com/emersion/go-msgauth/dkim"
 	gosmtp "github.com/emersion/go-smtp"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // --- fake DNS ---

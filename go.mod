@@ -1,4 +1,4 @@
-module gonext
+module talanor
 
 go 1.27.1
 

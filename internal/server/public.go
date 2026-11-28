@@ -36,7 +36,7 @@ func (s *Server) linkShare(token string) *share {
 	return shares[0]
 }
 
-func (s *Server) shareCookieName(sh *share) string { return "gonext_share_" + sh.Token }
+func (s *Server) shareCookieName(sh *share) string { return "talanor_share_" + sh.Token }
 
 func (s *Server) shareCookieValue(sh *share) string {
 	m := hmac.New(sha256.New, []byte(s.secret))
@@ -153,35 +153,36 @@ var publicTmpl = template.Must(template.New("public").Funcs(template.FuncMap{
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{{.Title}} – {{.Server}}</title>
+<meta name="theme-color" content="#131D31">
+<link rel="icon" type="image/svg+xml" href="{{.Prefix}}/index.php/favicon.ico">
+<link rel="stylesheet" href="{{.Prefix}}/index.php/core/theme.css">
+<script src="{{.Prefix}}/index.php/core/theme.js"></script>
 <style>
-:root{--c:#0082c9;--bg:#f5f6f8;--fg:#222;--muted:#666;--card:#fff;--line:#e4e6ea}
-@media (prefers-color-scheme: dark){:root{--bg:#16181c;--fg:#e8e8e8;--muted:#a0a4ab;--card:#202329;--line:#30343b}}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-header{background:var(--c);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px}
-header b{font-size:18px}
+body{margin:0;background:var(--bg);color:var(--fg)}
 main{max-width:960px;margin:24px auto;padding:0 16px}
-.card{background:var(--card);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card{padding:20px}
 h1{font-size:22px;margin:0 0 4px;word-break:break-word}
 .muted{color:var(--muted);font-size:14px}
 .note{border-left:3px solid var(--c);padding:6px 12px;margin:14px 0;white-space:pre-wrap}
-.crumbs{margin:12px 0;font-size:14px}.crumbs a{color:var(--c);text-decoration:none}
+.crumbs{margin:12px 0;font-size:14px}.crumbs a{color:var(--link);text-decoration:none}
 table{width:100%;border-collapse:collapse;margin-top:8px}
 td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:middle;font-size:15px}
 td.n{width:100%;word-break:break-all}td.n a{color:inherit;text-decoration:none}
 td.r{text-align:right;white-space:nowrap;color:var(--muted);font-size:13px}
-.thumb{width:36px;height:36px;border-radius:6px;object-fit:cover;display:block;background:var(--line)}
-.icon{width:36px;height:36px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--line);font-size:18px}
-.btn{display:inline-block;background:var(--c);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;text-decoration:none;cursor:pointer}
+.thumb{width:36px;height:36px;border-radius:7px;object-fit:cover;display:block;background:var(--t-surface-2)}
+.icon{width:36px;height:36px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:var(--t-surface-2);border:1px solid var(--t-line-soft);font-size:18px}
+td{transition:background .15s}tr:hover td{background:var(--hover)}
+.btn{padding:10px 16px;font-size:15px;text-decoration:none;cursor:pointer;font-family:inherit}
 .btn.small{padding:6px 10px;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
 .preview{max-width:100%;max-height:70vh;border-radius:8px;margin-top:14px;display:block}
-input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px;margin:10px 0;background:var(--bg);color:var(--fg)}
-.err{background:#fde8e8;color:#9b1c1c;padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px}
+input[type=password]{width:100%;padding:11px 12px;border-radius:8px;font-size:16px;margin:10px 0;font-family:inherit}
+.err{padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:16px;margin-top:18px}
 @media (max-width:600px){td.hide{display:none}}
-</style></head><body>
-<header><b>{{.Server}}</b></header>
+</style></head><body class="t-page">
+<header class="appnav"><span class="t-brand">` + markSVG + `<span>{{.Server}}</span></span><span class="sp"></span><button type="button" class="t-theme" data-theme-toggle aria-label="Theme"></button></header>
 <main><div class="card">
 {{if .NeedPassword}}
   <h1>This share is password protected</h1>
@@ -240,13 +241,13 @@ type publicEntry struct {
 type crumb struct{ Name, Href string }
 
 type publicPage struct {
-	Server, Title, Owner, Note, Error, Base, PreviewBase, Path string
-	NeedPassword, Missing, IsFile, HasPreview                  bool
-	CanDownload, CanList, CanUpload                            bool
-	Size, Mtime                                                int64
-	Uploaded                                                   int
-	Crumbs                                                     []crumb
-	Entries                                                    []publicEntry
+	Server, Prefix, Title, Owner, Note, Error, Base, PreviewBase, Path string
+	NeedPassword, Missing, IsFile, HasPreview                          bool
+	CanDownload, CanList, CanUpload                                    bool
+	Size, Mtime                                                        int64
+	Uploaded                                                           int
+	Crumbs                                                             []crumb
+	Entries                                                            []publicEntry
 }
 
 func humanSize(n int64) string {
@@ -263,7 +264,7 @@ func humanSize(n int64) string {
 }
 
 func (s *Server) renderPublic(w http.ResponseWriter, status int, p publicPage) {
-	p.Server = s.name()
+	p.Server, p.Prefix = s.name(), s.prefix
 	if p.Title == "" {
 		p.Title = s.name()
 	}

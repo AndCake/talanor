@@ -609,7 +609,7 @@ class Grid {
     }
     e.clipboardData.setData('text/plain', toTSV(shown));
     try {
-      e.clipboardData.setData('application/x-gonext-cells', JSON.stringify({ r: g.r1, c: g.c1, rows, styles }));
+      e.clipboardData.setData('application/x-talanor-cells', JSON.stringify({ r: g.r1, c: g.c1, rows, styles }));
     } catch { /* not supported by every browser */ }
     e.preventDefault();
     if (cut) this.clearSelection();
@@ -620,7 +620,7 @@ class Grid {
     e.preventDefault();
     let data = null;
     try {
-      data = JSON.parse(e.clipboardData.getData('application/x-gonext-cells') || 'null');
+      data = JSON.parse(e.clipboardData.getData('application/x-talanor-cells') || 'null');
     } catch { /* plain text */ }
     const { r, c } = this.active;
     let rows, styles = null, dr = 0, dc = 0;
@@ -1293,6 +1293,6 @@ export function mountSheets() {
       if (!init.canWrite) root.classList.add('readonly');
     },
   });
-  window.gonextSheet = collab;
+  window.talanorSheet = collab;
   return collab;
 }

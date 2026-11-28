@@ -111,7 +111,7 @@ func TestImportNextcloud(t *testing.T) {
 	}
 	e.expect("GET", cal+"personal/new.ics", "", nil, 404)
 
-	// Users without a gonext account are reported; -map assigns them.
+	// Users without a talanor account are reported; -map assigns them.
 	if err := e.s.ImportNextcloud(strings.NewReader(export), NCImportOptions{Users: []string{"ghost"}}); err == nil {
 		t.Fatal("unknown user should be reported")
 	}

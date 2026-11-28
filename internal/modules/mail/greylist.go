@@ -7,7 +7,7 @@ import (
 
 	"github.com/emersion/go-smtp"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Greylisting: the first message of an unknown (client network, sender,

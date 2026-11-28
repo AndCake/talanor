@@ -3,8 +3,10 @@
 // first (the server answers "not modified" when nothing changed), so a new
 // version is picked up by the next start or reload; the page itself checks
 // the server's version and reloads when it changed (app.mjs).
-const CACHE = 'gonext-chat-__VERSION__';
-const FILES = ['./', 'app.mjs', 'md.mjs', 'ui.mjs', 'huddle.mjs', 'sounds.mjs', 'app.css', 'manifest.webmanifest', 'icon-32.png', 'icon-180.png', 'icon-192.png'];
+const CACHE = 'talanor-chat-__VERSION__';
+const FILES = ['./', 'app.mjs', 'md.mjs', 'ui.mjs', 'huddle.mjs', 'sounds.mjs', 'app.css', 'manifest.webmanifest', 'icon-32.png', 'icon-180.png', 'icon-192.png',
+  '../../core/theme.css', '../../core/theme.js'];
+const sharedPaths = FILES.filter((f) => f.startsWith('../')).map((f) => new URL(f, self.location).pathname);
 
 self.addEventListener('install', (e) => {
   // One missing file (or the page redirecting to the login) must not stop
@@ -21,7 +23,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('gonext-chat-') && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (/^(talanor|gonext)-chat-/.test(k) && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -29,10 +31,16 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   const scope = new URL(self.registration.scope);
-  if (e.request.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
-  const rel = url.pathname.slice(scope.pathname.length);
-  if (rel.startsWith('api/') || rel.startsWith('join/')) return;
-  const key = e.request.mode === 'navigate' || rel === '' || rel === 'index.html' ? './' : rel;
+  if (e.request.method !== 'GET' || url.origin !== scope.origin) return;
+  let key;
+  if (sharedPaths.includes(url.pathname)) {
+    key = '../../core/' + url.pathname.split('/').pop(); // the theme of all pages
+  } else {
+    if (!url.pathname.startsWith(scope.pathname)) return;
+    const rel = url.pathname.slice(scope.pathname.length);
+    if (rel.startsWith('api/') || rel.startsWith('join/')) return;
+    key = e.request.mode === 'navigate' || rel === '' || rel === 'index.html' ? './' : rel;
+  }
   if (!FILES.includes(key)) return;
   e.respondWith((async () => {
     // Network first (the page redirects to the login when logged out); the

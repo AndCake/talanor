@@ -510,7 +510,7 @@ func (s *Server) adminUser(w http.ResponseWriter, r *http.Request, ws *webSessio
 		case "logout":
 			keep := ""
 			if p.Self {
-				if c, cerr := r.Cookie(webCookieName); cerr == nil {
+				if c := sessionCookie(r); c != nil {
 					keep = c.Value
 				}
 			}
@@ -766,12 +766,11 @@ const adminTemplates = `
 .adm{display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px;align-items:start}
 .adm-side{position:sticky;top:12px;padding:10px}
 .adm-side a{display:block;padding:8px 12px;border-radius:8px;color:inherit;text-decoration:none;font-size:15px}
-.adm-side a:hover{background:var(--hover)}.adm-side a.on{background:var(--c);color:#fff}
+.adm-side a{transition:background .15s,color .15s}.adm-side a:hover{background:var(--hover)}.adm-side a.on{background:var(--t-accent-soft);color:var(--link);font-weight:600;box-shadow:inset 2px 0 0 var(--t-accent)}
 .adm-side hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .adm-main{min-width:0}.adm-main>.card{max-width:820px}
-.pending{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:10px;margin-bottom:16px;background:#fff4e0;color:#6b4300}
+.pending{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:10px;margin-bottom:16px;background:var(--t-accent-soft);color:var(--t-link);border:1px solid var(--t-accent-line)}
 .pending ul{margin:4px 0 0;padding-left:18px;font-size:14px}.pending .grow{flex:1}
-@media (prefers-color-scheme: dark){.pending{background:#3a2c12;color:#f3d9a6}}
 .field{margin:0 0 16px}.field>label{display:block;font-weight:600;font-size:14px}
 .field .help{color:var(--muted);font-size:13px;margin:2px 0 0;line-height:1.4}
 .field input[type=text],.field input[type=password],.field textarea{display:block;width:100%;margin:6px 0 0}
@@ -782,22 +781,22 @@ const adminTemplates = `
 .ulist td{word-break:normal}.ulist .who b{display:block}.ulist .who span{color:var(--muted);font-size:13px}
 .ulist a.rowlink{color:inherit;text-decoration:none}
 .flag{display:inline-block;font-size:11px;border-radius:10px;padding:1px 7px;margin:1px 2px;background:var(--line);color:var(--fg)}
-.flag.admin{background:var(--c);color:#fff}
+.flag.admin{background:var(--c);color:var(--on-c)}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
-.stat{background:var(--bg);border-radius:10px;padding:12px 14px}.stat b{display:block;font-size:20px;margin-top:2px}.stat span{color:var(--muted);font-size:13px}
+.stat{position:relative;background:var(--t-surface-2);border:1px solid var(--t-line-soft);border-radius:10px;padding:12px 14px;overflow:hidden}.stat::after{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:linear-gradient(90deg,var(--t-accent),transparent)}.stat b{display:block;font-size:20px;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.stat span{color:var(--muted);font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 .sys .stats{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
 .stat small{display:block;color:var(--muted);font-size:12px;margin-top:2px;min-height:1em}
-.stat .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.stat .bar i{display:block;height:100%;background:var(--c)}
+.stat .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.stat .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--t-accent-lo),var(--t-accent-hi));box-shadow:0 0 8px rgba(245,166,35,.6)}
 .sys h3{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:600}
 .charts{display:grid;gap:18px;margin-top:18px}
 .chart{display:grid;grid-template-columns:minmax(0,1fr) 190px;grid-template-rows:auto 1fr;column-gap:14px}
 .chart h3{grid-column:1/-1}.plot{height:150px;min-width:0}.plot svg{display:block;width:100%;height:100%}
-.plot .grid{stroke:var(--line);stroke-width:1}.plot text{fill:var(--muted);font-size:10px;font-family:inherit}
+.plot .grid{stroke:var(--t-line-soft);stroke-width:1;stroke-dasharray:2 4}.plot text{fill:var(--t-faint);font-size:10px;font-family:var(--t-mono)}
 .legend{list-style:none;margin:0;padding:0;font-size:12px;font-variant-numeric:tabular-nums;max-height:150px;overflow:auto}
 .legend li{display:flex;gap:6px;align-items:center;padding:1px 0;white-space:nowrap}.legend li i{width:10px;height:3px;border-radius:2px;flex:none}
 .legend li span{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis}.legend.cols{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 @media (max-width:760px){.chart{grid-template-columns:minmax(0,1fr)}.legend{max-height:none;margin-top:6px}.legend.cols{grid-template-columns:repeat(auto-fill,minmax(90px,1fr))}}
-.checklist li{margin:4px 0}.ok{color:#2f7d32}.todo{color:#b26a00}
+.checklist li{margin:4px 0}.ok{color:var(--ok)}.todo{color:var(--warn)}
 .linkbox{padding:10px 12px;border-radius:8px;margin-bottom:14px;background:var(--bg);border:1px solid var(--line)}
 .linkbox code{font-size:14px;user-select:all}
 .gchecks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0 12px}
@@ -890,21 +889,21 @@ function draw(){
   if(info.load)$("s-load").textContent="load "+info.load.map(function(x){return x.toFixed(2)}).join(" · ")+(info.cores?" ("+info.cores+" cores)":"");
   // memory
   if(memOK){var m=last.mem,sw=m.swapTotal>0;
-    var ms=[{color:"#57ab5a",width:2,get:function(p){return p.mem?100*p.mem.used/p.mem.total:null}}];
-    if(sw)ms.push({color:"#d4a72c",width:2,get:function(p){return p.mem&&p.mem.swapTotal?100*p.mem.swapUsed/p.mem.swapTotal:null}});
+    var ms=[{color:"var(--t-accent)",width:2,get:function(p){return p.mem?100*p.mem.used/p.mem.total:null}}];
+    if(sw)ms.push({color:"var(--t-violet)",width:2,get:function(p){return p.mem&&p.mem.swapTotal?100*p.mem.swapUsed/p.mem.swapTotal:null}});
     chart("c-mem",ms,100,function(v){return v+"%"});
-    var mr=[["#57ab5a","RAM",pct(100*m.used/m.total)+"  "+size(m.used)+"/"+size(m.total)]];
-    mr.push(["#d4a72c","SWP",sw?pct(100*m.swapUsed/m.swapTotal)+"  "+size(m.swapUsed)+"/"+size(m.swapTotal):"none"]);
+    var mr=[["var(--t-accent)","RAM",pct(100*m.used/m.total)+"  "+size(m.used)+"/"+size(m.total)]];
+    mr.push(["var(--t-violet)","SWP",sw?pct(100*m.swapUsed/m.swapTotal)+"  "+size(m.swapUsed)+"/"+size(m.swapTotal):"none"]);
     legend("l-mem",mr);$("s-mem").textContent=size(m.used)+" / "+size(m.total);$("s-mem2").textContent=pct(100*m.used/m.total)+" used"+(sw?" · swap "+size(m.swapUsed):"");
   }else{$("s-mem").textContent=info.loaded?"–":"…"}
   // network
   if(netOK){var mx=0;data.forEach(function(p){if(p.rx!=null)mx=Math.max(mx,p.rx,p.tx)});mx=niceMax(mx);
-    chart("c-net",[{color:"#539bf5",width:2,get:function(p){return p.rx}},{color:"#e5534b",width:2,get:function(p){return p.tx}}],mx,function(v){return v?size(v):"0"});
-    legend("l-net",[["#539bf5","RX",rate(last.rx)],["#e5534b","TX",rate(last.tx)],["transparent","Total RX",size(info.rxTotal||0)],["transparent","Total TX",size(info.txTotal||0)]]);
+    chart("c-net",[{color:"var(--t-blue)",width:2,get:function(p){return p.rx}},{color:"var(--t-accent)",width:2,get:function(p){return p.tx}}],mx,function(v){return v?size(v):"0"});
+    legend("l-net",[["var(--t-blue)","RX",rate(last.rx)],["var(--t-accent)","TX",rate(last.tx)],["transparent","Total RX",size(info.rxTotal||0)],["transparent","Total TX",size(info.txTotal||0)]]);
     $("s-net").textContent="↓ "+rate(last.rx);$("s-net2").textContent="↑ "+rate(last.tx);
   }else{$("s-net").textContent=info.loaded?"–":"…"}
   if(info.uptime!=null)$("s-up").textContent=dur(info.uptime);else if(info.loaded)$("s-up").textContent="–";
-  if(info.procMem)$("s-proc").textContent="gonext uses "+size(info.procMem);
+  if(info.procMem)$("s-proc").textContent="talanor uses "+size(info.procMem);
   if(info.diskTotal){var used=info.diskTotal-info.diskFree;$("s-disk").textContent=size(used);$("s-disk2").textContent="of "+size(info.diskTotal)+" · "+size(info.diskFree)+" free";$("s-diskbar").style.width=(100*used/info.diskTotal).toFixed(1)+"%"}
 }
 function poll(){clearTimeout(timer);if(document.hidden)return;
@@ -971,7 +970,7 @@ poll()})();{{end}}
 
 {{define "adm-user"}}{{template "adm-top" .}}
 {{if .Link}}<div class="linkbox">Send this link to {{.Edit.DisplayName}} to choose a password (valid for 7 days, works once):<br><code>{{.Link}}</code></div>{{end}}
-{{with .Edit}}<p><a href="{{$.Prefix}}/index.php/settings/admin/users" style="color:var(--c);text-decoration:none">← Users</a></p>
+{{with .Edit}}<p><a href="{{$.Prefix}}/index.php/settings/admin/users" style="color:var(--link);text-decoration:none">← Users</a></p>
 <div class="card"><h1>{{.DisplayName}} <span class="muted" style="font-weight:400">{{.Username}}</span></h1>
 <p>{{if .Admin}}<span class="flag admin">admin</span>{{end}}{{if .Limited}}<span class="flag">chat-only member</span>{{end}}{{if .TOTP}}<span class="flag">2FA on</span>{{end}}
 {{if not .Limited}}<span class="muted">Uses {{size .Used}}{{if ge .Quota 0}} of {{size .Quota}}{{end}} · {{$.Devices}} connected devices</span>{{end}}</p>
@@ -1010,7 +1009,7 @@ poll()})();{{end}}
 {{template "adm-bottom" .}}{{end}}
 
 {{define "adm-groups"}}{{template "adm-top" .}}
-{{if .Group}}{{with .Group}}<p><a href="{{$.Prefix}}/index.php/settings/admin/groups" style="color:var(--c);text-decoration:none">← Groups</a></p>
+{{if .Group}}{{with .Group}}<p><a href="{{$.Prefix}}/index.php/settings/admin/groups" style="color:var(--link);text-decoration:none">← Groups</a></p>
 <div class="card"><h1>{{.DisplayName}} <span class="muted" style="font-weight:400">{{.Name}}</span></h1>
 {{if eq .Name "admin"}}<p class="muted">Members of this group are administrators.</p>{{end}}
 <table>{{range $.Members}}<tr><td class="n"><b>{{.DisplayName}}</b> <span class="muted">{{.Username}}</span></td>
@@ -1040,8 +1039,7 @@ poll()})();{{end}}
 {{if index $.ModuleState .ID}}<button class="btn small light" name="action" value="disable">Switch off</button>{{else}}<button class="btn small" name="action" value="enable">Switch on</button>{{end}}</form>{{end}}</td></tr>{{end}}</table></div>
 {{template "adm-bottom" .}}{{end}}
 
-{{define "setup"}}{{template "top" .}}
-<div class="card" style="max-width:480px;margin:40px auto">
+{{define "setup"}}{{template "solo-top" .}}
 <h1>Welcome</h1>
 <p class="muted">This server has no accounts yet. Create the first one: it becomes the administrator.</p>
 <form method="post" class="stack" autocomplete="off">
@@ -1053,6 +1051,6 @@ poll()})();{{end}}
 <label>Password<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
 <label>Repeat password<input type="password" name="repeat" autocomplete="new-password" minlength="8" required></label>
 <button class="btn" type="submit">Create administrator</button>
-</form></div>
-{{template "bottom" .}}{{end}}
+</form>
+{{template "solo-bottom" .}}{{end}}
 `

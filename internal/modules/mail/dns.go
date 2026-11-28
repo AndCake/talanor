@@ -117,7 +117,7 @@ func (m *Module) CheckDNS(ctx context.Context, probe bool) []Check {
 	if _, err := m.resolve("postmaster@" + d); err == nil {
 		c.Status = "ok"
 	} else {
-		c.Status, c.Hint = "warn", "Other mail servers expect postmaster@ to work: gonext mail alias add postmaster@"+d+" <user>"
+		c.Status, c.Hint = "warn", "Other mail servers expect postmaster@ to work: talanor mail alias add postmaster@"+d+" <user>"
 	}
 	out = append(out, c)
 

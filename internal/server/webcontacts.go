@@ -153,7 +153,7 @@ var (
 	emailTypes = []option{{"home", "Home"}, {"work", "Work"}, {"other", "Other"}}
 	phoneTypes = []option{{"cell", "Mobile"}, {"home", "Home"}, {"work", "Work"}, {"fax", "Fax"}, {"other", "Other"}}
 	adrTypes   = emailTypes
-	avatarHues = []string{"#0082c9", "#2e7d32", "#c62828", "#6a1b9a", "#ef6c00", "#00838f", "#ad1457", "#4e342e"}
+	avatarHues = []string{"#3b82c4", "#2e7d32", "#c62828", "#6a1b9a", "#ef6c00", "#00838f", "#ad1457", "#4e342e"}
 )
 
 func optLabel(opts []option, key string) string {
@@ -1086,7 +1086,7 @@ func (s *Server) handleWebContactEdit(w http.ResponseWriter, r *http.Request) {
 			err = errors.New("this contact was changed on another device in the meantime; reload the page and try again")
 		}
 		if card == nil {
-			card = &vnode{Name: "VCARD", Props: []*vline{newVLine("VERSION", "3.0"), newVLine("PRODID", "-//GoNext//Web//EN"), newVLine("UID", newUID())}}
+			card = &vnode{Name: "VCARD", Props: []*vline{newVLine("VERSION", "3.0"), newVLine("PRODID", "-//Talanor//Web//EN"), newVLine("UID", newUID())}}
 		}
 		if err == nil {
 			err = applyContactForm(card, r, o == nil)

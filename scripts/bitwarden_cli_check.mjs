@@ -3,7 +3,7 @@
 //
 // Usage: node scripts/bitwarden_cli_check.mjs <base-url> <user> <password> [email]
 //
-// It logs in to the gonext web interface, clicks "Enable Bitwarden", creates
+// It logs in to the talanor web interface, clicks "Enable Bitwarden", creates
 // the vault like the Bitwarden apps do (PBKDF2 master key, AES-CBC+HMAC user
 // key, RSA key pair), then uses `bw` (via npx) to log in, create an item,
 // sync, list and read it back. The user must not have a Bitwarden vault yet
@@ -22,7 +22,7 @@ if (!base || !user || !password) {
 const bwURL = base.replace(/\/$/, "") + "/bitwarden";
 const master = "check master password " + crypto.randomBytes(4).toString("hex");
 
-// --- gonext web login + "Enable Bitwarden" ---
+// --- talanor web login + "Enable Bitwarden" ---
 let cookie = "";
 async function web(method, p, body) {
   const r = await fetch(base + p, {
@@ -95,13 +95,13 @@ try {
   env.BW_SESSION = bw("login", email, master, "--raw");
   console.log("bw login: ok");
   const tmpl = JSON.parse(bw("get", "template", "item"));
-  tmpl.name = "gonext check";
+  tmpl.name = "talanor check";
   tmpl.notes = "created by bitwarden_cli_check";
   tmpl.login = { username: "checker", password: "s3cret-" + crypto.randomBytes(3).toString("hex"), uris: [{ uri: "https://example.com" }] };
   const created = JSON.parse(bw("create", "item", Buffer.from(JSON.stringify(tmpl)).toString("base64")));
   console.log("bw create item: ok", created.id);
   bw("sync");
-  const items = JSON.parse(bw("list", "items", "--search", "gonext check"));
+  const items = JSON.parse(bw("list", "items", "--search", "talanor check"));
   if (items.length !== 1) throw new Error("expected 1 item, got " + items.length);
   const pw = bw("get", "password", created.id);
   if (pw !== tmpl.login.password) throw new Error(`password mismatch: ${pw}`);

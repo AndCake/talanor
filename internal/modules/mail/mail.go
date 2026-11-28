@@ -6,7 +6,7 @@
 // smarthost (-smtp-host, e.g. smtp2go), which also signs it with DKIM.
 //
 // Every full account receives mail as username@domain; aliases point other
-// addresses at an account (gonext mail alias add). Limited accounts have
+// addresses at an account (talanor mail alias add). Limited accounts have
 // no mailbox.
 package mail
 
@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 //go:embed assets
@@ -352,7 +352,7 @@ func (c *certReloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return c.loaded, nil
 }
 
-// --- administration (gonext mail alias) ---
+// --- administration (talanor mail alias) ---
 
 // AddAlias delivers mail for address to the account username. A bare
 // local part ("info") gets the mail domain appended.

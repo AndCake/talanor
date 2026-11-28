@@ -1,4 +1,4 @@
-module gonext/tools/jsbuild
+module talanor/tools/jsbuild
 
 go 1.27.1
 

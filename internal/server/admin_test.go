@@ -127,7 +127,7 @@ func TestAdminSettings(t *testing.T) {
 	// Invalid values: nothing is stored.
 	b = anon.expect("POST", "/index.php/settings/admin/general", "csrf="+csrf+"&action=save&f_name=Team&f_trusted_proxies=nonsense&f_disk_reserve=1GB&f_rescan=15m", form, 400)
 	mustContain(t, b, "invalid trusted proxy")
-	if e.s.name() != "GoNext" {
+	if e.s.name() != "Talanor" {
 		t.Fatal("partial save")
 	}
 	resp, _ := anon.do("POST", "/index.php/settings/admin/general", "csrf="+csrf+"&action=save&f_name=Team&f_trusted_proxies=10.0.0.1%0A10.1.0.0%2F16&f_disk_reserve=1GB&f_rescan=1h", form)
@@ -177,7 +177,7 @@ func TestSettingOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if s.smtp().Host != "smtp.flag.example" || s.settingOverridden("email.smtp_host") || s.name() != "GoNext" {
+	if s.smtp().Host != "smtp.flag.example" || s.settingOverridden("email.smtp_host") || s.name() != "Talanor" {
 		t.Fatalf("after removing the flag: %+v %q", s.smtp(), s.name())
 	}
 }

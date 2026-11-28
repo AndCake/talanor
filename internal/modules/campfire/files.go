@@ -19,7 +19,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Files in messages: pictures (shown inline, with a scaled preview) and

@@ -12,8 +12,8 @@ import (
 	"errors"
 	"io/fs"
 
-	"gonext/internal/collab"
-	"gonext/internal/server"
+	"talanor/internal/collab"
+	"talanor/internal/server"
 )
 
 // The bundle is built from web/boards with the pure-Go tool in tools/jsbuild.
@@ -26,7 +26,7 @@ var assets embed.FS
 const Empty = `{
   "type": "excalidraw",
   "version": 2,
-  "source": "gonext",
+  "source": "talanor",
   "elements": [],
   "appState": {"gridSize": null, "viewBackgroundColor": "#ffffff"},
   "files": {}

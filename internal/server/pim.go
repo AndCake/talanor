@@ -139,10 +139,14 @@ func (s *Server) ownCollection(u *User, kind pimKind, uri string) (*collection, 
 	return c, err
 }
 
+// defaultCalColor is the colour of new calendars and task lists: the
+// theme's amber.
+const defaultCalColor = "#f5a623"
+
 func (s *Server) createCollection(u *User, kind pimKind, uri, name, components string) (*collection, error) {
 	color := ""
 	if kind == kindCal {
-		color = "#0082c9"
+		color = defaultCalColor
 		if components == "" {
 			components = "VEVENT,VTODO"
 		}
@@ -647,7 +651,7 @@ func (s *Server) pimExport(w http.ResponseWriter, r *http.Request, c *collection
 		}
 	} else {
 		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
-		b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GoNext//EN\r\n")
+		b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Talanor//EN\r\n")
 		seenTZ := map[string]bool{}
 		for _, o := range objs {
 			var stack []string

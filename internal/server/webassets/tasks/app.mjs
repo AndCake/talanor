@@ -84,7 +84,7 @@ function textColor(hex) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || '');
   if (!m) return '#fff';
   const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#1f2328' : '#fff';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#1B2A4A' : '#fff';
 }
 
 function fmtDue(due) {
@@ -123,7 +123,9 @@ function render() {
   if (!store.board(current)) current = store.boards[0]?.id || null;
   const b = board();
   const root = document.documentElement;
-  const color = b?.color || '#0082c9';
+  // A list still in the old default blue never had a colour chosen: it
+  // takes the theme's accent like a new one.
+  const color = b?.color && b.color.toLowerCase() !== '#0082c9' ? b.color : '#f5a623';
   root.style.setProperty('--c', color);
   root.style.setProperty('--on-c', textColor(color));
   $('board-title').textContent = b ? b.name + (b.readOnly ? ' (read only)' : '') : 'Tasks';
@@ -267,7 +269,9 @@ function renderMenu() {
 }
 
 function renderNav() {
-  $('nav-user').textContent = store.user ? store.user.displayName || store.user.user : '';
+  const navName = store.user ? store.user.displayName || store.user.user : '';
+  $('nav-user').textContent = navName;
+  $('nav-av').textContent = navName ? navName.trim().charAt(0).toUpperCase() : '';
   $('logout-csrf').value = store.csrf || '';
 }
 
@@ -568,7 +572,7 @@ function renderDetails() {
   const ro = readOnly();
   const b = board();
   $('ed-board').textContent = b.name + (ro ? ' · read only' : '');
-  $('ed-swatch').style.setProperty('background', b.color || '#0082c9');
+  $('ed-swatch').style.setProperty('background', b.color || '#f5a623');
 
   const title = $('ed-title');
   title.readOnly = ro;

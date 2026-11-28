@@ -1,7 +1,7 @@
 <?php
 /**
  * Exports the calendars and address books of a Nextcloud installation for
- * `gonext import-nextcloud`. Nextcloud does not need to be running: the
+ * `talanor import-nextcloud`. Nextcloud does not need to be running: the
  * script reads the database through Nextcloud's own configuration, so it
  * works with MySQL/MariaDB, PostgreSQL and SQLite alike.
  *
@@ -168,7 +168,7 @@ foreach ($sets as $key => [$colTable, $objTable, $chgTable, $fk, $dataCol]) {
 	}
 }
 
-echo json_encode(['format' => 'gonext-nextcloud-dav-1', 'exported' => date('c'), 'users' => $users],
+echo json_encode(['format' => 'talanor-nextcloud-dav-1', 'exported' => date('c'), 'users' => $users],
 	JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), "\n";
 fwrite(STDERR, sprintf("Exported %d user(s): %d calendar(s) with %d object(s), %d address book(s) with %d contact(s).\n",
 	count($users), $stats['calendars'], $stats['events'], $stats['addressbooks'], $stats['contacts']));

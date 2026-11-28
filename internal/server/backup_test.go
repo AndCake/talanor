@@ -146,7 +146,7 @@ func TestBackupSchedule(t *testing.T) {
 		t.Fatal("not retried after a failure")
 	}
 	page := anon.expect("GET", "/index.php/settings/admin/backup", "", map[string]string{"Cookie": form["Cookie"]}, 200)
-	mustContain(t, page, "Back up now", "failed", "gonext restore -from")
+	mustContain(t, page, "Back up now", "failed", "talanor restore -from")
 	page = anon.expect("GET", "/index.php/settings/admin", "", map[string]string{"Cookie": form["Cookie"]}, 200)
 	mustContain(t, page, "The last backup failed")
 }

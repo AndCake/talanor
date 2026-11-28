@@ -273,7 +273,7 @@ var bcryptSem = make(chan struct{}, 4)
 
 // dummyHash is compared against when an account does not exist, so the
 // response time does not reveal which user names exist.
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("gonext-dummy-password"), bcrypt.DefaultCost)
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("talanor-dummy-password"), bcrypt.DefaultCost)
 
 func bcryptMatch(hash, password string) bool {
 	bcryptSem <- struct{}{}

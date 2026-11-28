@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gonext/internal/collab"
+	"talanor/internal/collab"
 )
 
 // Unsupported lists features the editor would lose (human readable).

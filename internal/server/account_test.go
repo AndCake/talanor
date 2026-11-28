@@ -154,7 +154,7 @@ func TestEmailPasswordReset(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no email sent")
 	}
-	mustContain(t, mail, "To: bob@example.com", "Subject: GoNext: reset your password")
+	mustContain(t, mail, "To: bob@example.com", "Subject: Talanor: reset your password")
 	link := regexp.MustCompile(`http://[^\s]+/index.php/login/reset/[A-Za-z0-9]+`).FindString(mail)
 	if link == "" || !strings.HasPrefix(link, ts.URL+"/") {
 		t.Fatalf("no link in mail:\n%s", mail)

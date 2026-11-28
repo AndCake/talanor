@@ -1,74 +1,29 @@
-/* Campfire chat, in the gonext look (app bar, palette, cards). */
+/* Campfire chat in the Talanor look: palette and app bar from theme.css. */
 :root {
-  /* the gonext palette (web layout, Tasks) */
-  --c: #0082c9; --bg: #f5f6f8; --side: #fff; --card: #fff; --fg: #1f2328; --muted: #656d76; --line: #e4e6ea;
-  --hover: #f0f3f6; --on: #e3f0f9; --accent: #0082c9; --accent-fg: #fff; --accent-soft: #e3f0f9;
-  --mention: #fff8e1; --mention-line: #f0b429; --danger: #c62828;
-  --online: #2f9e44; --away: #f08c00; --offline: #b6bcc4;
+  /* colours: theme.css (--bg, --card, --fg, --muted, --line, --hover, --danger, ...); the chat's own: */
+  --side: color-mix(in srgb, var(--t-surface) 72%, var(--t-bg));
+  --on: var(--t-accent-soft);
+  --accent: var(--t-accent); --accent-fg: var(--t-on-accent); --accent-soft: var(--t-accent-soft);
+  --accent-text: var(--t-link); /* the accent as text: readable in both schemes */
+  --mention: rgba(245, 166, 35, .09); --mention-line: var(--t-accent);
+  --online: var(--t-ok); --away: #F08C00; --offline: var(--t-faint);
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #16181c; --side: #202329; --card: #202329; --fg: #e8e8e8; --muted: #9da3ab; --line: #30343b;
-    --hover: #2a2e35; --on: #1d3344; --accent: #2a9ae0; --accent-fg: #fff; --accent-soft: #1d3344;
-    --mention: #35301c; --danger: #ef5350; --offline: #4f555e;
-  }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--fg); overflow: hidden;
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.5 var(--t-font);
   display: flex; flex-direction: column; height: 100dvh;
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 [hidden] { display: none !important; }
-a { color: var(--accent); }
+a { color: var(--accent-text); }
 
-/* app bar: the same as in the web layout and Tasks */
-.appnav {
-  display: flex; align-items: center; gap: 18px; flex: none; white-space: nowrap; overflow-x: auto;
-  background: var(--c); color: #fff; min-height: calc(52px + var(--safe-t));
-  padding: var(--safe-t) calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l));
-}
-.appnav b { font-size: 17px; margin-right: 8px; }
-.appnav a { color: #fff; text-decoration: none; opacity: .85; font-size: 15px; }
-.appnav a.who:hover { opacity: 1; }
-.appnav .sp { flex: 1; }
-.appnav .who { opacity: .8; font-size: 14px; }
-.appnav form { margin: 0; }
-.appnav button { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13.3px; cursor: pointer; }
-.appnav nav { display: flex; gap: 2px; align-items: stretch; align-self: stretch; }
-.appnav nav a { position: relative; display: flex; align-items: center; justify-content: center; min-width: 58px; padding: 0 6px; opacity: .82; }
-.appnav nav a.on, .appnav nav a:hover, .appnav nav a:focus-visible { opacity: 1; }
-.appnav nav a.on::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: #fff; }
-.appnav nav svg { width: 23px; height: 23px; stroke-width: 1.8; transition: transform .15s ease; }
-.appnav nav .lbl { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font-size: 10.5px; line-height: 1; letter-spacing: .02em; opacity: 0; transform: translateY(3px); transition: opacity .15s ease, transform .15s ease; pointer-events: none; }
-.appnav nav a:hover svg, .appnav nav a:focus-visible svg { transform: translateY(-6px); }
-.appnav nav a:hover .lbl, .appnav nav a:focus-visible .lbl { opacity: 1; transform: none; }
-/* small windows: one row; the app list scrolls instead of wrapping */
-.appnav b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; flex: none; }
-.appnav nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.appnav nav::-webkit-scrollbar { display: none; }
-.appnav nav a { flex: none; }
-@media (max-width: 900px) {
-  .appnav { gap: 10px; }
-  .appnav nav a { min-width: 50px; }
-  .appnav .who { display: none; }
-}
-@media (max-width: 640px) {
-  .appnav { gap: 6px; padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
-  .appnav b { font-size: 15px; margin-right: 0; }
-  .appnav nav a { min-width: 42px; padding: 0 3px; }
-  .appnav nav .lbl { display: none; }
-  .appnav nav svg, .appnav nav a:hover svg { transform: none !important; }
-  .appnav button { padding: 4px 8px; font-size: 12px; }
-}
-@media (max-width: 400px) { .appnav b { display: none; } }
+/* app bar: theme.css (.appnav) */
 
 /* layout */
 .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); }
@@ -85,8 +40,8 @@ a { color: var(--accent); }
   text-decoration: none; min-height: 38px;
 }
 .list a:hover { background: var(--hover); }
-.list a.on { background: var(--on); color: var(--accent); font-weight: 600; }
-.list a.on .ri { color: var(--accent); }
+.list a.on { background: var(--on); color: var(--accent-text); font-weight: 600; }
+.list a.on .ri { color: var(--accent-text); }
 .list a.unread .rn { font-weight: 700; }
 .list .ri { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); }
 .list .ri svg { width: 17px; height: 17px; }
@@ -180,8 +135,8 @@ a { color: var(--accent); }
 .body pre { background: var(--hover); padding: 10px 12px; border-radius: 9px; overflow-x: auto; }
 .body pre code { background: none; padding: 0; }
 .body blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); margin-left: 0; }
-.body a { color: var(--accent); text-underline-offset: 2px; }
-.mention { background: var(--accent-soft); color: var(--accent); border-radius: 5px; padding: 0 3px; font-weight: 600; }
+.body a { color: var(--accent-text); text-underline-offset: 2px; }
+.mention { background: var(--accent-soft); color: var(--accent-text); border-radius: 5px; padding: 0 3px; font-weight: 600; }
 .mention.me { background: var(--accent); color: var(--accent-fg); }
 .edited { font-size: 12px; color: var(--muted); margin-left: 4px; }
 .retry { font-size: 13px; color: var(--danger); margin-top: 2px; }
@@ -196,7 +151,7 @@ textarea.edit { width: 100%; resize: none; border: 1px solid var(--accent); bord
 .intro { padding: 48px 24px 24px; text-align: center; color: var(--muted); }
 .intro h3 { color: var(--fg); margin: 12px 0 4px; font-size: 20px; }
 .intro p { margin: 0; }
-.intro-icon { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+.intro-icon { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-text); }
 .intro-icon svg { width: 30px; height: 30px; }
 
 .typing { height: 22px; padding: 0 22px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
@@ -265,7 +220,7 @@ textarea.edit { width: 100%; resize: none; border: 1px solid var(--accent); bord
 .btn.ghost:hover { filter: brightness(.96); }
 .btn.sm { padding: 5px 10px; font-size: 13px; }
 .btn svg { width: 17px; height: 17px; }
-.linkish { border: 0; background: none; color: var(--accent); padding: 0; cursor: pointer; font-size: inherit; }
+.linkish { border: 0; background: none; color: var(--accent-text); padding: 0; cursor: pointer; font-size: inherit; }
 .linkish:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -284,8 +239,8 @@ textarea.edit { width: 100%; resize: none; border: 1px solid var(--accent); bord
 .mi-text { display: flex; flex-direction: column; line-height: 1.25; flex: 1; }
 .mi-text small { color: var(--muted); font-size: 12.5px; }
 .mi.checked { font-weight: 600; }
-.mi.checked > svg:first-child { color: var(--accent); }
-.mi .mi-check { color: var(--accent); margin-left: auto; }
+.mi.checked > svg:first-child { color: var(--accent-text); }
+.mi .mi-check { color: var(--accent-text); margin-left: auto; }
 
 /* dialogs */
 dialog {
@@ -330,7 +285,7 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .pn span { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .people { display: flex; flex-direction: column; gap: 2px; }
 .person { display: flex; align-items: center; gap: 10px; padding: 6px 4px; }
-details.add summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; padding: 6px 0; }
+details.add summary { cursor: pointer; color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 6px 0; }
 .qr { display: block; margin: 4px auto; background: #fff; padding: 8px; border-radius: 12px; image-rendering: pixelated; }
 .copy-row { display: flex; gap: 8px; }
 .copy-row input { flex: 1; font-size: 13px; }
@@ -384,7 +339,7 @@ details.add summary { cursor: pointer; color: var(--accent); font-weight: 600; f
 .chip .x svg { width: 15px; height: 15px; }
 .chip .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line); }
 .chip .bar i { display: block; height: 100%; width: var(--p); background: var(--accent); transition: width .15s; }
-.file-icon { position: relative; width: 36px; height: 36px; display: grid; place-items: center; color: var(--accent); flex: none; }
+.file-icon { position: relative; width: 36px; height: 36px; display: grid; place-items: center; color: var(--accent-text); flex: none; }
 .file-icon svg { width: 30px; height: 30px; stroke-width: 1.5; }
 .file-icon small { position: absolute; bottom: 7px; font-size: 7.5px; font-weight: 700; letter-spacing: .02em; }
 .file-icon.sm { width: 36px; }
@@ -406,7 +361,7 @@ a.file .dl { color: var(--muted); width: 18px; height: 18px; margin-left: auto; 
 .chat.dropping::after {
   content: "Drop files to share them"; position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center;
   border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent);
-  color: var(--accent); font-weight: 600; font-size: 16px; pointer-events: none;
+  color: var(--accent-text); font-weight: 600; font-size: 16px; pointer-events: none;
 }
 dialog.wide { width: min(980px, calc(100vw - 24px)); }
 .lightbox { display: block; text-align: center; }
@@ -415,7 +370,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 .fbrowse { display: flex; flex-direction: column; max-height: 50dvh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
 .fentry { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 7px 8px; border-radius: 6px; cursor: pointer; text-align: left; color: var(--fg); }
 .fentry:hover { background: var(--hover); }
-.fentry svg { color: var(--accent); }
+.fentry svg { color: var(--accent-text); }
 
 /* huddles */
 .huddle-btn.live { color: var(--online); }
@@ -470,7 +425,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 /* screen sharing */
 .hbar-btn.on { background: var(--accent); color: var(--accent-fg); }
 .hbar-btn:disabled { opacity: .5; cursor: default; }
-.hbar-sharing { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.hbar-sharing { font-size: 13px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
 .stage {
   flex: none; display: grid; gap: 8px; padding: 8px 12px; background: #111; height: min(58dvh, 62%);
   border-bottom: 1px solid var(--line);
@@ -532,5 +487,4 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
 /* Installed as an app (PWA): the app has its own icon, so no links to the other apps. */
 @media (display-mode: standalone) { .appnav nav[aria-label="Apps"] { display: none; } }
-.appnav nav .cnt {position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
 .appnav nav .vh {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

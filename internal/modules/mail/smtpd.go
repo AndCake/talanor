@@ -13,7 +13,7 @@ import (
 
 	"github.com/emersion/go-smtp"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // The SMTP listener for incoming mail (port 25 on the public side). It

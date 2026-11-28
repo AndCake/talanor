@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"gonext/internal/modules/docs"
-	"gonext/internal/modules/sheets"
-	"gonext/internal/modules/slides"
-	"gonext/internal/modules/slides/pptx"
-	"gonext/internal/server"
+	"talanor/internal/modules/docs"
+	"talanor/internal/modules/sheets"
+	"talanor/internal/modules/slides"
+	"talanor/internal/modules/slides/pptx"
+	"talanor/internal/server"
 )
 
 // The three editor modules together: each file type opens in the right

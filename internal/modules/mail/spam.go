@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // The junk filter decides per recipient where an incoming message goes.

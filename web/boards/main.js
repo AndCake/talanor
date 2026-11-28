@@ -93,7 +93,7 @@ export function serializeBoard(doc) {
   return JSON.stringify({
     type: 'excalidraw',
     version: version || 2,
-    source: source || 'gonext',
+    source: source || 'talanor',
     elements,
     appState: appState || { viewBackgroundColor: '#ffffff' },
     files: files || {},
@@ -993,6 +993,6 @@ export function mountBoards() {
       if (!init.canWrite) root.classList.add('readonly');
     },
   });
-  window.gonextBoard = collab;
+  window.talanorBoard = collab;
   return collab;
 }

@@ -238,7 +238,7 @@ func (s *Server) capabilities(r *http.Request, u *User) map[string]any {
 	}
 	disabled := map[string]any{"enabled": false}
 	base := s.baseURL(r)
-	color := "#0082c9"
+	color := "#1B2A4A" // Deep Space Blue, the app bar of the light theme
 	return map[string]any{
 		"version": map[string]any{
 			"major": ncVersionMajor, "minor": ncVersionMinor, "micro": ncVersionMicro,

@@ -11,7 +11,7 @@
 .sh-color input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .sh-swatch{width:18px;height:18px;border-radius:3px;border:1px solid var(--line);font-weight:700;font-size:13px;line-height:14px;text-align:center;border-bottom:4px solid var(--fg)}
 .sh-x{background:none;border:0;color:var(--muted);cursor:pointer;padding:0 4px 0 0;font-size:14px;margin-left:-4px}
-.sh-btn.on{background:var(--line);color:var(--c)}
+.sh-btn.on{background:var(--t-accent-soft,var(--line));color:var(--link)}
 .sh-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;background:var(--card);border-bottom:1px solid var(--line)}
 .sh-addr{width:84px;padding:5px 8px!important;font-size:14px!important;font-family:ui-monospace,Menlo,Consolas,monospace!important;text-align:center}
 .sh-fx{color:var(--muted);font-style:italic;font-family:Georgia,serif;padding:0 4px}
@@ -34,7 +34,7 @@
 .sh-grid tr:hover td{background:transparent}
 .sh-grid td{font-variant-numeric:tabular-nums}
 .sh-grid td[hidden]{display:none}
-.sh-sel{position:absolute;background:rgba(0,130,201,.1);border:1px solid var(--c);pointer-events:none}
+.sh-sel{position:absolute;background:rgba(245,166,35,.1);border:1px solid var(--c);pointer-events:none}
 .sh-active{position:absolute;border:2px solid var(--c);pointer-events:none;margin:-1px 0 0 -1px;box-sizing:content-box}
 .sh-peer{position:absolute;border:2px solid;pointer-events:none;margin:-1px 0 0 -1px;box-sizing:content-box}
 .sh-peer span{position:absolute;top:-17px;left:-2px;font-size:11px;color:#fff;padding:0 4px;border-radius:3px 3px 3px 0;white-space:nowrap;line-height:16px}
@@ -47,7 +47,7 @@
 .sh-tabs[hidden]{display:none}
 .sh-tab{background:transparent;border:0;border-bottom:3px solid transparent;padding:6px 14px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap;position:relative}
 .sh-tab:hover{background:var(--hover)}
-.sh-tab.on{color:var(--c);border-bottom-color:var(--c);background:var(--card);font-weight:600}
+.sh-tab.on{color:var(--link);border-bottom-color:var(--c);background:var(--card);font-weight:600}
 .sh-addtab{font-size:18px;padding:2px 12px}
 .sh-tabdot{position:absolute;top:5px;right:4px;width:7px;height:7px;border-radius:50%}
 .sh-menu button[disabled]{opacity:.4;cursor:default}

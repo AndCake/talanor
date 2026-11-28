@@ -61,7 +61,7 @@ type Config struct {
 	// Version of the program, shown in the administration.
 	Version string
 	// ACME tells that the main listener serves HTTPS with certificates
-	// from Let's Encrypt (TLSConfig, `gonext serve -acme`); it turns the
+	// from Let's Encrypt (TLSConfig, `talanor serve -acme`); it turns the
 	// setting certificates.acme on.
 	ACME bool
 }
@@ -384,6 +384,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.handlePasskeyRegister(w, r)
 	case p == "/core/passkey.mjs":
 		s.handleWebAsset(w, r, "passkey.mjs")
+	case p == "/core/theme.css" || p == "/core/theme.js":
+		s.handleWebAsset(w, r, p[len("/core/"):])
 	case p == "/login/forgot":
 		s.handleForgot(w, r)
 	case strings.HasPrefix(p, "/login/reset/"):

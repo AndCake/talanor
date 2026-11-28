@@ -487,6 +487,7 @@ function renderMe() {
   $('invite-btn').hidden = !S.canInvite;
   $('appnav').innerHTML = S.nav; // trusted: the server's app bar links
   $('nav-user').textContent = S.me.name;
+  $('nav-av').textContent = (S.me.name || '?').trim().charAt(0).toUpperCase();
   $('logout-csrf').value = S.csrf;
 }
 

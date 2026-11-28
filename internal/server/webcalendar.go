@@ -69,7 +69,7 @@ var calTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <details style="margin-top:12px"><summary>New calendar</summary>
 <form class="stack" method="post" action="{{.Prefix}}/index.php/apps/calendar/" style="max-width:420px;margin-top:10px"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><input type="hidden" name="date" value="{{.Date}}">
 <label>Name<input type="text" name="name" required></label>
-<label>Color <input type="color" name="color" value="#0082c9"></label>
+<label>Color <input type="color" name="color" value="#f5a623"></label>
 <label>Name in the URL (optional)<input type="text" name="uri" placeholder="e.g. personal" autocapitalize="none"></label>
 <p class="muted">Only needed to match a calendar of another server, so synced devices find it again.</p>
 <button class="btn" type="submit">Create</button></form></details>
@@ -953,7 +953,7 @@ func (s *Server) saveEvent(u *User, c *collection, o *pimObject, target *collect
 			return errors.New("this is an invitation from someone else; answer it instead of changing it")
 		}
 	} else {
-		cal = &vnode{Name: "VCALENDAR", Props: []*vline{newVLine("VERSION", "2.0"), newVLine("PRODID", "-//GoNext//Web//EN"), newVLine("CALSCALE", "GREGORIAN")}}
+		cal = &vnode{Name: "VCALENDAR", Props: []*vline{newVLine("VERSION", "2.0"), newVLine("PRODID", "-//Talanor//Web//EN"), newVLine("CALSCALE", "GREGORIAN")}}
 		ev = &vnode{Name: "VEVENT", Props: []*vline{newVLine("UID", newUID()), newVLine("CREATED", now)}}
 		cal.Children = append(cal.Children, ev)
 	}

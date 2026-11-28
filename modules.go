@@ -8,14 +8,14 @@ import (
 	"os"
 	"strings"
 
-	"gonext/internal/modules/boards"
-	"gonext/internal/modules/campfire"
-	"gonext/internal/modules/docs"
-	"gonext/internal/modules/forms"
-	"gonext/internal/modules/mail"
-	"gonext/internal/modules/sheets"
-	"gonext/internal/modules/slides"
-	"gonext/internal/server"
+	"talanor/internal/modules/boards"
+	"talanor/internal/modules/campfire"
+	"talanor/internal/modules/docs"
+	"talanor/internal/modules/forms"
+	"talanor/internal/modules/mail"
+	"talanor/internal/modules/sheets"
+	"talanor/internal/modules/slides"
+	"talanor/internal/server"
 )
 
 // extraModules are the modules that are not part of the server package.

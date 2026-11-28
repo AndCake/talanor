@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // The Mail page of the administration: settings, aliases and the DNS check.
@@ -68,7 +68,7 @@ func (m *Module) addSettings() {
 					return err
 				}},
 			{Key: "submit_tls", Label: "Submission over TLS (like port 465)", Type: server.SettingBool, Restart: true,
-				Help: "Like \"IMAP over TLS\": on when gonext itself should speak TLS; off when the relay terminates TLS."},
+				Help: "Like \"IMAP over TLS\": on when talanor itself should speak TLS; off when the relay terminates TLS."},
 			{Key: "submit_public", Label: "Submission address for mail programs", Placeholder: "mail.example.com:465",
 				Help: "Shown in Mail → Use in other mail apps. Port 465 is shown as SSL/TLS, 587 as STARTTLS. Empty: the MX host name and port 465.",
 				Validate: func(v string) error {

@@ -1,8 +1,8 @@
 package server
 
-// Backups (Administration → Backup, `gonext backup`, `gonext restore`).
+// Backups (Administration → Backup, `talanor backup`, `talanor restore`).
 //
-// A backup is a folder gonext-YYYYMMDD-HHMMSS in the backup folder with a
+// A backup is a folder talanor-YYYYMMDD-HHMMSS in the backup folder with a
 // consistent copy of the database (VACUUM INTO), every other file of the
 // data folder, and BACKUP.json. Files that did not change since the
 // previous backup are hard links to it (like rsync --link-dest), so every
@@ -30,7 +30,32 @@ import (
 	"time"
 )
 
-const backupPrefix = "gonext-"
+const backupPrefix = "talanor-"
+
+// legacyBackupPrefix names backups made before the rename to Talanor; they
+// are listed, pruned and used as the base for hard links like new ones.
+const legacyBackupPrefix = "gonext-"
+
+// backupStamp returns the time part of a backup folder name (sortable).
+func backupStamp(name string) (string, bool) {
+	for _, p := range []string{backupPrefix, legacyBackupPrefix} {
+		if strings.HasPrefix(name, p) {
+			return name[len(p):], true
+		}
+	}
+	return "", false
+}
+
+// backupDB returns the database file of a backup folder: talanor.db, or
+// gonext.db in backups made before the rename.
+func backupDB(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, legacyDBFile)); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, dbFile)); err != nil {
+			return legacyDBFile
+		}
+	}
+	return dbFile
+}
 
 // BackupInfo describes one backup (BACKUP.json).
 type BackupInfo struct {
@@ -62,7 +87,7 @@ func (s *Server) backupSettings() {
 	s.addSettingsSection(SettingsSection{ID: "backup", Title: "Backup", Order: 18,
 		Description: "Regular copies of everything: the database, all files, mail and settings. Each backup is complete on its own; files that did not change are hard links to the previous backup, so they take no extra space.",
 		Fields: []SettingField{
-			{Key: "dir", Label: "Backup folder", Placeholder: "/mnt/backup/gonext",
+			{Key: "dir", Label: "Backup folder", Placeholder: "/mnt/backup/talanor",
 				Help:     "Absolute path of a folder on another disk (a USB disk, a NAS mount). Empty turns backups off. Copy it somewhere else from time to time, too: a backup on the same machine does not help against fire or theft.",
 				Validate: s.validBackupDir},
 			{Key: "interval", Label: "How often", Type: SettingDuration, Default: "24h",
@@ -231,7 +256,7 @@ func (s *Server) backupTo(ctx context.Context, dest string, keep int) (*BackupIn
 	info := &BackupInfo{Name: name, Created: start.Unix(), Server: s.name()}
 
 	// The database: a consistent copy while the server keeps running.
-	dbCopy := filepath.Join(tmp, "gonext.db")
+	dbCopy := filepath.Join(tmp, dbFile)
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, dbCopy); err != nil {
 		return nil, fmt.Errorf("copying the database: %w", err)
 	}
@@ -266,7 +291,7 @@ func (s *Server) backupTo(ctx context.Context, dest string, keep int) (*BackupIn
 				return filepath.SkipDir
 			}
 		}
-		if !d.IsDir() && strings.HasPrefix(rel, "gonext.db") && !strings.Contains(rel, string(filepath.Separator)) {
+		if !d.IsDir() && (strings.HasPrefix(rel, dbFile) || strings.HasPrefix(rel, legacyDBFile)) && !strings.Contains(rel, string(filepath.Separator)) {
 			return nil // copied above
 		}
 		target := filepath.Join(tmp, rel)
@@ -381,7 +406,7 @@ func ListBackups(dir string) ([]BackupInfo, error) {
 	}
 	var out []BackupInfo
 	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), backupPrefix) {
+		if _, ok := backupStamp(e.Name()); !e.IsDir() || !ok {
 			continue
 		}
 		info := BackupInfo{Name: e.Name()}
@@ -393,7 +418,11 @@ func ListBackups(dir string) ([]BackupInfo, error) {
 		}
 		out = append(out, info)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		a, _ := backupStamp(out[i].Name)
+		b, _ := backupStamp(out[j].Name)
+		return a < b
+	})
 	return out, nil
 }
 
@@ -408,7 +437,8 @@ func VerifyBackup(dir string) (*BackupInfo, error) {
 	if err := json.Unmarshal(b, &info); err != nil {
 		return nil, fmt.Errorf("BACKUP.json: %w", err)
 	}
-	users, err := verifyBackupDB(filepath.Join(dir, "gonext.db"))
+	dbName := backupDB(dir)
+	users, err := verifyBackupDB(filepath.Join(dir, dbName))
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +451,7 @@ func VerifyBackup(dir string) (*BackupInfo, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
-		if d.IsDir() || rel == "BACKUP.json" || rel == "gonext.db" {
+		if d.IsDir() || rel == "BACKUP.json" || rel == dbName {
 			return nil
 		}
 		fi, err := d.Info()
@@ -450,7 +480,7 @@ func RestoreBackup(src, dataDir string) (*BackupInfo, error) {
 		return nil, err
 	}
 	if entries, err := os.ReadDir(dataDir); err == nil && len(entries) > 0 {
-		return nil, fmt.Errorf("%s is not empty; restore into a new folder and point gonext serve -data at it", dataDir)
+		return nil, fmt.Errorf("%s is not empty; restore into a new folder and point talanor serve -data at it", dataDir)
 	}
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
@@ -515,9 +545,9 @@ var backupExtraTmpl = template.Must(template.New("b").Parse(`
 {{if .ListErr}}<p class="muted">{{.ListErr}}</p>{{end}}{{else}}<p class="muted">Set a backup folder above to turn backups on.</p>{{end}}
 <h3 style="margin-top:18px;font-size:15px">Restoring</h3>
 <p class="muted">Stop the server, then restore a backup into a new, empty folder and start the server with it (it finds changed files by itself):</p>
-<pre style="white-space:pre-wrap;font-size:13px;background:var(--bg);padding:8px 10px;border-radius:8px">gonext backup verify {{if .Dir}}{{.Dir}}/{{end}}gonext-YYYYMMDD-HHMMSS
-gonext restore -from {{if .Dir}}{{.Dir}}/{{end}}gonext-YYYYMMDD-HHMMSS -data /path/to/new-data
-gonext serve -data /path/to/new-data …</pre>
+<pre style="white-space:pre-wrap;font-size:13px;background:var(--bg);padding:8px 10px;border-radius:8px">talanor backup verify {{if .Dir}}{{.Dir}}/{{end}}talanor-YYYYMMDD-HHMMSS
+talanor restore -from {{if .Dir}}{{.Dir}}/{{end}}talanor-YYYYMMDD-HHMMSS -data /path/to/new-data
+talanor serve -data /path/to/new-data …</pre>
 </div>`))
 
 func (s *Server) backupAdminExtra(r *http.Request, sess *Session) template.HTML {

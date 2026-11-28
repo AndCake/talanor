@@ -11,7 +11,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // imapConn records the unilateral updates a connection receives.

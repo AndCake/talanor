@@ -3,7 +3,7 @@
 .dc-toolbar svg,.dc-img-bar svg,.cb-top svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
 .dc-toolbar button{background:transparent;border:0;border-radius:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer}
 .dc-toolbar button:hover:not(:disabled){background:var(--hover)}
-.dc-toolbar button.on{background:var(--line);color:var(--c)}
+.dc-toolbar button.on{background:var(--t-accent-soft,var(--line));color:var(--link)}
 .dc-toolbar button:disabled{opacity:.35;cursor:default}
 .dc-toolbar select{padding:5px 6px;font-size:13px;margin:0 2px;max-width:150px}
 .dc-toolbar .dc-select-size{width:64px}
@@ -29,7 +29,8 @@
 .dc-doc h4,.dc-doc h5,.dc-doc h6{font-size:1.1em;margin:.7em 0 .25em}
 .fmt-docx .dc-doc h1,.fmt-docx .dc-doc h2,.fmt-docx .dc-doc h3,.fmt-docx .dc-doc h4{color:#1f3864}
 .dc-doc p{margin:0 0 .6em}
-.dc-doc a{color:var(--c)}
+.dc-doc a{color:var(--link)}
+.fmt-docx .dc-doc a{color:#1155cc}
 .fmt-docx .dc-doc a{color:#0563c1}
 .dc-doc blockquote{margin:0 0 .6em;padding:2px 0 2px 16px;border-left:3px solid var(--line);color:var(--muted)}
 .fmt-docx .dc-doc blockquote{border-left-color:#bfbfbf;color:#404040;font-style:italic}
@@ -61,7 +62,7 @@
 .dc-doc th{font-weight:700;text-align:left;background:rgba(0,0,0,.035)}
 .dc-doc td>p:last-child,.dc-doc th>p:last-child{margin-bottom:0}
 .dc-doc .tableWrapper{overflow-x:auto}
-.dc-doc .selectedCell::after{content:"";position:absolute;inset:0;background:rgba(0,130,201,.15);pointer-events:none}
+.dc-doc .selectedCell::after{content:"";position:absolute;inset:0;background:rgba(245,166,35,.15);pointer-events:none}
 .dc-doc .column-resize-handle{position:absolute;right:-2px;top:0;bottom:-2px;width:4px;background:var(--c);pointer-events:none}
 .dc-doc.resize-cursor{cursor:col-resize}
 /* Menus and dialogs */

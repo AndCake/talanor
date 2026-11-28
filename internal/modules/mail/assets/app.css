@@ -1,71 +1,27 @@
-/* Mail, in the gonext look (app bar, palette). */
+/* Mail in the Talanor look: palette and app bar from theme.css. */
 :root {
-  --c: #0082c9; --bg: #f5f6f8; --side: #fff; --card: #fff; --fg: #1f2328; --muted: #656d76; --line: #e4e6ea;
-  --hover: #f0f3f6; --on: #e3f0f9; --accent: #0082c9; --accent-fg: #fff; --accent-soft: #e3f0f9;
-  --danger: #c62828; --warn: #b26a00; --ok: #2f7d32; --star: #e8a400; --unread: #1f2328;
+  /* colours: theme.css (--c, --bg, --card, --fg, --muted, --line, --hover, --danger, --warn, --ok); Mail's own: */
+  --side: color-mix(in srgb, var(--t-surface) 72%, var(--t-bg));
+  --on: var(--t-accent-soft);
+  --accent: var(--t-accent); --accent-fg: var(--t-on-accent); --accent-soft: var(--t-accent-soft);
+  --accent-text: var(--t-link); /* the accent as text: readable in both schemes */
+  --star: var(--t-accent); --unread: var(--t-fg);
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #16181c; --side: #202329; --card: #202329; --fg: #e8e8e8; --muted: #9da3ab; --line: #30343b;
-    --hover: #2a2e35; --on: #1d3344; --accent: #2a9ae0; --accent-fg: #fff; --accent-soft: #1d3344;
-    --danger: #ef5350; --warn: #f0a640; --ok: #66bb6a; --unread: #fff;
-  }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--fg); overflow: hidden;
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.5 var(--t-font);
   display: flex; flex-direction: column; height: 100dvh; -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 [hidden] { display: none !important; }
-a { color: var(--accent); }
+a { color: var(--accent-text); }
 
-/* app bar: the same as in the web layout and Tasks */
-.appnav {
-  display: flex; align-items: center; gap: 18px; flex: none; white-space: nowrap; overflow-x: auto;
-  background: var(--c); color: #fff; min-height: calc(52px + var(--safe-t));
-  padding: var(--safe-t) calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l));
-}
-.appnav b { font-size: 17px; margin-right: 8px; }
-.appnav a { color: #fff; text-decoration: none; opacity: .85; font-size: 15px; }
-.appnav a.who:hover { opacity: 1; }
-.appnav .sp { flex: 1; }
-.appnav .who { opacity: .8; font-size: 14px; }
-.appnav form { margin: 0; }
-.appnav button { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13.3px; cursor: pointer; }
-.appnav nav { display: flex; gap: 2px; align-items: stretch; align-self: stretch; }
-.appnav nav a { position: relative; display: flex; align-items: center; justify-content: center; min-width: 58px; padding: 0 6px; opacity: .82; }
-.appnav nav a.on, .appnav nav a:hover, .appnav nav a:focus-visible { opacity: 1; }
-.appnav nav a.on::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: #fff; }
-.appnav nav svg { width: 23px; height: 23px; stroke-width: 1.8; transition: transform .15s ease; }
-.appnav nav .lbl { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font-size: 10.5px; line-height: 1; letter-spacing: .02em; opacity: 0; transform: translateY(3px); transition: opacity .15s ease, transform .15s ease; pointer-events: none; }
-.appnav nav a:hover svg, .appnav nav a:focus-visible svg { transform: translateY(-6px); }
-.appnav nav a:hover .lbl, .appnav nav a:focus-visible .lbl { opacity: 1; transform: none; }
-/* small windows: one row; the app list scrolls instead of wrapping */
-.appnav b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; flex: none; }
-.appnav nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.appnav nav::-webkit-scrollbar { display: none; }
-.appnav nav a { flex: none; }
-@media (max-width: 900px) {
-  .appnav { gap: 10px; }
-  .appnav nav a { min-width: 50px; }
-  .appnav .who { display: none; }
-}
-@media (max-width: 640px) {
-  .appnav { gap: 6px; padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
-  .appnav b { font-size: 15px; margin-right: 0; }
-  .appnav nav a { min-width: 42px; padding: 0 3px; }
-  .appnav nav .lbl { display: none; }
-  .appnav nav svg, .appnav nav a:hover svg { transform: none !important; }
-  .appnav button { padding: 4px 8px; font-size: 12px; }
-}
-@media (max-width: 400px) { .appnav b { display: none; } }
+/* app bar: theme.css (.appnav) */
 
 /* buttons */
 .btn {
@@ -84,7 +40,7 @@ a { color: var(--accent); }
 .icon-btn:hover { background: var(--hover); color: var(--fg); }
 .icon-btn.on { color: var(--star); }
 .link { background: none; border: 0; padding: 4px 0; color: var(--muted); cursor: pointer; font-size: 13px; text-align: left; }
-.link:hover { color: var(--accent); text-decoration: underline; }
+.link:hover { color: var(--accent-text); text-decoration: underline; }
 
 /* layout: mailboxes | list | reader */
 .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(320px, 420px) minmax(0, 1fr); }
@@ -99,10 +55,10 @@ a { color: var(--accent); }
   text-decoration: none; min-height: 36px; margin-right: 4px;
 }
 .boxes a:hover { background: var(--hover); }
-.boxes a.on { background: var(--on); color: var(--accent); font-weight: 600; }
+.boxes a.on { background: var(--on); color: var(--accent-text); font-weight: 600; }
 .boxes a .n { margin-left: auto; font-size: 12.5px; font-weight: 600; }
 .boxes a svg { color: var(--muted); }
-.boxes a.on svg { color: var(--accent); }
+.boxes a.on svg { color: var(--accent-text); }
 .boxes .sec { display: flex; align-items: center; justify-content: space-between; padding: 14px 4px 4px 12px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .boxes .sec .icon-btn { width: 28px; height: 28px; }
 .side-foot { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px 0; border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
@@ -211,7 +167,7 @@ a { color: var(--accent); }
 .c-field label { color: var(--muted); font-size: 14px; min-width: 42px; }
 .c-field input, .c-field select { flex: 1; border: 0; background: transparent; padding: 9px 0; outline: none; min-width: 0; }
 .c-field .link { font-size: 13px; }
-.c-text { flex: 1; border: 0; resize: none; padding: 12px 16px; outline: none; background: transparent; font: 14.5px/1.55 system-ui, sans-serif; min-height: 120px; }
+.c-text { flex: 1; border: 0; resize: none; padding: 12px 16px; outline: none; background: transparent; font: 14.5px/1.55 var(--t-font); min-height: 120px; }
 .c-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
 .c-atts .att { padding: 4px 4px 4px 10px; }
 .c-foot { display: flex; align-items: center; gap: 6px; padding: 10px 12px calc(10px + var(--safe-b)); border-top: 1px solid var(--line); }
@@ -250,7 +206,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .files .crumbs { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); z-index: 50;
-  background: #323232; color: #fff; border-radius: 8px; padding: 10px 16px; font-size: 14px; display: flex; gap: 14px; align-items: center;
+  background: var(--t-nav-2); color: var(--t-nav-fg); border: 1px solid var(--t-accent-line); border-radius: 8px; padding: 10px 16px; font-size: 14px; display: flex; gap: 14px; align-items: center;
   box-shadow: 0 4px 18px rgba(0,0,0,.3); max-width: calc(100vw - 32px);
 }
 .toast button { background: none; border: 0; color: #8cc8ff; font-weight: 600; cursor: pointer; padding: 0; }
@@ -284,7 +240,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .invite.cancelled { border-left-color: var(--danger); }
 .invite.cancelled .inv-title b { text-decoration: line-through; }
 .inv-title { display: flex; align-items: center; gap: 8px; font-size: 16px; flex-wrap: wrap; }
-.inv-title svg { color: var(--accent); }
+.inv-title svg { color: var(--accent-text); }
 .inv-title .badge { font-size: 11px; border-radius: 4px; padding: 0 6px; background: var(--hover); color: var(--muted); }
 .inv-line { display: flex; gap: 10px; font-size: 14px; }
 .inv-line .k { color: var(--muted); min-width: 76px; flex: none; }
@@ -299,5 +255,4 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .files li button input { margin: 0; pointer-events: none; }
 /* Installed as an app (PWA): the app has its own icon, so no links to the other apps. */
 @media (display-mode: standalone) { .appnav nav[aria-label="Apps"] { display: none; } }
-.appnav nav .cnt {position:absolute;top:7px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e53935;color:#fff;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;pointer-events:none}
 .appnav nav .vh {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

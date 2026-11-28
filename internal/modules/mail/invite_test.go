@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 func (e *env) dav(user, method, path, body string) (int, string) {

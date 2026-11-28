@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 func TestSettingsAndAdminPage(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Invites are one-time links (also shown as a QR code) created by people

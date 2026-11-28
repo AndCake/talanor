@@ -22,17 +22,17 @@ import (
 )
 
 // Certificates from Let's Encrypt (or another ACME CA without external
-// account binding), turned on in Administration → Certificates. gonext
+// account binding), turned on in Administration → Certificates. talanor
 // gets and renews them itself (golang.org/x/crypto/acme/autocert) for:
 //
 //   - the host of the server address, when the main listener serves HTTPS
-//     itself (`gonext serve -acme`, Config.ACME);
+//     itself (`talanor serve -acme`, Config.ACME);
 //   - names modules ask for with Host.Certificate (the mail module's MX
 //     host name for STARTTLS, IMAPS and submission).
 //
 // The CA checks the names with HTTP-01 (http://<name>/.well-known/acme-
 // challenge/…, answered by the main handler on any listener and by the
-// plain HTTP listener `-http :80`) or TLS-ALPN-01 (port 443, when gonext
+// plain HTTP listener `-http :80`) or TLS-ALPN-01 (port 443, when talanor
 // serves HTTPS there). Keys, certificates and the account live in
 // data/certs. Certificates are renewed 30 days before they expire.
 //
@@ -100,8 +100,8 @@ func (s *Server) certSettings() {
 		Description: "TLS certificates from Let's Encrypt, got and renewed by the server itself.",
 		Fields: []SettingField{
 			{Key: "acme", Label: "Get certificates from Let's Encrypt", Type: SettingBool, Restart: true,
-				Help: "For the server address when gonext serves HTTPS itself (gonext serve -listen :443 -acme), and for the mail host name when no certificate files are set in Mail or they are missing or expired. " +
-					"Let's Encrypt checks each name by fetching http://<name>/.well-known/acme-challenge/… (port 80 must reach this server: gonext serve -http :80, or a reverse proxy / relay that forwards that path) or, for the server address, over HTTPS on port 443. " +
+				Help: "For the server address when talanor serves HTTPS itself (talanor serve -listen :443 -acme), and for the mail host name when no certificate files are set in Mail or they are missing or expired. " +
+					"Let's Encrypt checks each name by fetching http://<name>/.well-known/acme-challenge/… (port 80 must reach this server: talanor serve -http :80, or a reverse proxy / relay that forwards that path) or, for the server address, over HTTPS on port 443. " +
 					"Turning this on accepts the Let's Encrypt Subscriber Agreement (letsencrypt.org/repository)."},
 			{Key: "email", Label: "Contact address", Placeholder: "admin@example.com", Restart: true,
 				Help: "Given to Let's Encrypt for the account (optional; problems with the account).",
@@ -387,7 +387,7 @@ func (s *Server) redirectHTTPS(w http.ResponseWriter, r *http.Request) {
 }
 
 // HTTPHandler is the handler for a plain HTTP listener next to the HTTPS
-// one (`gonext serve -http :80`): it answers Let's Encrypt's HTTP-01
+// one (`talanor serve -http :80`): it answers Let's Encrypt's HTTP-01
 // challenges and redirects everything else to HTTPS.
 func (s *Server) HTTPHandler() http.Handler {
 	if s.certs != nil {
@@ -420,7 +420,7 @@ func (s *Server) certAdminExtra(r *http.Request, sess *Session) template.HTML {
 	}
 	list := s.certs.snapshot()
 	if len(list) == 0 {
-		b.WriteString(`<p class="muted">No certificates needed yet. They are fetched for the server address when gonext serves HTTPS itself (-acme), and for the mail host name when Mail has no certificate files.</p></div>`)
+		b.WriteString(`<p class="muted">No certificates needed yet. They are fetched for the server address when talanor serves HTTPS itself (-acme), and for the mail host name when Mail has no certificate files.</p></div>`)
 		return template.HTML(b.String())
 	}
 	esc := template.HTMLEscapeString

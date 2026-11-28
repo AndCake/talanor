@@ -209,8 +209,7 @@ func validLoginPassword(pw string) error {
 // --- templates ---
 
 var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
-{{define "forgot"}}{{template "top" .}}
-<div class="card" style="max-width:420px;margin:40px auto">
+{{define "forgot"}}{{template "solo-top" .}}
 <h1>Reset password</h1>
 {{if .Sent}}
 <p>If an account with this name or email address exists and has an email address, a reset link has been sent. It is valid for one hour.</p>
@@ -227,11 +226,9 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 </form>
 <p><a href="{{.Prefix}}/index.php/login">Back to login</a></p>
 {{end}}
-</div>
-{{template "bottom" .}}{{end}}
+{{template "solo-bottom" .}}{{end}}
 
-{{define "reset"}}{{template "top" .}}
-<div class="card" style="max-width:420px;margin:40px auto">
+{{define "reset"}}{{template "solo-top" .}}
 <h1>Choose a new password</h1>
 {{if .ResetUser}}
 <p class="muted">For account <b>{{.ResetUser}}</b>.</p>
@@ -245,8 +242,7 @@ var accountTmpl = template.Must(template.Must(webTmpl.Clone()).Parse(`
 <p>This reset link is invalid or has expired.</p>
 <p><a href="{{.Prefix}}/index.php/login/forgot">Request a new link</a></p>
 {{end}}
-</div>
-{{template "bottom" .}}{{end}}
+{{template "solo-bottom" .}}{{end}}
 
 {{define "account"}}{{template "top" .}}
 <div class="card" style="max-width:520px"><h2>Profile</h2>
@@ -477,7 +473,7 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cookie := ""
-		if c, err := r.Cookie(webCookieName); err == nil {
+		if c := sessionCookie(r); c != nil {
 			cookie = c.Value
 		}
 		// confirm checks the account password (and with 2FA on, a code).

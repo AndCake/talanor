@@ -27,7 +27,7 @@ import (
 
 	"golang.org/x/image/vector"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 //go:embed assets
@@ -221,7 +221,7 @@ func md5Hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// --- icon: a white speech bubble with three dots on the gonext blue ---
+// --- icon: an amber speech bubble with three dots on the deep blue ---
 
 var icons sync.Map // size -> PNG
 
@@ -231,7 +231,7 @@ func appIcon(size int) []byte {
 	}
 	s := float32(size)
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	blue := image.NewUniform(color.RGBA{0x00, 0x82, 0xc9, 0xff})
+	blue := image.NewUniform(color.RGBA{0x13, 0x1d, 0x31, 0xff}) // the app bar's deep blue
 	bg := vector.NewRasterizer(size, size)
 	rr := s * 0.22
 	if size >= 512 {
@@ -255,7 +255,7 @@ func appIcon(size int) []byte {
 	bubble.LineTo(p(11.5, 14))
 	bubble.LineTo(p(6, 19.75))
 	bubble.ClosePath()
-	bubble.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{})
+	bubble.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{0xf5, 0xa6, 0x23, 0xff}), image.Point{})
 	dots := vector.NewRasterizer(size, size)
 	for _, cx := range []float32{8.25, 12, 15.75} {
 		ax, ay := p(cx-1.35, 10-1.35)

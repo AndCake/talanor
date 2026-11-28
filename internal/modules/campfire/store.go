@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 var schema = []string{`

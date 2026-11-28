@@ -38,7 +38,7 @@ body.vw-open { overflow: hidden; }
 .vw-card b { overflow-wrap: anywhere; }
 .vw-card p { margin: 0; color: #aaa; font-size: 14px; }
 .vw-card audio { margin-top: 8px; width: 300px; max-width: 100%; }
-.vw-dl { margin-top: 6px; background: #0082c9; color: #fff; border-radius: 8px; padding: 8px 18px; text-decoration: none; font-weight: 600; }
+.vw-dl { margin-top: 6px; background: var(--c); color: var(--on-c); border-radius: 8px; padding: 8px 18px; text-decoration: none; font-weight: 600; }
 .vw-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.08); }
 .vw-nav[hidden] { display: none; }
 .vw-prev { left: 10px; }

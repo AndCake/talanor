@@ -77,7 +77,7 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
 // webColor returns a #rrggbb color for the page (clients also use #rrggbbaa).
 func webColor(c string) string {
 	if !hexColor.MatchString(c) {
-		return "#0082c9"
+		return defaultCalColor
 	}
 	return strings.ToLower(c[:7])
 }
@@ -247,7 +247,7 @@ func splitCalendar(root *vnode) []calGroup {
 	}
 	prodid := root.prop("PRODID")
 	if prodid == nil {
-		prodid = newVLine("PRODID", "-//GoNext//Web//EN")
+		prodid = newVLine("PRODID", "-//Talanor//Web//EN")
 	}
 	var out []calGroup
 	for _, uid := range order {

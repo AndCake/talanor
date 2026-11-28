@@ -318,7 +318,7 @@ func (s *Server) bwConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"version":  bwServerVersion,
 		"gitHash":  nil,
-		"server":   map[string]any{"name": "gonext", "url": "https://github.com/"},
+		"server":   map[string]any{"name": "talanor", "url": "https://github.com/"},
 		"settings": map[string]any{"disableUserRegistration": false},
 		"environment": map[string]any{
 			"vault":         u,
@@ -447,7 +447,7 @@ func parseAccountKeys(in jmap) (bwAccountKeys, error) {
 }
 
 // bwOpenSignup reports whether email has an open registration window and
-// returns the gonext user it belongs to.
+// returns the talanor user it belongs to.
 func (s *Server) bwOpenSignup(email string) (int64, bool) {
 	var uid int64
 	err := s.db.QueryRow(`SELECT s.user_id FROM bw_signup s JOIN users u ON u.id=s.user_id
@@ -470,7 +470,7 @@ func (s *Server) bwRegisterStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := s.bwSign(map[string]any{
-		"iss": "gonext|register", "sub": email, "exp": time.Now().Add(bwSignupWindow).Unix(),
+		"iss": "talanor|register", "sub": email, "exp": time.Now().Add(bwSignupWindow).Unix(),
 	})
 	if strings.Contains(r.Header.Get("Accept"), "application/json") {
 		writeJSON(w, 200, token)
@@ -488,7 +488,7 @@ func (s *Server) bwRegisterFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	email := normEmail(in.str("email"))
 	claims, ok := s.bwVerify(in.str("emailVerificationToken"))
-	if !ok || claims.str("iss") != "gonext|register" || claims.str("sub") != email {
+	if !ok || claims.str("iss") != "talanor|register" || claims.str("sub") != email {
 		bwErr(w, 400, "The registration link expired. Please start again.")
 		return
 	}
@@ -883,11 +883,11 @@ var bwLandingTmpl = template.Must(template.New("bw").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bitwarden – {{.Name}}</title>
 <style>
-:root{--bg:#f5f6f8;--fg:#1f2328;--muted:#656d76;--card:#fff;--c:#0082c9}
-@media (prefers-color-scheme: dark){:root{--bg:#16181c;--fg:#e8e8e8;--muted:#9da3ab;--card:#202329}}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+:root{--bg:#0E1626;--fg:#E8ECF4;--muted:#8FA0BC;--card:#1A2438;--line:#26344F;--c:#F7B547;color-scheme:dark}
+@media (prefers-color-scheme: light){:root{--bg:#F2F5FA;--fg:#1C2333;--muted:#5A6B85;--card:#fff;--line:#E3E9F2;--c:#9A5A00;color-scheme:light}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
 main{max-width:620px;margin:32px auto;padding:0 16px}
-.card{background:var(--card);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:0 12px 32px -18px rgba(0,0,0,.6)}
 h1{font-size:21px;margin:0 0 10px}h2{font-size:16px;margin:18px 0 6px}
 a{color:var(--c)}code{word-break:break-all}.muted{color:var(--muted);font-size:14px}
 </style></head><body><main><div class="card">

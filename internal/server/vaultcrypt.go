@@ -2,7 +2,7 @@ package server
 
 // The vault format (version 1). The browser (webassets/vault.mjs) writes
 // it with WebCrypto; this file reads and writes the same format in Go, for
-// `gonext vault decrypt` and the tests.
+// `talanor vault decrypt` and the tests.
 //
 // Key file /Vault/.vault.json:
 //

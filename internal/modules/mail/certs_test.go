@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // certPEM makes a self-signed certificate for host: key PEM, cert PEM.

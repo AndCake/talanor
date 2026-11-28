@@ -468,7 +468,7 @@ func TestCalDAV(t *testing.T) {
 	home := "/remote.php/dav/calendars/alice/"
 	b = e.expect("PROPFIND", home, `<d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><cs:getctag/><c:supported-calendar-component-set/><a:calendar-color/><d:current-user-privilege-set/><d:sync-token/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}, 207)
 	mustContain(t, b, home+"personal/", "<cal:calendar/>", `<cal:comp name="VEVENT"/>`, "<d:displayname>Personal</d:displayname>",
-		"<x1:calendar-color>#0082c9</x1:calendar-color>", "<d:write/>", "http://sabre.io/ns/sync/1")
+		"<x1:calendar-color>#f5a623</x1:calendar-color>", "<d:write/>", "http://sabre.io/ns/sync/1")
 
 	cal := home + "personal/"
 	resp, _ = e.do("PUT", cal+"ev1.ics", testEvent, map[string]string{"Content-Type": "text/calendar", "If-None-Match": "*"})

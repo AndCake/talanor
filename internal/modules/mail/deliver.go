@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // EventReceived is published when a message arrives in someone's Inbox

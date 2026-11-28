@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"strings"
 
-	"gonext/internal/collab"
-	"gonext/internal/modules/slides/pptx"
-	"gonext/internal/server"
+	"talanor/internal/collab"
+	"talanor/internal/modules/slides/pptx"
+	"talanor/internal/server"
 )
 
 // The bundle is built from web/slides with the pure-Go tool in tools/jsbuild.

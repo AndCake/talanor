@@ -8,8 +8,8 @@ import (
 	"log"
 	"os"
 
-	"gonext/internal/modules/mail"
-	"gonext/internal/server"
+	"talanor/internal/modules/mail"
+	"talanor/internal/server"
 )
 
 func mailCmd(sub string, args []string) {
@@ -34,7 +34,7 @@ func mailCmd(sub string, args []string) {
 	}
 	defer srv.Close()
 	if !srv.ModuleEnabled("mail") {
-		log.Fatal("the mail module is disabled (gonext module enable mail)")
+		log.Fatal("the mail module is disabled (talanor module enable mail)")
 	}
 	switch sub {
 	case "check":

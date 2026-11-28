@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // The Chat page of the administration (voice huddles).

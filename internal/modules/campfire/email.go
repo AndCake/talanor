@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Email about missed messages (like Slack): when someone was written to

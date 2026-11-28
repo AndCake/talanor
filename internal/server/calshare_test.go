@@ -51,7 +51,7 @@ func TestCalendarSharing(t *testing.T) {
 	bob.expect("PROPPATCH", shared, `<d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:set><d:prop><d:displayname>Alice's</d:displayname><a:calendar-color>#00ff00</a:calendar-color></d:prop></d:set></d:propertyupdate>`, nil, 207)
 	mustContain(t, bob.expect("PROPFIND", shared, propfind, map[string]string{"Depth": "0"}, 207), "<d:displayname>Alice's</d:displayname>", "#00ff00")
 	b = alice.expect("PROPFIND", aliceCal, propfind, map[string]string{"Depth": "0"}, 207)
-	mustContain(t, b, "<d:displayname>Personal</d:displayname>", "#0082c9", "<d:write-content/>")
+	mustContain(t, b, "<d:displayname>Personal</d:displayname>", "#f5a623", "<d:write-content/>")
 
 	// Bob's web calendar shows Alice's events read only.
 	bobWeb := &webClient{t: t, anon: e.as("", "")}

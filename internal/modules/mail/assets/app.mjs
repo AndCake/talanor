@@ -1275,6 +1275,7 @@ async function start() {
   S.boxById = new Map(S.boxes.map((x) => [x.id, x]));
   $('appnav').innerHTML = b.nav; // trusted: the server's app bar links
   $('nav-user').textContent = b.me.name;
+  $('nav-av').textContent = (b.me.name || '?').trim().charAt(0).toUpperCase();
   $('logout-csrf').value = b.csrf;
   if (!S.addresses.length) {
     $('compose-btn').disabled = true;

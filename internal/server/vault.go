@@ -5,7 +5,7 @@ package server
 // are uploaded and decrypts them after download (webassets/vault.mjs);
 // the server, backups and sync clients only ever see random names and
 // ciphertext. The passphrase cannot be recovered: without it the files
-// are lost. `gonext vault decrypt` reads the same format offline
+// are lost. `talanor vault decrypt` reads the same format offline
 // (vaultcrypt.go has the format).
 
 import (

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"gonext/internal/modules/sheets/xlsx"
-	"gonext/internal/server"
+	"talanor/internal/modules/sheets/xlsx"
+	"talanor/internal/server"
 )
 
 // Responses are appended to an .xlsx file of the form's owner: one row per

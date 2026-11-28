@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // API below /index.php/apps/mail/api/ (JSON; POSTs need the "requesttoken"

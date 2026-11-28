@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Chat – __SERVER__</title>
-<meta name="theme-color" content="#0082c9">
+<meta name="theme-color" content="#131D31">
 <meta name="app-version" content="__VERSION__">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,15 +13,18 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="../../core/theme.css">
+<script src="../../core/theme.js"></script>
 <link rel="stylesheet" href="app.css">
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
 <header class="appnav">
-  <b id="ws-name">__SERVER__</b>
+  <a class="t-brand" href="../../" title="__SERVER__"><svg class="t-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="t-mark-o" d="M12 2 22 20h-4.5L12 9.5 6.5 20H2z"/><path class="t-mark-i" d="M12 9.5 15 15.5H9z"/></svg><span id="ws-name">__SERVER__</span></a>
   <nav aria-label="Apps" id="appnav"></nav>
   <span class="sp"></span>
-  <a class="who" id="nav-user" href="../../settings/user" title="Your account and settings"></a>
+  <button type="button" class="t-theme" data-theme-toggle aria-label="Theme"></button>
+  <a class="me" href="../../settings/user" title="Your account and settings"><span class="me-av" id="nav-av" aria-hidden="true"></span><span class="me-name" id="nav-user"></span></a>
   <form method="post" action="../../logout"><input type="hidden" name="csrf" id="logout-csrf"><button>Log out</button></form>
 </header>
 <div class="huddle-bar" id="huddle-bar" role="region" aria-label="Huddle" hidden></div>

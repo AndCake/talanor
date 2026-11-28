@@ -33,7 +33,7 @@ import (
 // Init. Modules only talk to the core through the Host and to each other
 // through the event bus, so any of them can be switched off:
 //
-//	gonext module disable notes
+//	talanor module disable notes
 //
 // The core (login, accounts, WebDAV, CalDAV/CardDAV, OCS, shares) is always on.
 

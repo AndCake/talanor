@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // Service connects a Hub to the server: it authenticates editors, maps

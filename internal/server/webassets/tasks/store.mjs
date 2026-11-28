@@ -8,6 +8,8 @@
 
 import { view, coalesce } from './board.mjs';
 
+// The name from before the rename to Talanor: the database holds changes
+// made offline that are not synced yet.
 const DB_NAME = 'gonext-tasks';
 const API = new URL('api/', document.baseURI).pathname;
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || '';

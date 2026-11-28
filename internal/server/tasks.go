@@ -317,7 +317,7 @@ func newTaskCalendar(uid, now string, column bool) (*vnode, *vnode) {
 		t.Props = append(t.Props, newVLine("STATUS", "NEEDS-ACTION"))
 	}
 	cal := &vnode{Name: "VCALENDAR", Props: []*vline{
-		newVLine("VERSION", "2.0"), newVLine("PRODID", "-//GoNext//Tasks//EN"),
+		newVLine("VERSION", "2.0"), newVLine("PRODID", "-//Talanor//Tasks//EN"),
 	}, Children: []*vnode{t}}
 	return cal, t
 }

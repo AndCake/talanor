@@ -467,8 +467,39 @@ func migrate(db *sql.DB) error {
 	return err
 }
 
+// dbFile is the database in the data folder. Servers from before the
+// rename to Talanor called it legacyDBFile; openDB renames it once.
+const (
+	dbFile       = "talanor.db"
+	legacyDBFile = "gonext.db"
+)
+
+// adoptLegacyDB renames gonext.db (and its WAL files) to talanor.db when
+// only the old one exists. The WAL files go first and the database last,
+// so an interrupted run is finished by the next start without splitting
+// the database from its log.
+func adoptLegacyDB(dataDir string) error {
+	if _, err := os.Stat(filepath.Join(dataDir, dbFile)); err == nil {
+		return nil
+	}
+	old := filepath.Join(dataDir, legacyDBFile)
+	if _, err := os.Stat(old); err != nil {
+		return nil
+	}
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		err := os.Rename(old+suffix, filepath.Join(dataDir, dbFile+suffix))
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("renaming %s to %s: %w", legacyDBFile+suffix, dbFile+suffix, err)
+		}
+	}
+	return nil
+}
+
 func openDB(dataDir string) (*sql.DB, error) {
-	dsn := "file:" + filepath.Join(dataDir, "gonext.db") +
+	if err := adoptLegacyDB(dataDir); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + filepath.Join(dataDir, dbFile) +
 		"?_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -485,7 +516,7 @@ func openDB(dataDir string) (*sql.DB, error) {
 	}
 	// The database holds password hashes and tokens: keep it private.
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		os.Chmod(filepath.Join(dataDir, "gonext.db"+suffix), 0o600)
+		os.Chmod(filepath.Join(dataDir, dbFile+suffix), 0o600)
 	}
 	return db, nil
 }

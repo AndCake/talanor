@@ -48,6 +48,9 @@ const dirMime = "httpd/unix-directory"
 // root (parent "") never include the root itself.
 const rootParent = "/"
 
+// tmpPrefix starts the names of files being written. It keeps the name from
+// before the rename to Talanor, so leftovers of interrupted writes made by
+// older servers stay hidden and are cleaned up.
 const tmpPrefix = ".gonext-"
 
 const fileCols = `id, user_id, path, name, is_dir, size, mtime, etag, mimetype, ctime, upload_time, checksum`

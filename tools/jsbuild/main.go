@@ -1,4 +1,4 @@
-// Command jsbuild builds the browser bundles of gonext's web modules
+// Command jsbuild builds the browser bundles of talanor's web modules
 // without Node.js or npm:
 //
 //   - "lock" resolves web/deps.json against the npm registry and writes

@@ -43,9 +43,9 @@ func tasksIcon(size int) []byte {
 		return v.([]byte)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	bg := color.RGBA{0x00, 0x82, 0xc9, 0xff}
-	fg := color.RGBA{0xff, 0xff, 0xff, 0xff}
-	soft := color.RGBA{0xff, 0xff, 0xff, 0xb0}
+	bg := color.RGBA{0x13, 0x1d, 0x31, 0xff}   // the app bar's deep blue
+	fg := color.RGBA{0xf5, 0xa6, 0x23, 0xff}   // amber
+	soft := color.RGBA{0xe8, 0xec, 0xf4, 0x9c} // pale, translucent
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
 			img.Set(x, y, bg)

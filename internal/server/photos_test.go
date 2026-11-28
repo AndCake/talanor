@@ -410,7 +410,7 @@ func TestPhotoTiles(t *testing.T) {
 	}
 	r0 := requests[0]
 	mu.Unlock()
-	if r0.URL.Path != "/3/4/2.png" || !strings.HasPrefix(r0.Header.Get("User-Agent"), "gonext/") || !strings.HasPrefix(r0.Header.Get("Referer"), e.ts.URL) {
+	if r0.URL.Path != "/3/4/2.png" || !strings.HasPrefix(r0.Header.Get("User-Agent"), "talanor/") || !strings.HasPrefix(r0.Header.Get("Referer"), e.ts.URL) {
 		t.Fatalf("request to the tile server: %s UA=%q Referer=%q", r0.URL.Path, r0.Header.Get("User-Agent"), r0.Header.Get("Referer"))
 	}
 

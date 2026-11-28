@@ -19,6 +19,7 @@ var limitedCorePaths = map[string]bool{
 	"/": true, "/login": true, "/login/forgot": true, "/logout": true,
 	"/settings/user": true, "/settings/personal": true, "/settings": true,
 	"/favicon.ico": true, "/204": true, "/status.php": true, "/core/img/logo/logo.svg": true,
+	"/core/theme.css": true, "/core/theme.js": true,
 }
 
 func (s *Server) limitedPathOK(p string) bool {

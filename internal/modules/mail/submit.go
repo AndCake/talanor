@@ -18,7 +18,7 @@ import (
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 
-	"gonext/internal/server"
+	"talanor/internal/server"
 )
 
 // SMTP submission: mail programs send through the server (port 465/587 on

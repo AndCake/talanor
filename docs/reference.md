@@ -1,4 +1,4 @@
-# gonext — detailed reference
+# talanor — detailed reference
 
 The in-depth companion to the [README](../README.md): setup details, how
 things work, and the full mail guide.
@@ -12,14 +12,14 @@ dashboard, etc.).
 - Notes are Markdown files in the user's `Notes/` folder, like the Nextcloud
   Notes app stores them, so they also show up in the Files app.
 - Metadata (file ids, ETags, favorites), users, app passwords, calendars and
-  contacts are stored in SQLite (`data/gonext.db`) through the pure-Go
+  contacts are stored in SQLite (`data/talanor.db`) through the pure-Go
   `modernc.org/sqlite` driver, so no CGO is needed.
 
 ## Quick start
 
 ```sh
-go build -o gonext .            # or ./build.sh for release binaries
-./gonext serve -listen :8080 -data ./data
+go build -o talanor .            # or ./build.sh for release binaries
+./talanor serve -listen :8080 -data ./data
 ```
 
 Open the server in a browser. On a new server you create the first account
@@ -33,15 +33,15 @@ log in with your browser.
 
 The mobile apps expect HTTPS, and iOS needs it. There are three ways.
 
-**gonext gets its certificate from Let's Encrypt** (the server is reachable
+**talanor gets its certificate from Let's Encrypt** (the server is reachable
 directly on ports 443 and 80):
 
 ```sh
-./gonext serve -listen :443 -http :80 -acme
+./talanor serve -listen :443 -http :80 -acme
 ```
 
 `-acme` serves HTTPS with a certificate for the host of the server address
-(Administration → General), which gonext gets from Let's Encrypt and renews
+(Administration → General), which talanor gets from Let's Encrypt and renews
 30 days before it expires. `-http :80` answers Let's Encrypt's checks and
 redirects everything else to HTTPS (optional: the check also works over
 port 443). `-acme` turns on Administration → Certificates, where you can
@@ -49,13 +49,13 @@ add a contact address, use the staging server for trying things out, and
 see the certificates. They are kept in `data/certs`. On a new server the
 setup page is reached under the name you open it with (up to three names
 are accepted until the server address is set). To bind ports below 1024
-without root: `sudo setcap cap_net_bind_service=+ep ./gonext` or
+without root: `sudo setcap cap_net_bind_service=+ep ./talanor` or
 `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit.
 
 **Certificate files** you manage yourself:
 
 ```sh
-./gonext serve -listen :443 -tls-cert cert.pem -tls-key key.pem
+./talanor serve -listen :443 -tls-cert cert.pem -tls-key key.pem
 ```
 
 **A reverse proxy** in front. Example `Caddyfile`:
@@ -130,7 +130,7 @@ so systemd and similar keep tracking it).
 
 On a server from before the administration existed, the oldest full account
 becomes the administrator at the first start. The old `serve` flags and
-environment variables (`-base-url`, `-smtp-host`, `GONEXT_SMTP_PASSWORD`,
+environment variables (`-base-url`, `-smtp-host`, `TALANOR_SMTP_PASSWORD`,
 `-mail-domain`, `-huddle-port`, …) still work: a given one is stored and
 shown read only in the administration. Once stored, remove it from the
 service file and manage the setting in the browser.
@@ -138,25 +138,25 @@ service file and manage the setting in the browser.
 ### Commands
 
 ```
-gonext serve  [-listen :8080] [-data ./data] [-tls-cert F -tls-key F | -acme] [-http :80]
-gonext user add    [-display N] [-email E] [-password P | -reset-link] <user>
-gonext user passwd [-password P] <user>
-gonext user reset-link [-base-url URL] <user>
-gonext user quota  <user> <bytes|-1>
-gonext user del    [-purge] <user>
-gonext user 2fa-off <user>         # turn off two-factor authentication (lost phone)
-gonext user promote <user>         # give a chat-only member files, calendar and contacts
-gonext user admin [-off] <user>    # make (or unmake) an administrator
-gonext user list
-gonext module list|enable|disable [<module>]
-gonext mail check [-probe]         # DNS records (and port 25) for the mail domain
-gonext mail alias add|del|list [<address> [<user>]]
-gonext import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
-gonext version
+talanor serve  [-listen :8080] [-data ./data] [-tls-cert F -tls-key F | -acme] [-http :80]
+talanor user add    [-display N] [-email E] [-password P | -reset-link] <user>
+talanor user passwd [-password P] <user>
+talanor user reset-link [-base-url URL] <user>
+talanor user quota  <user> <bytes|-1>
+talanor user del    [-purge] <user>
+talanor user 2fa-off <user>         # turn off two-factor authentication (lost phone)
+talanor user promote <user>         # give a chat-only member files, calendar and contacts
+talanor user admin [-off] <user>    # make (or unmake) an administrator
+talanor user list
+talanor module list|enable|disable [<module>]
+talanor mail check [-probe]         # DNS records (and port 25) for the mail domain
+talanor mail alias add|del|list [<address> [<user>]]
+talanor import-nextcloud [-map ncuser=user,…] [-user ncuser,…] [-replace] [-dry-run] <export.json>
+talanor version
 ```
 
-All commands accept `-data` (default `$GONEXT_DATA` or `./data`); `serve`
-listens on `$GONEXT_LISTEN` or `:8080` by default. The user commands are
+All commands accept `-data` (default `$TALANOR_DATA` or `./data`); `serve`
+listens on `$TALANOR_LISTEN` or `:8080` by default. The user commands are
 there for scripts and emergencies; everything they do is also in the
 administration.
 
@@ -174,7 +174,7 @@ app password.
 
 ## Moving calendars and contacts from Nextcloud
 
-Phones that synced with a Nextcloud server can switch to gonext without
+Phones that synced with a Nextcloud server can switch to talanor without
 losing anything, if the server gets the data **before** the phone syncs
 with it. DAVx⁵-based apps (DAVx⁵, the Murena Account Manager on /e/OS) only
 upload entries changed on the phone; entries they had already synced and
@@ -200,18 +200,18 @@ just carries on syncing.
    configuration (MySQL/MariaDB, PostgreSQL or SQLite). Trashed items,
    subscriptions and calendars shared by other users are not exported.
 
-2. On the gonext server (the users must exist, same names or mapped with
+2. On the talanor server (the users must exist, same names or mapped with
    `-map`):
 
    ```sh
-   gonext import-nextcloud -dry-run nextcloud-dav.json   # shows what would happen
-   gonext import-nextcloud nextcloud-dav.json
-   gonext import-nextcloud -map robert=roq nextcloud-dav.json
+   talanor import-nextcloud -dry-run nextcloud-dav.json   # shows what would happen
+   talanor import-nextcloud nextcloud-dav.json
+   talanor import-nextcloud -map robert=roq nextcloud-dav.json
    ```
 
    Calendars and address books that don't exist yet are created; the empty
    default ones (`personal`, `contacts`) are filled. Collections that
-   already have entries on gonext are left alone unless you add `-replace`.
+   already have entries on talanor are left alone unless you add `-replace`.
    It can run while the server is running.
 
 3. Turn sync on again on the phone. Anything you changed on the phone in
@@ -293,8 +293,8 @@ password gets such a link (emailed to the person when possible), so the user
 picks their own. From the command line:
 
 ```sh
-./gonext user reset-link alice
-./gonext user add -reset-link -email bob@example.com bob
+./talanor user reset-link alice
+./talanor user add -reset-link -email bob@example.com bob
 ```
 
 Reset links work once. Using one logs out all of the user's browser
@@ -486,8 +486,8 @@ Mail app stays hidden.
     guest's address) change your calendar. Others are shown, but nothing
     happens automatically.
   - **Inviting people**: add guests to an event in Calendar (or in a phone
-    calendar app that syncs with gonext). They get an invitation they can
-    answer in Gmail, Outlook, Apple Mail and so on (or in gonext, if they
+    calendar app that syncs with talanor). They get an invitation they can
+    answer in Gmail, Outlook, Apple Mail and so on (or in talanor, if they
     are on this server). Their answers show up next to each guest.
   - Changing the time or place sends an update. Removing a guest, deleting
     the event or deleting one occurrence of a repeating event tells the
@@ -516,20 +516,20 @@ Mail app stays hidden.
 
 Mail needs two things: other mail servers must be able to **reach** your
 server on port 25, and your outgoing mail must be **trusted**. This guide
-uses the setup gonext was built for:
+uses the setup talanor was built for:
 
 ```
-Incoming:  sender ──:25──▶ VPS (HAProxy) ──PROXY header──▶ ssh tunnel ──▶ gonext :2525 (at home)
-Outgoing:  gonext ──▶ smtp2go (signs with DKIM) ──▶ recipient
+Incoming:  sender ──:25──▶ VPS (HAProxy) ──PROXY header──▶ ssh tunnel ──▶ talanor :2525 (at home)
+Outgoing:  talanor ──▶ smtp2go (signs with DKIM) ──▶ recipient
 ```
 
-Your gonext server can sit at home behind NAT, ngrok or similar. Only a
+Your talanor server can sit at home behind NAT, ngrok or similar. Only a
 small VPS with a public address needs port 25 open (inbound; most providers
 allow it). You never send from your home IP or the VPS, so you don't have
 to deal with IP reputation or blocked outbound port 25.
 
 Below, `example.com` is your domain, `mx.example.com` the VPS, and `robert`
-your gonext user. Replace them.
+your talanor user. Replace them.
 
 #### 1. Outgoing mail: smtp2go
 
@@ -537,7 +537,7 @@ your gonext user. Replace them.
    `example.com`. smtp2go shows a few CNAME records (DKIM and the return
    path). Publish them at your DNS provider (step 2) and let smtp2go verify
    them.
-2. **Sending → SMTP Users**: create a user for gonext and note the password.
+2. **Sending → SMTP Users**: create a user for talanor and note the password.
    smtp2go accepts it on `mail.smtp2go.com`, port 587 (STARTTLS) or 2525.
 
 #### 2. DNS records
@@ -558,7 +558,7 @@ At your domain's DNS provider:
 - Remove MX records of a previous mail provider. Otherwise part of your mail
   keeps going there.
 - You can start DMARC with `p=none` while testing and switch to
-  `p=quarantine` once mail flows. `gonext mail check` reminds you.
+  `p=quarantine` once mail flows. `talanor mail check` reminds you.
 - Optional: a PTR (reverse DNS) record for the VPS IP pointing to
   `mx.example.com`, set at your VPS provider. It's not required for
   receiving, but tidy.
@@ -575,7 +575,7 @@ sudo ss -ltnp | grep ':25 '        # nothing may listen on 25 yet (remove a prei
 Add the contents of [`scripts/mail-relay/haproxy.cfg`](../scripts/mail-relay/haproxy.cfg)
 to `/etc/haproxy/haproxy.cfg`. It accepts port 25 and passes every
 connection to `127.0.0.1:2525` on the VPS, which is the end of the tunnel
-from step 4. A PROXY v2 header in front tells gonext who the real sender is.
+from step 4. A PROXY v2 header in front tells talanor who the real sender is.
 Then:
 
 ```sh
@@ -593,39 +593,39 @@ port:
 ```sh
 sudo useradd -m -s /usr/sbin/nologin tunnel
 sudo mkdir -p ~tunnel/.ssh
-# one line; the key is the public key of the gonext machine (step 4):
-echo 'restrict,port-forwarding,permitlisten="127.0.0.1:2525" ssh-ed25519 AAAA… gonext-mail' | sudo tee ~tunnel/.ssh/authorized_keys
+# one line; the key is the public key of the talanor machine (step 4):
+echo 'restrict,port-forwarding,permitlisten="127.0.0.1:2525" ssh-ed25519 AAAA… talanor-mail' | sudo tee ~tunnel/.ssh/authorized_keys
 sudo chown -R tunnel: ~tunnel/.ssh && sudo chmod 600 ~tunnel/.ssh/authorized_keys
 ```
 
 The tunnel only listens on the VPS's `127.0.0.1`, so nobody on the internet
 can reach it directly. HAProxy is the only way in, which matters because
-gonext believes the sender address in the PROXY header.
+talanor believes the sender address in the PROXY header.
 
-#### 4. The gonext machine: the tunnel
+#### 4. The talanor machine: the tunnel
 
-As the user that will run the tunnel (`gonext` below):
+As the user that will run the tunnel (`talanor` below):
 
 ```sh
-ssh-keygen -t ed25519 -f ~/.ssh/gonext-mail -N '' -C gonext-mail   # put the .pub into the VPS (step 3)
-ssh -i ~/.ssh/gonext-mail tunnel@mx.example.com -N -R 127.0.0.1:2525:127.0.0.1:2525   # test once, accept the host key, Ctrl+C
+ssh-keygen -t ed25519 -f ~/.ssh/talanor-mail -N '' -C talanor-mail   # put the .pub into the VPS (step 3)
+ssh -i ~/.ssh/talanor-mail tunnel@mx.example.com -N -R 127.0.0.1:2525:127.0.0.1:2525   # test once, accept the host key, Ctrl+C
 ```
 
-Then install [`scripts/mail-relay/gonext-mail-tunnel.service`](../scripts/mail-relay/gonext-mail-tunnel.service)
-as `/etc/systemd/system/gonext-mail-tunnel.service`. Adjust `User=`, the
+Then install [`scripts/mail-relay/talanor-mail-tunnel.service`](../scripts/mail-relay/talanor-mail-tunnel.service)
+as `/etc/systemd/system/talanor-mail-tunnel.service`. Adjust `User=`, the
 VPS address and the key path if yours differ.
 Then:
 
 ```sh
-sudo systemctl enable --now gonext-mail-tunnel
-systemctl status gonext-mail-tunnel
+sudo systemctl enable --now talanor-mail-tunnel
+systemctl status talanor-mail-tunnel
 ```
 
 It reconnects by itself after network outages. While the tunnel or your
 server is down, senders get "try again later". They keep the mail and retry
 for several days, so short outages lose nothing.
 
-#### 5. Turn mail on in gonext
+#### 5. Turn mail on in talanor
 
 In Administration:
 
@@ -644,18 +644,18 @@ The other Mail settings:
 - **MX host name** defaults to `mx.<domain>`. Set it if your MX host has
   another name.
 - **A certificate for the MX host name** enables STARTTLS for incoming mail
-  (and IMAP/submission when gonext ends TLS itself). Simplest: turn on
+  (and IMAP/submission when talanor ends TLS itself). Simplest: turn on
   **Certificates → Get certificates from Let's Encrypt** and leave the
-  certificate files in Mail empty. gonext then gets and renews the
+  certificate files in Mail empty. talanor then gets and renews the
   certificate for `mx.example.com` itself. Let's Encrypt checks the name by
   fetching `http://mx.example.com/.well-known/acme-challenge/…`, so port 80
-  of the VPS has to reach gonext: see the `acme_in` part of
+  of the VPS has to reach talanor: see the `acme_in` part of
   [`haproxy.cfg`](../scripts/mail-relay/haproxy.cfg) and the fourth tunnel in
   the unit file. With this, the VPS needs no certbot: let HAProxy pass 993
   and 465 through and turn on "IMAP over TLS" and "Submission over TLS"
   (the alternative at the end of `haproxy.cfg`).
   Or set **TLS certificate / key file**, e.g. copied from certbot on the
-  VPS; files are re-read when they change, and with Let's Encrypt on gonext
+  VPS; files are re-read when they change, and with Let's Encrypt on talanor
   falls back to its own certificate when they are missing or expired.
   Without any certificate, mail still arrives, just unencrypted between the
   sender and you.
@@ -666,15 +666,15 @@ The other Mail settings:
 
 Other mail servers expect `postmaster@` (and often `abuse@`) to reach a
 person: add them under Administration → Mail → Aliases (or
-`./gonext mail alias add postmaster robert`).
+`./talanor mail alias add postmaster robert`).
 
 #### 6. Check and test
 
 Administration → Mail → **Check DNS records** checks MX, the MX host's
 address, SPF, DMARC and postmaster@. **Check with a test connection to port
-25** also connects to port 25 of `mx.example.com` and expects gonext's
+25** also connects to port 25 of `mx.example.com` and expects talanor's
 greeting, which tests HAProxy and the tunnel end to end. The same from the
-command line: `./gonext mail check -probe`. DNS
+command line: `./talanor mail check -probe`. DNS
 changes can take a while to show up.
 
 Then:
@@ -682,7 +682,7 @@ Then:
 1. Send a mail from a Gmail (or other) account to `robert@example.com`. It
    should appear in the Inbox within seconds. The line below the message
    shows `spf=pass dkim=pass dmarc=pass` for Gmail.
-2. Reply from gonext. In Gmail, open the reply → ⋮ → **Show original**. SPF,
+2. Reply from talanor. In Gmail, open the reply → ⋮ → **Show original**. SPF,
    DKIM and DMARC should all say `PASS`. If DKIM is missing, the smtp2go
    sender domain isn't verified yet (step 1).
 3. Optional: [mail-tester.com](https://www.mail-tester.com) scores a test
@@ -690,13 +690,13 @@ Then:
 
 #### Troubleshooting
 
-- **Nothing arrives.** Run `gonext mail check -probe`.
+- **Nothing arrives.** Run `talanor mail check -probe`.
   - "Cannot connect": port 25 is closed on the VPS (firewall, provider) or
     HAProxy isn't running.
   - "Connected, but no greeting": the tunnel is down
-    (`systemctl status gonext-mail-tunnel`), or gonext doesn't listen on
+    (`systemctl status talanor-mail-tunnel`), or talanor doesn't listen on
     the SMTP listen address.
-- **gonext logs "not a trusted proxy" or "missing or invalid PROXY protocol
+- **talanor logs "not a trusted proxy" or "missing or invalid PROXY protocol
   header".** Something other than HAProxy-through-the-tunnel connects to
   the listener, or HAProxy lacks `send-proxy-v2`. For a quick local test
   without HAProxy, turn off the PROXY protocol setting (never with the
@@ -847,7 +847,7 @@ with an email address get a notice for every newly connected device.
 - **Headers.** Every response sends `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin` and a basic
   Content-Security-Policy; HSTS over HTTPS.
-- The database (`gonext.db`, holding hashes and tokens) is made readable by
+- The database (`talanor.db`, holding hashes and tokens) is made readable by
   its owner only.
 
 ## Sharing
@@ -944,8 +944,8 @@ the apps (Files, Calendar, Contacts, Tasks, Notes, Passwords, Documents,
 Sheets, Slides, Whiteboards, Forms, Photos, Chat, Mail, …) are modules that can be switched off:
 
 ```sh
-gonext module list
-gonext module disable passwords   # applied at the next start
+talanor module list
+talanor module disable passwords   # applied at the next start
 ```
 
 ## Development

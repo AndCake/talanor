@@ -1,0 +1,520 @@
+/* Talanor theme: the palette (Deep Space Blue + Amber) for dark (the
+   default) and light mode, the app bar shared by every page, and the
+   finishing details (HUD corner ticks, scan line, focus glow, page entrance,
+   navigation progress, theme switch).
+
+   Every page links this file before its own CSS. theme.js sets
+   <html data-theme="dark|light|system"> (the choice) and data-scheme=
+   "dark|light" (what it means now) before the page is painted; without it
+   (or before it runs) the page is dark. Styles for one scheme select
+   :root[data-scheme="light"] or :root:not([data-scheme="light"]), never
+   prefers-color-scheme, so they follow the choice.
+
+   Tokens are --t-*. The short names the apps were written against (--c,
+   --bg, --fg, --muted, --card, --line, --hover, --danger, ...) are aliases
+   defined here, so the apps only add their own extras. --c is the accent
+   used as a fill (buttons, today, selection); text on it is --on-c. --link
+   is the accent used as text, readable on --card in both modes. */
+
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --t-bg: #0E1626;
+  --t-bg-deep: #0A101C;
+  --t-surface: #1A2438;
+  --t-surface-2: #131C2E;      /* inputs, wells */
+  --t-raised: #212D45;         /* hover on a surface */
+  --t-line: #26344F;
+  --t-line-soft: #1F2B42;
+  --t-line-strong: #34466A;
+  --t-fg: #E8ECF4;
+  --t-muted: #8FA0BC;
+  --t-faint: #5D6F8E;
+  --t-accent: #F5A623;
+  --t-accent-hi: #FFC25C;
+  --t-accent-lo: #D98A0B;
+  --t-accent-soft: rgba(245, 166, 35, .14);
+  --t-accent-line: rgba(245, 166, 35, .42);
+  --t-on-accent: #1B2A4A;
+  --t-link: #F7B547;
+  --t-ok: #4CC38A;
+  --t-ok-soft: rgba(76, 195, 138, .13);
+  --t-warn: #F5A623;
+  --t-danger: #EF7070;
+  --t-danger-fill: #D64545;
+  --t-danger-soft: rgba(239, 112, 112, .13);
+  --t-blue: #5B9BD5;
+  --t-teal: #4FC3B4;
+  --t-violet: #A98BE0;
+  --t-nav: #131D31;            /* app bar */
+  --t-nav-2: #0F1828;
+  --t-nav-fg: #E8ECF4;
+  --t-nav-muted: #9FB0CC;
+  --t-nav-line: rgba(143, 160, 188, .14);
+  --t-tick: rgba(245, 166, 35, .55);
+  --t-grid: rgba(143, 160, 188, .055);
+  --t-glow-a: rgba(245, 166, 35, .075);
+  --t-glow-b: rgba(59, 130, 196, .09);
+  --t-shadow: 0 1px 0 rgba(255, 255, 255, .035) inset, 0 12px 32px -18px rgba(0, 0, 0, .8);
+  --t-shadow-pop: 0 18px 50px -12px rgba(0, 0, 0, .7), 0 0 0 1px var(--t-line);
+  --t-scrim: rgba(5, 9, 18, .62);
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+  --t-bg: #F2F5FA;
+  --t-bg-deep: #E5EAF2;
+  --t-surface: #FFFFFF;
+  --t-surface-2: #F7F9FC;
+  --t-raised: #F0F4F9;
+  --t-line: #E3E9F2;
+  --t-line-soft: #EDF1F7;
+  --t-line-strong: #C9D3E2;
+  --t-fg: #1C2333;
+  --t-muted: #5A6B85;
+  --t-faint: #8A99B1;
+  --t-accent: #F5A623;
+  --t-accent-hi: #FFB938;
+  --t-accent-lo: #D98A0B;
+  --t-accent-soft: rgba(245, 166, 35, .16);
+  --t-accent-line: rgba(217, 138, 11, .5);
+  --t-on-accent: #1B2A4A;
+  --t-link: #9A5A00;
+  --t-ok: #23845A;
+  --t-ok-soft: rgba(46, 158, 107, .12);
+  --t-warn: #A86400;
+  --t-danger: #B23333;
+  --t-danger-fill: #D64545;
+  --t-danger-soft: rgba(214, 69, 69, .1);
+  --t-blue: #3B82C4;
+  --t-teal: #1F7A6E;
+  --t-violet: #63489E;
+  --t-nav: #1F3156;
+  --t-nav-2: #1B2A4A;
+  --t-nav-fg: #F1F4FA;
+  --t-nav-muted: #B9C6DC;
+  --t-nav-line: rgba(255, 255, 255, .08);
+  --t-tick: rgba(217, 138, 11, .6);
+  --t-grid: rgba(27, 42, 74, .045);
+  --t-glow-a: rgba(245, 166, 35, .09);
+  --t-glow-b: rgba(59, 130, 196, .08);
+  --t-shadow: 0 1px 2px rgba(27, 42, 74, .06), 0 10px 28px -18px rgba(27, 42, 74, .35);
+  --t-shadow-pop: 0 18px 48px -14px rgba(27, 42, 74, .35), 0 0 0 1px var(--t-line);
+  --t-scrim: rgba(14, 22, 38, .4);
+}
+
+:root {
+  --t-font: Inter, "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --t-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --t-ease: cubic-bezier(.2, .8, .2, 1);
+  --t-ease-io: cubic-bezier(.65, 0, .35, 1);
+  --t-radius: 12px;
+  --t-bar-h: 52px;
+
+  /* the names the apps use */
+  --c: var(--t-accent);
+  --on-c: var(--t-on-accent);
+  --link: var(--t-link);
+  --bg: var(--t-bg);
+  --fg: var(--t-fg);
+  --muted: var(--t-muted);
+  --card: var(--t-surface);
+  --line: var(--t-line);
+  --hover: var(--t-raised);
+  --danger: var(--t-danger);
+  --ok: var(--t-ok);
+  --warn: var(--t-warn);
+}
+
+/* --- base ------------------------------------------------------------ */
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--t-font);
+  font-feature-settings: "cv11", "ss01", "tnum" 0;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: rgba(245, 166, 35, .32); color: inherit; }
+:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+input, select, textarea, progress, meter { accent-color: var(--t-accent); }
+
+/* Thin scrollbars that light up amber under the pointer. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--t-muted) 35%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--t-muted) 32%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--t-accent) 60%, transparent); }
+
+/* The backdrop: a faint coordinate grid that fades out from the top, and two
+   soft light sources (amber high right, blue low left). It sits behind
+   everything and never takes pointer events. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(1100px 560px at 88% -12%, var(--t-glow-a), transparent 62%),
+    radial-gradient(900px 520px at -8% 108%, var(--t-glow-b), transparent 62%),
+    linear-gradient(var(--t-grid) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, var(--t-grid) 1px, transparent 1px) 0 0 / 40px 40px;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .55) 45%, rgba(0, 0, 0, .25) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .55) 45%, rgba(0, 0, 0, .25) 100%);
+}
+
+/* --- the mark ---------------------------------------------------------- */
+
+.t-mark { width: 22px; height: 22px; flex: none; display: block; overflow: visible; }
+.t-mark .t-mark-o { fill: var(--t-accent); }
+.t-mark .t-mark-i { fill: var(--t-nav-fg); transform-origin: 12px 13.5px; transition: transform .5s var(--t-ease), fill .3s; }
+.t-mark { filter: drop-shadow(0 0 6px rgba(245, 166, 35, .35)); }
+
+/* --- app bar ---------------------------------------------------------- */
+
+.appnav {
+  position: relative; z-index: 20;
+  display: flex; align-items: center; gap: 16px; flex: none;
+  white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  min-height: calc(var(--t-bar-h) + var(--safe-t, env(safe-area-inset-top, 0px)));
+  padding: env(safe-area-inset-top, 0px) calc(14px + env(safe-area-inset-right, 0px)) 0 calc(14px + env(safe-area-inset-left, 0px));
+  color: var(--t-nav-fg);
+  background:
+    linear-gradient(90deg, rgba(245, 166, 35, .05), transparent 28%),
+    linear-gradient(180deg, var(--t-nav), var(--t-nav-2));
+  box-shadow: 0 1px 0 var(--t-nav-line), 0 8px 24px -16px rgba(0, 0, 0, .7);
+  font-size: 14px;
+}
+.appnav::-webkit-scrollbar { display: none; }
+/* The scan line: a hairline under the bar with a slow travelling highlight. */
+.appnav::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, rgba(255, 210, 140, .95), transparent) -30% 0 / 30% 100% no-repeat,
+    linear-gradient(90deg, transparent 0%, var(--t-accent-line) 18%, rgba(245, 166, 35, .12) 60%, transparent 100%);
+  opacity: .75;
+  animation: t-scan 9s var(--t-ease-io) 1.2s infinite;
+}
+@keyframes t-scan {
+  0% { background-position: -30% 0, 0 0; }
+  45%, 100% { background-position: 130% 0, 0 0; }
+}
+.appnav a { color: inherit; text-decoration: none; }
+.appnav .sp { flex: 1; }
+.appnav form { margin: 0; }
+
+/* brand: the mark and the workspace name */
+.appnav .t-brand, .appnav > b {
+  display: flex; align-items: center; gap: 10px; flex: none; margin-right: 6px;
+  font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+  max-width: 26vw; overflow: hidden; text-overflow: ellipsis;
+}
+.appnav .t-brand span { overflow: hidden; text-overflow: ellipsis; }
+.appnav .t-brand:hover .t-mark-i { transform: scale(.72); }
+
+/* app icons */
+.appnav nav {
+  display: flex; gap: 2px; align-items: stretch; align-self: stretch;
+  min-width: 0; overflow-x: auto; scrollbar-width: none;
+}
+.appnav nav::-webkit-scrollbar { display: none; }
+.appnav nav a {
+  position: relative; flex: none; display: flex; align-items: center; justify-content: center;
+  min-width: 56px; padding: 0 6px; color: var(--t-nav-muted); font-weight: 400;
+  transition: color .2s;
+}
+.appnav nav svg {
+  position: relative; z-index: 1;
+  width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  transition: transform .28s var(--t-ease), filter .28s;
+}
+/* HUD brackets that close in around the icon on hover and focus */
+.appnav nav a::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 38px; height: 34px; pointer-events: none;
+  translate: -50% -50%;
+  --b: color-mix(in srgb, var(--t-accent) 70%, transparent);
+  background:
+    linear-gradient(var(--b), var(--b)) 0 0 / 7px 1px, linear-gradient(var(--b), var(--b)) 0 0 / 1px 7px,
+    linear-gradient(var(--b), var(--b)) 100% 0 / 7px 1px, linear-gradient(var(--b), var(--b)) 100% 0 / 1px 7px,
+    linear-gradient(var(--b), var(--b)) 0 100% / 7px 1px, linear-gradient(var(--b), var(--b)) 0 100% / 1px 7px,
+    linear-gradient(var(--b), var(--b)) 100% 100% / 7px 1px, linear-gradient(var(--b), var(--b)) 100% 100% / 1px 7px;
+  background-repeat: no-repeat;
+  opacity: 0; scale: 1.35; transition: opacity .2s, scale .32s var(--t-ease), translate .28s var(--t-ease);
+}
+.appnav nav .lbl {
+  position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
+  font-size: 9.5px; line-height: 1; letter-spacing: .12em; text-transform: uppercase; font-weight: 600;
+  opacity: 0; transform: translateY(4px); transition: opacity .2s, transform .28s var(--t-ease); pointer-events: none;
+}
+.appnav nav a:hover, .appnav nav a:focus-visible { color: var(--t-nav-fg); outline: none; }
+.appnav nav a:hover svg, .appnav nav a:focus-visible svg { transform: translateY(-6px); }
+.appnav nav a:hover::before, .appnav nav a:focus-visible::before { opacity: 1; scale: 1; translate: -50% calc(-50% - 6px); }
+.appnav nav a:hover .lbl, .appnav nav a:focus-visible .lbl { opacity: .9; transform: none; }
+/* the current app: amber, with a lit floor */
+.appnav nav a.on { color: var(--t-accent); }
+.appnav nav a.on svg { filter: drop-shadow(0 0 6px rgba(245, 166, 35, .45)); }
+.appnav nav a.on::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, transparent, var(--t-accent) 20%, var(--t-accent-hi) 50%, var(--t-accent) 80%, transparent);
+  box-shadow: 0 0 10px 1px rgba(245, 166, 35, .55), 0 -10px 22px -6px rgba(245, 166, 35, .35);
+  animation: t-floor .6s var(--t-ease) both;
+}
+@keyframes t-floor { from { transform: scaleX(0); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* unread counts */
+.appnav nav .cnt {
+  position: absolute; z-index: 2; top: 7px; left: calc(50% + 4px);
+  min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border-radius: 9px;
+  background: var(--t-danger-fill); color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--t-nav), 0 0 12px rgba(214, 69, 69, .6);
+  pointer-events: none; animation: t-ping 2.4s var(--t-ease) .4s 2;
+}
+@keyframes t-ping {
+  0% { box-shadow: 0 0 0 2px var(--t-nav), 0 0 0 2px rgba(214, 69, 69, .6); }
+  60%, 100% { box-shadow: 0 0 0 2px var(--t-nav), 0 0 0 9px rgba(214, 69, 69, 0); }
+}
+
+/* account, theme switch, log out */
+.appnav a.me, .appnav a.who {
+  display: flex; align-items: center; gap: 9px; flex: none;
+  padding: 4px 10px 4px 4px; border-radius: 20px; color: var(--t-nav-fg); font-size: 13.5px;
+  transition: background .2s;
+}
+.appnav a.me:hover, .appnav a.me.on, .appnav a.who:hover { background: rgba(255, 255, 255, .07); }
+.appnav .me-av {
+  position: relative; width: 28px; height: 28px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, var(--t-accent-hi), var(--t-accent) 55%, var(--t-accent-lo));
+  color: var(--t-on-accent); font-weight: 700; font-size: 12px; letter-spacing: 0;
+}
+.appnav .me-av::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 70%, rgba(245, 166, 35, .9) 85%, transparent 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  opacity: 0; transition: opacity .3s;
+}
+.appnav a.me:hover .me-av::after, .appnav a.me.on .me-av::after { opacity: 1; animation: t-spin 2.6s linear infinite; }
+@keyframes t-spin { to { transform: rotate(1turn); } }
+.appnav .me-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+
+.appnav button, .t-iconbtn {
+  font: inherit; font-size: 12.5px; cursor: pointer; flex: none;
+  background: transparent; color: var(--t-nav-muted);
+  border: 1px solid rgba(255, 255, 255, .16); border-radius: 8px; padding: 5px 11px;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.appnav button:hover { color: var(--t-accent); border-color: var(--t-accent-line); background: rgba(245, 166, 35, .07); }
+.appnav .t-theme {
+  width: 32px; height: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  border-color: transparent;
+}
+.appnav .t-theme:hover { border-color: var(--t-accent-line); }
+
+/* The theme switch: a sun that becomes a crescent. */
+.t-theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; overflow: visible; }
+.t-theme .t-sun-core { transition: r .45s var(--t-ease), transform .45s var(--t-ease); transform-origin: 12px 12px; }
+.t-theme .t-sun-rays { transition: transform .5s var(--t-ease), opacity .3s; transform-origin: 12px 12px; }
+.t-theme .t-moon-cut { transition: transform .5s var(--t-ease); }
+:root[data-theme="dark"] .t-theme .t-sun-core, :root:not([data-theme]) .t-theme .t-sun-core { r: 7px; }
+:root[data-theme="dark"] .t-theme .t-sun-rays, :root:not([data-theme]) .t-theme .t-sun-rays { opacity: 0; transform: rotate(-60deg) scale(.6); }
+:root[data-theme="dark"] .t-theme .t-moon-cut, :root:not([data-theme]) .t-theme .t-moon-cut { transform: translate(-4px, 3px); }
+:root[data-theme="light"] .t-theme .t-sun-core { r: 4px; }
+:root[data-theme="light"] .t-theme .t-moon-cut { transform: translate(10px, -10px); }
+:root[data-theme="system"] .t-theme .t-sun-core { r: 6px; }
+:root[data-theme="system"] .t-theme .t-sun-rays { opacity: .55; transform: scale(.85); }
+:root[data-theme="system"] .t-theme .t-moon-cut { transform: translate(10px, -10px); }
+.t-theme .t-auto { opacity: 0; transition: opacity .3s; font: 700 7px/1 var(--t-font); fill: currentColor; stroke: none; }
+:root[data-theme="system"] .t-theme .t-auto { opacity: 1; }
+
+@media (max-width: 900px) {
+  .appnav { gap: 10px; }
+  .appnav nav a { min-width: 48px; }
+  .appnav .me-name, .appnav a.who { display: none; }
+  .appnav a.me { padding: 3px; }
+}
+@media (max-width: 640px) {
+  .appnav { gap: 6px; padding-left: calc(10px + env(safe-area-inset-left, 0px)); padding-right: calc(10px + env(safe-area-inset-right, 0px)); }
+  .appnav .t-brand span, .appnav > b { display: none; }
+  .appnav .t-brand { margin-right: 2px; }
+  .appnav nav a { min-width: 42px; padding: 0 3px; }
+  .appnav nav { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 18px; }
+  .appnav nav .lbl, .appnav nav a::before { display: none; }
+  .appnav nav a:hover svg, .appnav nav a:focus-visible svg { transform: none; }
+  .appnav button { padding: 4px 8px; font-size: 12px; }
+}
+@media (display-mode: standalone) { .appnav nav[aria-label=Apps] { display: none; } }
+
+/* --- components of the server-rendered pages ------------------------ */
+
+:where(.t-page) .card {
+  position: relative;
+  background: var(--t-surface);
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  box-shadow: var(--t-shadow);
+}
+/* HUD corner ticks (top left, bottom right) */
+:where(.t-page) .card::before {
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  background:
+    linear-gradient(var(--t-tick), var(--t-tick)) 0 0 / 14px 1px,
+    linear-gradient(var(--t-tick), var(--t-tick)) 0 0 / 1px 14px,
+    linear-gradient(var(--t-tick), var(--t-tick)) 100% 100% / 14px 1px,
+    linear-gradient(var(--t-tick), var(--t-tick)) 100% 100% / 1px 14px;
+  background-repeat: no-repeat;
+}
+
+:where(.t-page) .btn {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(180deg, var(--t-accent-hi), var(--t-accent) 60%, var(--t-accent-lo));
+  color: var(--t-on-accent); font-weight: 600; letter-spacing: .01em;
+  border: 0; border-radius: 8px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 -1px 0 rgba(0, 0, 0, .12) inset, 0 6px 16px -8px rgba(245, 166, 35, .7);
+  transition: transform .12s, box-shadow .25s, filter .2s;
+}
+:where(.t-page) .btn::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%);
+  transform: translateX(-110%);
+}
+:where(.t-page) .btn:hover { filter: brightness(1.04); box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 -1px 0 rgba(0, 0, 0, .12) inset, 0 8px 22px -8px rgba(245, 166, 35, .85); }
+:where(.t-page) .btn:hover::after { transform: translateX(110%); transition: transform .75s var(--t-ease); }
+:where(.t-page) .btn:active { transform: translateY(1px); }
+:where(.t-page) .btn:disabled { filter: grayscale(.6) brightness(.85); cursor: default; }
+:where(.t-page) .btn.light {
+  background: transparent; color: var(--t-fg);
+  box-shadow: 0 0 0 1px var(--t-line-strong) inset;
+}
+:where(.t-page) .btn.light::after { background: linear-gradient(105deg, transparent 35%, rgba(245, 166, 35, .14) 50%, transparent 65%); }
+:where(.t-page) .btn.light:hover { box-shadow: 0 0 0 1px var(--t-accent-line) inset; color: var(--t-fg); background: var(--t-accent-soft); }
+:where(.t-page) .btn.danger { background: linear-gradient(180deg, #E56060, var(--t-danger-fill)); color: #fff; box-shadow: 0 1px 0 rgba(255, 255, 255, .25) inset, 0 6px 16px -8px rgba(214, 69, 69, .7); }
+
+:where(.t-page) input[type=text], :where(.t-page) input[type=password], :where(.t-page) input[type=email], :where(.t-page) input[type=tel],
+:where(.t-page) input[type=url], :where(.t-page) input[type=date], :where(.t-page) input[type=time], :where(.t-page) input[type=datetime-local],
+:where(.t-page) input[type=search], :where(.t-page) input[type=number], :where(.t-page) select, :where(.t-page) textarea {
+  background: var(--t-surface-2); color: var(--t-fg); border: 1px solid var(--t-line-strong);
+  transition: border-color .2s, box-shadow .2s, background .2s;
+}
+:where(.t-page) input:hover:not(:focus):not(:disabled), :where(.t-page) select:hover:not(:focus), :where(.t-page) textarea:hover:not(:focus) { border-color: color-mix(in srgb, var(--t-accent) 30%, var(--t-line-strong)); }
+:where(.t-page) input:focus, :where(.t-page) select:focus, :where(.t-page) textarea:focus {
+  outline: none; border-color: var(--t-accent);
+  box-shadow: 0 0 0 3px rgba(245, 166, 35, .18), 0 0 18px -4px rgba(245, 166, 35, .35);
+}
+:where(.t-page) input::placeholder, :where(.t-page) textarea::placeholder { color: var(--t-faint); }
+
+:where(.t-page) h1 { font-weight: 650; letter-spacing: -.01em; }
+:where(.t-page) h2 { font-weight: 620; letter-spacing: -.005em; }
+:where(.t-page) code, :where(.t-page) pre, :where(.t-page) kbd { font-family: var(--t-mono); }
+:where(:where(.t-page) main) a { color: var(--t-link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+:where(.t-page) .msg, :where(.t-page) .err {
+  position: relative; border: 1px solid; border-left-width: 3px; border-radius: 8px;
+  animation: t-rise .45s var(--t-ease) backwards;
+}
+:where(.t-page) .msg { background: var(--t-ok-soft); color: var(--t-ok); border-color: color-mix(in srgb, var(--t-ok) 30%, transparent); border-left-color: var(--t-ok); }
+:where(.t-page) .err { background: var(--t-danger-soft); color: var(--t-danger); border-color: color-mix(in srgb, var(--t-danger) 30%, transparent); border-left-color: var(--t-danger); }
+
+/* A small uppercase caption, like the labels of instrument panels. */
+.t-eyebrow { font: 600 10.5px/1.2 var(--t-font); letter-spacing: .14em; text-transform: uppercase; color: var(--t-muted); }
+
+/* Page entrance: the content rises into place, one block after another. */
+:where(.t-page) main:not(.full) > * { animation: t-rise .5s var(--t-ease) backwards; }
+:where(.t-page) main:not(.full) > :nth-child(2) { animation-delay: .04s; }
+:where(.t-page) main:not(.full) > :nth-child(3) { animation-delay: .08s; }
+:where(.t-page) main:not(.full) > :nth-child(4) { animation-delay: .12s; }
+:where(.t-page) main:not(.full) > :nth-child(5) { animation-delay: .16s; }
+:where(.t-page) main:not(.full) > :nth-child(n+6) { animation-delay: .2s; }
+@keyframes t-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes t-fade { from { opacity: 0; } }
+
+/* --- navigation progress -------------------------------------------- */
+
+/* While the next page loads: a thin amber beam sweeping along the top. */
+html.t-leaving::after {
+  content: ""; position: fixed; z-index: 2147483000; left: 0; right: 0; top: 0; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--t-accent) 40%, #FFE2A8 50%, var(--t-accent) 60%, transparent) 0 0 / 40% 100% no-repeat;
+  filter: drop-shadow(0 0 6px rgba(245, 166, 35, .8));
+  animation: t-beam 1.1s var(--t-ease-io) .12s infinite backwards;
+}
+@keyframes t-beam { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+
+/* --- theme switch transition ---------------------------------------- */
+
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }
+
+/* --- login and other standalone pages ------------------------------- */
+
+.t-solo {
+  min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 32px 16px 48px; box-sizing: border-box; position: relative;
+}
+.t-solo-top { position: fixed; top: max(14px, env(safe-area-inset-top, 0px)); right: 16px; z-index: 5; }
+.t-solo-top .t-theme { color: var(--t-muted); border: 1px solid var(--t-line); background: color-mix(in srgb, var(--t-surface) 60%, transparent); width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: color .2s, border-color .2s; }
+.t-solo-top .t-theme:hover { color: var(--t-accent); border-color: var(--t-accent-line); }
+
+/* The emblem: the mark at the centre of slowly turning orbits. */
+.t-emblem { position: relative; width: 148px; height: 148px; margin: 0 auto 6px; animation: t-fade 1s var(--t-ease) backwards; }
+.t-emblem svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.t-emblem .t-orbit { fill: none; stroke: var(--t-line-strong); stroke-width: .6; }
+.t-emblem .t-orbit.a { stroke: color-mix(in srgb, var(--t-accent) 45%, transparent); stroke-dasharray: 2 5; }
+.t-emblem .t-ring { transform-origin: 74px 74px; animation: t-spin 60s linear infinite; }
+.t-emblem .t-ring.r2 { animation-duration: 38s; animation-direction: reverse; }
+.t-emblem .t-ring.r3 { animation-duration: 24s; }
+.t-emblem .t-sat { fill: var(--t-accent); filter: drop-shadow(0 0 4px rgba(245, 166, 35, .9)); }
+.t-emblem .t-sat.b { fill: var(--t-blue); filter: drop-shadow(0 0 4px rgba(91, 155, 213, .9)); }
+.t-emblem .t-core { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; }
+.t-emblem .t-core .t-mark { width: 44px; height: 44px; filter: drop-shadow(0 0 14px rgba(245, 166, 35, .45)); }
+.t-emblem .t-core .t-mark-i { fill: var(--t-fg); }
+.t-emblem::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 70px; height: 70px; translate: -50% -50%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 166, 35, .18), transparent 70%); pointer-events: none;
+}
+.t-wordmark { text-align: center; font-weight: 700; letter-spacing: .32em; text-indent: .32em; font-size: 15px; color: var(--t-fg); margin: 2px 0 22px; text-transform: uppercase; animation: t-rise .7s var(--t-ease) .1s backwards; }
+.t-wordmark small { display: block; font-weight: 500; letter-spacing: .16em; text-indent: .16em; font-size: 10.5px; color: var(--t-muted); margin-top: 8px; }
+
+.t-glass {
+  position: relative; width: min(390px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: 28px 28px 22px; border-radius: 16px;
+  background: color-mix(in srgb, var(--t-surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2);
+  border: 1px solid var(--t-line);
+  box-shadow: var(--t-shadow-pop);
+  animation: t-rise .7s var(--t-ease) .18s backwards;
+}
+/* corner brackets and a scan line across the top edge */
+.t-glass::before {
+  content: ""; position: absolute; inset: -6px; pointer-events: none;
+  --b: var(--t-tick);
+  background:
+    linear-gradient(var(--b), var(--b)) 0 0 / 16px 1px, linear-gradient(var(--b), var(--b)) 0 0 / 1px 16px,
+    linear-gradient(var(--b), var(--b)) 100% 0 / 16px 1px, linear-gradient(var(--b), var(--b)) 100% 0 / 1px 16px,
+    linear-gradient(var(--b), var(--b)) 0 100% / 16px 1px, linear-gradient(var(--b), var(--b)) 0 100% / 1px 16px,
+    linear-gradient(var(--b), var(--b)) 100% 100% / 16px 1px, linear-gradient(var(--b), var(--b)) 100% 100% / 1px 16px;
+  background-repeat: no-repeat;
+  animation: t-brackets .9s var(--t-ease) .3s backwards;
+}
+@keyframes t-brackets { from { inset: -22px; opacity: 0; } }
+.t-glass::after {
+  content: ""; position: absolute; left: 16px; right: 16px; top: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--t-accent-hi), transparent);
+  opacity: 0; animation: t-sweep 1.6s var(--t-ease) .6s;
+}
+@keyframes t-sweep { 0% { opacity: 0; transform: scaleX(0); } 40% { opacity: 1; } 100% { opacity: 0; transform: scaleX(1); } }
+.t-glass h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.t-glass p { color: var(--t-muted); line-height: 1.5; margin: 0 0 16px; font-size: 14px; }
+.t-glass p.err, .t-glass p.msg { margin: 12px 0 0; }
+.t-glass p.err { color: var(--t-danger); }
+.t-glass p.msg { color: var(--t-ok); }
+.t-glass label { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--t-muted); margin: 14px 0 0; }
+.t-glass input:not([type=checkbox]):not([type=hidden]) { display: block; width: 100%; margin: 6px 0 0; box-sizing: border-box; font-size: 15px; padding: 11px 12px; border-radius: 9px; font-family: inherit; }
+.t-glass .btn, .t-glass button[type=submit] { width: 100%; margin-top: 20px; padding: 11px 14px; font-size: 15px; }
+.t-solo-foot { margin-top: 26px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--t-faint); animation: t-fade 1.2s var(--t-ease) .5s backwards; }
+.t-solo-foot a { color: inherit; text-decoration: none; }
+.t-solo-foot a:hover { color: var(--t-accent); }
+
+/* --- motion preferences --------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .appnav::after { animation: none; }
+}

@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"strings"
 
-	"gonext/internal/collab"
-	"gonext/internal/modules/sheets/xlsx"
-	"gonext/internal/server"
+	"talanor/internal/collab"
+	"talanor/internal/modules/sheets/xlsx"
+	"talanor/internal/server"
 )
 
 // The bundle is built from web/sheets with the pure-Go tool in tools/jsbuild.
