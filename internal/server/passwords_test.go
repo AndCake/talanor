@@ -190,3 +190,16 @@ func TestPasswordsWebPage(t *testing.T) {
 		t.Fatalf("android-style client could not read the web data: %v\n%s", err, out)
 	}
 }
+
+// The web page ships the import and export dialogs and its assets.
+func TestPasswordsWebPageAssets(t *testing.T) {
+	e := newEnv(t)
+	cookie, _ := e.webLogin(t, "alice", "secret")
+	anon := e.as("", "")
+	b := anon.expect("GET", "/index.php/apps/passwords/", "", cookie, 200)
+	mustContain(t, b, `id="pw-import"`, `id="pw-export"`, `id="im-file"`, `apps/passwords/js/passwords.css`, `apps/passwords/js/passwords.mjs`)
+	for _, name := range []string{"passwords.mjs", "passwords.css"} {
+		anon.expect("GET", "/index.php/apps/passwords/js/"+name, "", cookie, 200)
+	}
+	mustContain(t, anon.expect("GET", "/index.php/apps/passwords/js/pwimport.mjs", "", cookie, 200), "export function parseCSV", "export function importEntries")
+}
