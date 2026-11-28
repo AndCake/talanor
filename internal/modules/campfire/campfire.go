@@ -91,6 +91,7 @@ func (m *Module) Init(h *server.Host) error {
 		m.hub.send(nil, "presence", map[string]any{"user": uid, "state": state}, nil)
 	}
 	h.Every(time.Hour, func(context.Context) { m.pruneFiles() })
+	m.startEmail()
 	h.OpenToMembers()
 	h.AddNav(server.NavItem{Title: "Chat", Icon: IconSVG, Path: appPath, Order: 50})
 	h.Handle("/apps/campfire", func(w http.ResponseWriter, r *http.Request) {

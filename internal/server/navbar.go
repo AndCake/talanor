@@ -22,7 +22,7 @@ const (
 )
 
 // navLinks renders the app bar links: an icon each, with the title shown
-// below it on hover (and always on touch screens).
+// below it on hover or keyboard focus (on every device).
 func navLinks(prefix, active string, items []NavItem) template.HTML {
 	var b strings.Builder
 	for _, n := range items {

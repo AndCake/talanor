@@ -142,7 +142,6 @@ header nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width
 header nav .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:10.5px;line-height:1;letter-spacing:.02em;opacity:0;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
 header nav a:hover svg,header nav a:focus-visible svg{transform:translateY(-6px)}
 header nav a:hover .lbl,header nav a:focus-visible .lbl{opacity:1;transform:none}
-@media (hover:none){header nav svg{transform:translateY(-6px)}header nav .lbl{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){header nav svg,header nav .lbl{transition:none}}
 header form{margin:0}
 header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}

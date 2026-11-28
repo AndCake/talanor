@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS campfire_prefs (
   notify  TEXT NOT NULL,                     -- everything, mentions, nothing, invisible
   PRIMARY KEY (room_id, user_id)
 );`,
+	emailSchema,
 }
 
 // Notification levels per person and room (as in 37signals' Campfire):

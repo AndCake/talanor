@@ -7,7 +7,7 @@ import { createHuddle } from './huddle.mjs';
 import { play, soundsOn, setSounds, unlockSounds } from './sounds.mjs';
 
 const S = {
-  me: null, csrf: '', server: '', canInvite: false, vapidKey: '', nav: '', account: '', logout: '',
+  me: null, csrf: '', server: '', canInvite: false, vapidKey: '', email: null, nav: '', account: '', logout: '',
   users: new Map(),     // id -> user
   byName: new Map(),    // lower-case user name -> user
   presence: new Map(),  // id -> online | away
@@ -103,7 +103,7 @@ async function boot() {
 
 async function loadBootstrap() {
   const d = await api('bootstrap');
-  S.me = d.me; S.csrf = d.csrf; S.server = d.server; S.canInvite = d.canInvite; S.vapidKey = d.vapidKey;
+  S.me = d.me; S.csrf = d.csrf; S.server = d.server; S.canInvite = d.canInvite; S.vapidKey = d.vapidKey; S.email = d.email;
   S.nav = d.nav; S.account = d.account; S.logout = d.logout;
   S.huddleOn = d.huddleOn; S.iceServers = d.iceServers || [];
   checkVersion(d.version);
@@ -1562,6 +1562,16 @@ async function profileDialog() {
   snd.addEventListener('change', () => { setSounds(snd.checked); if (snd.checked) play('message'); });
   notif.append(h('label.switch', null, snd, h('span', null, h('b', null, 'Sounds on this device'),
     h('small', null, 'For new messages and huddles, as set with the bell of each room.'))));
+  if (S.email && S.email.available) {
+    const em = h('input', { type: 'checkbox', checked: S.email.on });
+    em.addEventListener('change', async () => {
+      em.disabled = true;
+      try { await api('email', { on: em.checked }); S.email.on = em.checked; } catch (e) { em.checked = !em.checked; fail(e); }
+      em.disabled = false;
+    });
+    notif.append(h('label.switch', null, em, h('span', null, h('b', null, 'Email about missed messages'),
+      h('small', null, 'Direct messages and @mentions you have not read after a few minutes, while you are away.'))));
+  }
   const presence = S.active ? 'online' : (S.presence.get(S.me.id) || 'away');
   const logout = h('form', { method: 'post', action: S.logout }, h('input', { type: 'hidden', name: 'csrf', value: S.csrf }),
     h('button.mi.danger', { type: 'submit' }, svg(icons.out), 'Log out'));

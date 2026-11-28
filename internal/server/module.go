@@ -516,6 +516,17 @@ func (h *Host) MailConfigured() bool { return h.s.smtp().enabled() }
 // SendMail sends a plain text email through the configured SMTP server.
 func (h *Host) SendMail(to, subject, body string) error { return h.s.sendMail(to, subject, body) }
 
+// AbsURL is the full address of a path below /index.php for emails, built
+// from the configured server address ("" when none is set: addresses taken
+// from a request could point to another site).
+func (h *Host) AbsURL(p string) string {
+	b := strings.TrimRight(h.s.configuredBaseURL(), "/")
+	if b == "" {
+		return ""
+	}
+	return b + h.URL(p)
+}
+
 // NotifyAddress is where u gets notices by email: the account's address,
 // else the first mail address (Mail module); "" when there is none.
 func (h *Host) NotifyAddress(u *User) string { return h.s.notifyAddress(u) }

@@ -50,7 +50,6 @@ a { color: var(--accent); }
 .appnav nav .lbl { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font-size: 10.5px; line-height: 1; letter-spacing: .02em; opacity: 0; transform: translateY(3px); transition: opacity .15s ease, transform .15s ease; pointer-events: none; }
 .appnav nav a:hover svg, .appnav nav a:focus-visible svg { transform: translateY(-6px); }
 .appnav nav a:hover .lbl, .appnav nav a:focus-visible .lbl { opacity: 1; transform: none; }
-@media (hover: none) { .appnav nav svg { transform: translateY(-6px); } .appnav nav .lbl { opacity: 1; transform: none; } }
 /* small windows: one row; the app list scrolls instead of wrapping */
 .appnav b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24vw; flex: none; }
 .appnav nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }

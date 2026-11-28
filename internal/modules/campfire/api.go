@@ -42,6 +42,7 @@ import (
 //	GET  roomlink?room=
 //	GET  avatar?u=  POST avatar (image body)  avatar/delete
 //	POST push/subscribe {endpoint, keys}  push/unsubscribe {endpoint}
+//	POST email {on}  (emails about missed direct messages and mentions)
 //	POST huddle/join {room, client}  huddle/answer {room, client, sdp}
 //	POST huddle/ice {room, client, candidate}  huddle/mute {room, client, muted}
 //	POST huddle/resync {room, client}  huddle/leave {client}  huddle/screen {room, client, on}  huddle/camera {room, client, on}
@@ -304,6 +305,12 @@ func (m *Module) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{})
+	case "email":
+		if err := m.st.setEmail(u.ID, in.On); err != nil {
+			m.fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{})
 	case "push/unsubscribe":
 		m.push.unsubscribe(u.ID, in.Endpoint)
 		writeJSON(w, http.StatusOK, map[string]any{})
@@ -419,6 +426,7 @@ func (m *Module) bootstrap(w http.ResponseWriter, sess *server.Session) {
 		"users":      people,
 		"presence":   m.hub.presenceAll(),
 		"vapidKey":   m.push.PublicKey(),
+		"email":      m.emailState(u),
 		"canInvite":  !u.Limited,
 		"nav":        string(m.h.NavLinks(u, "campfire")),
 		"account":    m.h.URL("/settings/user"),
@@ -802,4 +810,10 @@ func avatarImage(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// emailState is what the profile shows about emails for missed messages:
+// whether they are possible (outgoing email and an address) and on.
+func (m *Module) emailState(u *server.User) map[string]any {
+	return map[string]any{"available": m.h.MailConfigured() && m.h.NotifyAddress(u) != "", "on": m.st.emailOn(u.ID)}
 }
