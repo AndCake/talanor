@@ -190,6 +190,7 @@ func (m *Module) Init(h *server.Host) error {
 	m.initInvites()
 	h.AddNav(server.NavItem{Title: "Mail", Icon: IconSVG, Path: appPath, Order: 15})
 	h.AddSearch(server.SearchProvider{ID: "mail", Title: "Mail", Order: 20, Search: m.searchProvider})
+	m.addDashboard(h)
 	h.Handle("/apps/mail", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.URL(appPath), http.StatusMovedPermanently)
 	})

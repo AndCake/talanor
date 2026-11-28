@@ -23,6 +23,8 @@ func (m *builtinModule) Init(h *Host) error {
 
 func builtinModules() []Module {
 	return []Module{
+		&builtinModule{ModuleInfo{ID: "dashboard", Name: "Dashboard", Description: "Start page after login and behind the logo: today's events and tasks, search, new mail and chat, recent files, notifications, storage"},
+			func(s *Server, h *Host) { s.dashboardModule(h) }},
 		&builtinModule{ModuleInfo{ID: "files", Name: "Files", Description: "File browser in the web interface", Required: true},
 			func(s *Server, h *Host) {
 				h.AddNav(NavItem{Title: "Files", Icon: iconFiles, Path: "/apps/files/", Order: 10})

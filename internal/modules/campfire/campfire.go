@@ -94,6 +94,7 @@ func (m *Module) Init(h *server.Host) error {
 	m.startEmail()
 	h.OpenToMembers()
 	h.AddNav(server.NavItem{Title: "Chat", Icon: IconSVG, Path: appPath, Order: 50})
+	m.addDashboard(h)
 	h.Handle("/apps/campfire", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.URL(appPath), http.StatusMovedPermanently)
 	})

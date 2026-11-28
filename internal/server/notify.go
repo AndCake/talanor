@@ -576,7 +576,7 @@ func (s *Server) ocsNotifications(w http.ResponseWriter, r *http.Request, ver in
 // module, so it can be switched off).
 func (s *Server) notificationsModule(h *Host) {
 	s.notifyOn = true
-	h.AddNav(NavItem{Title: "Notifications", Icon: iconBell, Path: "/apps/notifications/", Order: 1000, ID: "notifications"})
+	h.AddNav(NavItem{Title: "Notifications", Icon: iconBell, Path: "/apps/notifications/", Order: 1000, ID: "notifications", End: true})
 	h.Handle("/apps/notifications", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.prefix+"/index.php/apps/notifications/", http.StatusMovedPermanently)
 	})
