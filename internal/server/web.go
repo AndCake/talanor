@@ -329,6 +329,145 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 {{template "bottom" .}}{{end}}
 
 {{define "passwords"}}{{template "top" .}}
+<div id="pw-app" data-csrf="{{.CSRF}}" data-api="{{.Prefix}}/index.php/apps/passwords/api/1.0/" data-setup="{{.Prefix}}/index.php/apps/passwords/setup" data-enabled="{{if .Enabled}}1{{else}}0{{end}}">
+<noscript><div class="err">The Passwords page needs JavaScript: your passwords are decrypted in the browser, never on the server.</div></noscript>
+<div id="pw-loading" class="card muted">Loading…</div>
+
+<div id="pw-setup" class="pw-gate" hidden>
+<div class="pw-gate-card">
+<div class="pw-lockicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
+<h1>Set up Passwords</h1>
+<p>Your passwords are end-to-end encrypted: this page and your devices encrypt them with a <b>master password</b> before they are stored. The server never sees it. The Passwords app and the Murena backup app need this to be set up.</p>
+<p class="pw-warn"><b>If you forget the master password, your passwords and device backups cannot be recovered.</b></p>
+<form id="setup-form" class="stack">
+<div id="pw-msg-setup" class="msg" hidden></div>
+<label>Master password (8–128 characters)<input type="password" id="setup-new" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<div class="pw-meter" id="setup-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<label>Repeat master password<input type="password" id="setup-repeat" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<button class="btn" id="setup-btn" type="submit">Enable encryption</button>
+</form></div></div>
+
+<div id="pw-unlock" class="pw-gate" hidden>
+<div class="pw-gate-card">
+<div class="pw-lockicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></div>
+<h1>Passwords are locked</h1>
+<p class="muted" id="unlock-hint">Enter your master password to unlock.</p>
+<div id="pw-msg" class="msg" hidden></div>
+<form id="unlock-form" class="stack">
+<label class="vh" for="unlock-pw">Master password</label>
+<div class="pw-pwfield"><input type="password" id="unlock-pw" placeholder="Master password" autocomplete="current-password" required autofocus>
+<button type="button" class="pw-eye" id="unlock-eye" title="Show password" aria-label="Show password"></button></div>
+<button class="btn" id="unlock-btn" type="submit">Unlock</button>
+</form></div></div>
+
+<div id="pw-vault" hidden>
+<div class="pw-shell" id="pw-shell">
+<aside class="pw-side">
+<div class="pw-brand"><span class="pw-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>Passwords</div>
+<nav id="pw-nav" aria-label="Categories"></nav>
+<div class="pw-side-foot">
+<button class="pw-navbtn" id="pw-import-open" type="button"><span class="ic" data-ic="import"></span>Import…</button>
+<button class="pw-navbtn" id="pw-export-open" type="button" title="Download all passwords as an unencrypted CSV file"><span class="ic" data-ic="export"></span>Export…</button>
+<a class="pw-navbtn" href="#pw-settings"><span class="ic" data-ic="gear"></span>Settings</a>
+<button class="pw-navbtn" id="pw-lock" type="button"><span class="ic" data-ic="lock"></span>Lock</button>
+</div>
+</aside>
+<section class="pw-listcol" id="pw-listcol">
+<div class="pw-listhead">
+<div class="pw-search"><span class="ic" data-ic="search"></span><input type="search" id="pw-search" placeholder="Search  ( / )" autocomplete="off" aria-label="Search"></div>
+<button class="pw-add" id="pw-add" type="button" title="New password (n)" aria-label="New password"></button>
+</div>
+<div id="pw-msg-vault" class="msg" hidden></div>
+<div class="pw-listtitle"><b id="pw-title">All items</b><span id="pw-count"></span></div>
+<div id="pw-list" class="pw-items" role="listbox" aria-label="Passwords"></div>
+</section>
+<section class="pw-detail" id="pw-detail">
+<div id="pw-view"></div>
+<div id="pw-editor" hidden>
+<form id="ed-form" class="pw-form" autocomplete="off">
+<input type="hidden" id="ed-id">
+<div class="pw-formhead"><button type="button" class="pw-back" id="ed-back" aria-label="Back"></button><h2 id="ed-title">New password</h2>
+<span class="sp"></span><button class="btn light" id="ed-cancel" type="button">Cancel</button><button class="btn" id="ed-save" type="submit">Save</button></div>
+<label class="pw-f">Name<input type="text" id="ed-label" required placeholder="e.g. GitHub"></label>
+<label class="pw-f">Username<input type="text" id="ed-username" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<div class="pw-f"><label for="ed-password">Password</label>
+<div class="pw-pwfield"><input type="password" id="ed-password" autocomplete="new-password" spellcheck="false">
+<button type="button" class="pw-eye" id="ed-showpw" title="Show password" aria-label="Show password"></button>
+<button type="button" class="pw-gen" id="ed-generate" title="Generate a password">Generate</button></div>
+<div class="pw-meter" id="ed-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="pw-genbox" id="ed-genbox" hidden>
+<div class="pw-genrow"><span id="gen-preview" class="pw-genpw"></span><button type="button" class="btn small light" id="gen-refresh" aria-label="Another one">↻</button></div>
+<label class="pw-genopt">Length <b id="gen-len-v">20</b><input type="range" id="gen-len" min="8" max="64" value="20"></label>
+<div class="pw-genopts"><label><input type="checkbox" id="gen-upper" checked> A–Z</label><label><input type="checkbox" id="gen-digits" checked> 0–9</label><label><input type="checkbox" id="gen-symbols" checked> !@#</label></div>
+<div class="row"><button type="button" class="btn small" id="gen-use">Use this password</button><button type="button" class="btn small light" id="gen-close">Close</button></div>
+</div></div>
+<label class="pw-f">Website<input type="text" id="ed-url" placeholder="https://" autocapitalize="none" spellcheck="false"></label>
+<label class="pw-f">Notes<textarea id="ed-notes" rows="4"></textarea></label>
+<label class="pw-f">Folder<select id="ed-folder"></select></label>
+<label class="pw-check"><input type="checkbox" id="ed-favorite"> Add to favorites</label>
+</form></div>
+<div id="pw-empty" class="pw-emptydetail" hidden><div><span class="ic big" data-ic="lock"></span><p>Select an item to see its details.</p></div></div>
+</section>
+</div>
+
+<dialog id="pw-import" class="pw-dialog" aria-labelledby="im-title">
+<form method="dialog" class="pw-dhead"><h2 id="im-title">Import passwords</h2><button class="pw-x" aria-label="Close"></button></form>
+<div id="im-step1">
+<p>Choose the CSV file you exported from your old password manager. It is read in this browser and encrypted here before anything is sent to the server.</p>
+<label class="pw-drop" id="im-drop" for="im-file"><span class="ic big" data-ic="import"></span><b>Choose a CSV file</b><span class="muted">or drop it here</span>
+<input type="file" id="im-file" accept=".csv,text/csv,text/plain" hidden></label>
+<p class="muted">Works with exports from 1Password, Bitwarden, LastPass, Dashlane, KeePass(XC), Proton Pass, Apple Passwords, Chrome, Edge, Brave and Firefox, and with most other CSV files that have columns like name, url, username and password.</p>
+</div>
+<div id="im-step2" hidden>
+<div class="pw-sumline"><span class="ic" data-ic="file"></span><div><b id="im-file-name"></b><div class="muted" id="im-format"></div></div><button type="button" class="btn small light" id="im-other">Other file</button></div>
+<div class="pw-stats" id="im-stats"></div>
+<div class="pw-opts">
+<label class="pw-check"><input type="checkbox" id="im-folders" checked> Create folders from the file</label>
+<label class="pw-check"><input type="checkbox" id="im-dupes" checked> Skip passwords that are already here</label>
+<label class="pw-f inline">Put everything without a folder into <select id="im-folder"></select></label>
+</div>
+<div class="pw-preview"><table><thead><tr><th>Name</th><th>User name</th><th class="hide">Website</th><th class="hide">Folder</th></tr></thead><tbody id="im-preview"></tbody></table></div>
+<div class="pw-progress" id="im-progress" hidden><div><i id="im-bar"></i></div><span id="im-progress-text"></span></div>
+<div class="pw-dfoot"><span class="muted" id="im-warn">The CSV file contains your passwords unencrypted. Delete it when you are done.</span><span class="sp"></span>
+<button type="button" class="btn light" id="im-cancel">Cancel</button><button type="button" class="btn" id="im-go">Import</button></div>
+</div>
+<div id="im-step3" hidden>
+<div class="pw-done"><span class="ic big ok" data-ic="check"></span><h3 id="im-done-title"></h3><p id="im-done-text" class="muted"></p>
+<p class="pw-warn">Now delete the CSV file (and empty the trash), and remove the export from the old password manager’s downloads.</p>
+<button type="button" class="btn" id="im-close">Done</button></div>
+</div>
+</dialog>
+
+<dialog id="pw-export" class="pw-dialog" aria-labelledby="ex-title">
+<form method="dialog" class="pw-dhead"><h2 id="ex-title">Export passwords</h2><button class="pw-x" aria-label="Close"></button></form>
+<p>Creates a CSV file with all your passwords <b>unencrypted</b>. Anyone who gets the file can read them. Delete it as soon as you no longer need it.</p>
+<div class="pw-dfoot"><span class="sp"></span><button type="button" class="btn light" id="ex-cancel">Cancel</button><button type="button" class="btn danger" id="ex-go">Download CSV</button></div>
+</dialog>
+
+<div class="pw-toast" id="pw-toast" role="status" aria-live="polite" hidden></div>
+
+<div class="pw-settings" id="pw-settings">
+<h2>Settings</h2>
+<p class="muted">This vault is used by the Nextcloud Passwords app and for Murena device backups. It is separate from the Bitwarden vault at the bottom of this page.</p>
+<div class="card"><details id="cm-details"><summary>Change master password</summary>
+<form id="cm-form" class="stack" style="margin-top:12px;max-width:420px">
+<label>Current master password<input type="password" id="cm-old" autocomplete="current-password" required></label>
+<label>New master password<input type="password" id="cm-new" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<label>Repeat new master password<input type="password" id="cm-repeat" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<button class="btn" id="cm-btn" type="submit">Change</button>
+</form></details></div>
+</div>
+</div>
+
+{{if .Enabled}}
+<div class="card" style="max-width:520px"><details><summary>Reset Passwords</summary>
+<p class="muted">Deletes all stored passwords, folders and the encryption setup, including the Murena backup key. Existing device backups can no longer be restored afterwards. Use this if you forgot the master password.</p>
+<form id="reset-form" method="post" class="stack" action="{{.Prefix}}/index.php/apps/passwords/">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="reset">
+<label>Type RESET to confirm<input type="text" name="confirm" required></label>
+<button class="btn danger" type="submit">Delete everything</button></form></details></div>
+{{end}}
+</div>
 {{with .BW}}<div class="card" id="bitwarden" style="max-width:620px">
 <h1>Bitwarden</h1>
 <p>Use the official Bitwarden apps (Android, iOS, browser extensions, desktop) with this server. They encrypt your passwords on the device with a <b>master password</b>; the server never sees it.</p>
@@ -340,7 +479,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <td class="r"><form method="post" style="margin:0"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-revoke"><input type="hidden" name="device" value="{{.Identifier}}"><button class="btn small light" type="submit">Log out</button></form></td></tr>{{end}}</tbody></table>
 {{else}}<p class="muted">No device is logged in.</p>{{end}}
 <details style="margin-top:14px"><summary>Reset Bitwarden vault</summary>
-<p class="muted">Deletes all items and folders in the Bitwarden vault and logs out every device. Use this if you forgot the master password. The Nextcloud Passwords vault below is not affected.</p>
+<p class="muted">Deletes all items and folders in the Bitwarden vault and logs out every device. Use this if you forgot the master password. The Nextcloud Passwords vault above is not affected.</p>
 <form method="post" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-reset">
 <label>Type RESET to confirm<input type="text" name="confirm" required></label>
 <button class="btn danger" type="submit">Delete Bitwarden vault</button></form></details>
@@ -359,74 +498,7 @@ var webTmpl = template.Must(template.New("web").Funcs(webFuncs).Parse(webLayout 
 <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="bw-enable">
 <button class="btn" type="submit">Enable Bitwarden</button></form>
 {{end}}
-</div>
-<h1 style="margin:24px 0 10px">Nextcloud Passwords</h1>
-<p class="muted" style="margin-top:0">Used by the Nextcloud Passwords app and for Murena device backups. Separate from the Bitwarden vault.</p>
-{{end}}
-<div id="pw-app" data-csrf="{{.CSRF}}" data-api="{{.Prefix}}/index.php/apps/passwords/api/1.0/" data-setup="{{.Prefix}}/index.php/apps/passwords/setup" data-enabled="{{if .Enabled}}1{{else}}0{{end}}">
-<div id="pw-msg" class="msg" hidden></div>
-<noscript><div class="err">The Passwords page needs JavaScript: your passwords are decrypted in the browser, never on the server.</div></noscript>
-<div id="pw-loading" class="card muted">Loading…</div>
-
-<div id="pw-setup" class="card" hidden style="max-width:520px">
-<h1>Set up Passwords</h1>
-<p>Your passwords are end-to-end encrypted: this page and your devices encrypt them with a <b>master password</b> before they are stored. The server never sees it. The Passwords app and the Murena backup app need this to be set up.</p>
-<p class="muted"><b>If you forget the master password, your passwords and device backups cannot be recovered.</b></p>
-<form id="setup-form" class="stack">
-<label>Master password (8–128 characters)<input type="password" id="setup-new" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-<label>Repeat master password<input type="password" id="setup-repeat" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-<button class="btn" id="setup-btn" type="submit">Enable encryption</button>
-</form></div>
-
-<div id="pw-unlock" class="card" hidden style="max-width:420px">
-<h1>Passwords are locked</h1>
-<form id="unlock-form" class="stack">
-<label>Master password<input type="password" id="unlock-pw" autocomplete="current-password" required autofocus></label>
-<button class="btn" id="unlock-btn" type="submit">Unlock</button>
-</form></div>
-
-<div id="pw-vault" hidden>
-<div id="pw-editor" class="card" hidden style="max-width:620px">
-<h2 id="ed-title">New password</h2>
-<form id="ed-form" class="stack">
-<input type="hidden" id="ed-id">
-<label>Name<input type="text" id="ed-label" required></label>
-<label>Username<input type="text" id="ed-username" autocomplete="off"></label>
-<label>Password<div class="row"><input type="password" id="ed-password" autocomplete="new-password" style="flex:1;margin:6px 0">
-<button type="button" class="btn small light" id="ed-showpw">Show</button><button type="button" class="btn small light" id="ed-generate">Generate</button></div></label>
-<label>Website<input type="text" id="ed-url" placeholder="https://"></label>
-<label>Notes<textarea id="ed-notes" rows="3"></textarea></label>
-<label>Folder<select id="ed-folder"></select></label>
-<label class="row" style="margin:4px 0 14px"><input type="checkbox" id="ed-favorite"> Favorite</label>
-<div class="row"><button class="btn" id="ed-save" type="submit">Save</button><button class="btn light" id="ed-cancel" type="button">Cancel</button></div>
-</form></div>
-<div class="card">
-<div class="row" style="margin-bottom:10px">
-<input type="text" id="pw-search" placeholder="Search" style="flex:1">
-<span class="muted" id="pw-count"></span>
-<button class="btn" id="pw-add" type="button">New password</button>
-<button class="btn light" id="pw-lock" type="button">Lock</button>
-</div>
-<table><tbody id="pw-list"></tbody></table>
-</div>
-<div class="card" style="max-width:520px"><details id="cm-details"><summary>Change master password</summary>
-<form id="cm-form" class="stack" style="margin-top:12px">
-<label>Current master password<input type="password" id="cm-old" autocomplete="current-password" required></label>
-<label>New master password<input type="password" id="cm-new" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-<label>Repeat new master password<input type="password" id="cm-repeat" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-<button class="btn" id="cm-btn" type="submit">Change</button>
-</form></details></div>
-</div>
-
-{{if .Enabled}}
-<div class="card" style="max-width:520px"><details><summary>Reset Passwords</summary>
-<p class="muted">Deletes all stored passwords, folders and the encryption setup, including the Murena backup key. Existing device backups can no longer be restored afterwards. Use this if you forgot the master password.</p>
-<form id="reset-form" method="post" class="stack" action="{{.Prefix}}/index.php/apps/passwords/">
-<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="reset">
-<label>Type RESET to confirm<input type="text" name="confirm" required></label>
-<button class="btn danger" type="submit">Delete everything</button></form></details></div>
-{{end}}
-</div>
+</div>{{end}}
 <script type="module" src="{{.Prefix}}/index.php/apps/passwords/js/passwords.mjs"></script>
 {{template "bottom" .}}{{end}}
 `))
@@ -690,6 +762,8 @@ func (s *Server) handleWebPasswords(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := s.getPWChallenge(uid)
 	page.Enabled = c != nil
+	page.Wide = true
+	page.Head = template.HTML(`<link rel="stylesheet" href="` + s.prefix + `/index.php/apps/passwords/js/passwords.css">`)
 	s.db.QueryRow(`SELECT COUNT(*) FROM pw_objects WHERE user_id=? AND type='password' AND trashed=0`, uid).Scan(&page.Count)
 	page.BW = s.bwPageData(r, ws.user)
 	s.renderWeb(w, http.StatusOK, "passwords", page)
