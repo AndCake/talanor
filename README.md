@@ -73,7 +73,25 @@ HTTPS certificates and scheduled backups.
 
 You need one file: the `talanor` program.
 
-### Option A: build it yourself (recommended)
+### The quick way: the installer
+
+On Linux (with systemd), one line downloads the latest release for your
+machine, checks its checksum, installs it to `/usr/local/bin`, asks for
+your domain name and how to do HTTPS (Let's Encrypt, your own reverse proxy,
+or none), and sets up a `talanor` service with its data in
+`/var/lib/talanor`:
+
+```sh
+curl -fsSL https://<website>/install.sh | bash
+```
+
+Run the same line again to update. Without questions:
+`… | bash -s -- --domain cloud.example.com --https acme --yes`
+(`--help` lists all options). On macOS and FreeBSD it installs only the
+program. The script is [`site/install.sh`](site/install.sh); releases are
+built by `.github/workflows/release.yml` when a `v*` tag is pushed.
+
+### Option A: build it yourself
 
 You need [Go](https://go.dev/dl/) 1.27 or newer. Nothing else.
 

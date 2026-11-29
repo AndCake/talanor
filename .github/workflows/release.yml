@@ -1,0 +1,46 @@
+# Builds Talanor for every platform when a version tag is pushed and
+# publishes a GitHub release. The files have version-free names
+# (talanor-x86_64, talanor-darwin-arm64, talanor-windows-x86_64.exe, ...)
+# plus SHA256SUMS, so the installer can always fetch .../releases/latest/download/<file>.
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...
+      - name: Build all platforms
+        env:
+          VERSION: ${{ github.ref_name }}
+          OUT: dist
+        run: ./build.sh $(./build.sh --list | awk '{print $1}')
+      - name: Name the files for the installer
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          mkdir release
+          for f in dist/talanor-"$VERSION"-*; do
+            cp "$f" "release/talanor-${f#dist/talanor-$VERSION-}"
+          done
+          cd release && sha256sum talanor-* > SHA256SUMS && cat SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" release/* --title "Talanor $TAG" --generate-notes --verify-tag
