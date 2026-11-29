@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talanor — your own private cloud in one file</title>
+<meta name="description" content="Talanor is a small self-hosted server for files, calendars, contacts, mail, chat and office documents. One binary, no dependencies, works with the Nextcloud apps.">
+<meta name="theme-color" content="#0E1626">
+<!-- The GitHub repository. Left empty, it is worked out from the Pages
+     address (https://<owner>.github.io/<repo>/ → github.com/<owner>/<repo>). -->
+<meta name="talanor-repo" content="">
+<meta property="og:title" content="Talanor — your own private cloud in one file">
+<meta property="og:description" content="Files, calendars, contacts, mail, chat and real office documents on your own server. One binary. No dependencies.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>
+  // Before the first paint: the saved theme choice (dark is the default).
+  try { var t = localStorage.getItem('talanor.site.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+
+<!-- Icon sprite: 24×24, 1.8px stroke, the same drawings as the app bar. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 24 24"><path style="fill:var(--accent)" d="M12 2 22 20h-4.5L12 9.5 6.5 20H2z"/><path style="fill:var(--accent-hi);transform-origin:12px 13.5px;transform:scale(var(--mi-s,1));transition:transform .5s cubic-bezier(.2,.8,.2,1)" d="M12 9.5 15 15.5H9z"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-photos" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m3.5 17 5-5 4 4 3-3 5 5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></symbol>
+    <symbol id="i-contacts" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c.6-3.6 3.7-5.8 7.5-5.8s6.9 2.2 7.5 5.8"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.2 2.8 2.8L16.2 9"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v7.5a2.5 2.5 0 0 1-2.5 2.5h-7.5l-4.5 3.5V17A2.5 2.5 0 0 1 3.5 14.5V7A2.5 2.5 0 0 1 6 4.5z"/><path d="M8.5 10.75h.01M12 10.75h.01M15.5 10.75h.01" stroke-width="2.6"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.8 7 8.2 6 8.2-6"/></symbol>
+    <symbol id="i-forms" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/></symbol>
+    <symbol id="i-passwords" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/></symbol>
+    <symbol id="i-vault" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></symbol>
+    <symbol id="i-admin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 12.5h6M9 16h6"/></symbol>
+    <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9.5 4v16"/></symbol>
+    <symbol id="i-slides" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8.5 20.5h7"/><path d="m10 8 4 2-4 2z"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><path d="M4 18c2.5-5 4.5-9 7-9s1.5 6 4 6 3-3 5-6"/><circle cx="19.5" cy="5.5" r="1.6"/><path d="M3.5 21h17"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M8.5 9h5M8.5 12.5h7M8.5 16h4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2.8 20 7v10l-8 4.2L4 17V7z"/><path d="M4 7l8 4.2L20 7M12 11.2v10"/></symbol>
+    <symbol id="i-disk" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 13h16M16.5 16h.01"/></symbol>
+    <symbol id="i-browser" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16.5 6.5l2.5 2.5M14 9l2 2"/></symbol>
+    <symbol id="i-finger" viewBox="0 0 24 24"><path d="M12 11v3.5c0 2.5-1 4.6-2.5 6.5"/><path d="M8.5 10.5a3.5 3.5 0 0 1 7 0v3c0 2.4-.6 4.6-1.6 6.5"/><path d="M5.5 15.5c.3-1.2.5-2.6.5-4.5a6 6 0 0 1 10.6-3.9M18 10.5c.1 2.5-.1 5-.8 7.2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z"/><path d="m8.8 12.2 2.3 2.3 4.2-4.6"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4-5"/><path d="M4 17h2M18 17h2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><path d="M12 8.5V12l2.5 2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-sandbox" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" stroke-dasharray="3 2.4"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 2.2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2.2z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 19h19"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 13V8M9.5 10.5 12 8l2.5 2.5M8.5 20h7"/></symbol>
+  </defs>
+</svg>
+
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="bg-grid" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#top" aria-label="Talanor home">
+      <svg class="mark"><use href="#mark"/></svg>
+      <span>Talanor</span>
+    </a>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#apps">Apps</a>
+      <a href="#spotlight">Highlights</a>
+      <a href="#devices">Devices</a>
+      <a href="#security">Security</a>
+      <a href="#start">Get started</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-act">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light">
+        <svg class="i only-dark"><use href="#i-sun"/></svg>
+        <svg class="i only-light"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-ghost btn-sm" data-repo-link href="#start"><svg class="i"><use href="#i-github"/></svg><span>GitHub</span></a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- ================================================================ hero -->
+<section class="hero">
+  <div class="wrap hero-in">
+    <div class="hero-copy">
+      <p class="eyebrow reveal"><span class="pulse"></span> Self-hosted &middot; One binary &middot; Zero dependencies</p>
+      <h1 class="reveal">Your own private cloud.<br><span class="grad">In one file.</span></h1>
+      <p class="lede reveal">Files, photos, calendars, contacts, mail, chat and real office documents &mdash; on a server you own. Talanor is a single program with a built-in database that works with the <strong>Nextcloud apps</strong> you already have on your phone and computer.</p>
+      <div class="hero-cta reveal">
+        <a class="btn btn-primary" href="#start">Get started <svg class="i"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-ghost" href="#apps">See what's inside</a>
+      </div>
+      <div class="term reveal" role="group" aria-label="Install command">
+        <span class="term-prompt">$</span>
+        <code>curl -fsSL <span data-install-url>https://…/install.sh</span> | bash</code>
+        <button class="copy" type="button" data-copy-install aria-label="Copy install command"><svg class="i"><use href="#i-copy"/></svg></button>
+      </div>
+      <p class="term-note reveal">Linux, macOS and FreeBSD. Sets up the service and HTTPS for you. <a href="#start">Other ways to install</a></p>
+    </div>
+
+    <div class="hero-visual reveal" aria-hidden="true">
+      <div class="emblem">
+        <svg viewBox="0 0 148 148">
+          <circle class="orbit" cx="74" cy="74" r="66" stroke-dasharray="1 5.91"/>
+          <g class="ring"><circle class="orbit" cx="74" cy="74" r="73"/><circle class="sat b" cx="74" cy="1" r="1.6"/></g>
+          <g class="ring r2"><circle class="orbit a" cx="74" cy="74" r="54"/><circle class="sat" cx="128" cy="74" r="2"/></g>
+          <g class="ring r3"><circle class="orbit" cx="74" cy="74" r="38"/><circle class="sat" cx="47.1" cy="47.1" r="1.3"/></g>
+        </svg>
+      </div>
+
+      <!-- A miniature of the Talanor dashboard, drawn in HTML. -->
+      <div class="win">
+        <div class="win-bar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="url"><svg class="i"><use href="#i-lock"/></svg>cloud.example.com</span>
+        </div>
+        <div class="app-bar">
+          <svg class="mark"><use href="#mark"/></svg>
+          <span class="ab-ic on"><svg class="i"><use href="#i-home"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-files"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-photos"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-mail"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-calendar"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-contacts"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-tasks"/></svg></span>
+          <span class="ab-ic"><svg class="i"><use href="#i-chat"/></svg></span>
+          <span class="ab-sp"></span>
+          <span class="ab-ic bell"><svg class="i"><use href="#i-bell"/></svg><b>3</b></span>
+          <span class="ab-av">AK</span>
+        </div>
+        <div class="dash">
+          <div class="dash-head">
+            <div>
+              <div class="dash-hi">Good morning, Alex</div>
+              <div class="dash-sub"><span id="mini-clock">09:41</span> &middot; Tuesday</div>
+            </div>
+            <div class="chips"><span class="chip"><i class="dot ok"></i>2 events</span><span class="chip"><i class="dot bl"></i>5 unread</span></div>
+          </div>
+          <div class="dash-search"><svg class="i"><use href="#i-search"/></svg><span class="typed" data-words="quarterly report|dentist|invoice 2026|holiday photos"></span><span class="caret"></span></div>
+          <div class="cards">
+            <div class="col">
+            <div class="card c-today">
+              <div class="card-t">Today</div>
+              <div class="ev past"><span>08:30</span>Standup</div>
+              <div class="now"><span></span></div>
+              <div class="ev next"><span>10:00</span>Design review <em>Join</em></div>
+              <div class="ev"><span>13:30</span>Lunch with Sam</div>
+              <div class="task"><i></i>Send the offer to Lena</div>
+            </div>
+            <div class="card">
+              <div class="card-t">Recent files</div>
+              <div class="fl"><svg class="i" style="color:var(--blue)"><use href="#i-doc"/></svg>Proposal.docx</div>
+              <div class="fl"><svg class="i" style="color:var(--ok)"><use href="#i-sheet"/></svg>Budget 2027.xlsx</div>
+              <div class="fl"><svg class="i" style="color:var(--accent)"><use href="#i-slides"/></svg>Kickoff.pptx</div>
+            </div>
+            </div>
+            <div class="col">
+            <div class="card">
+              <div class="card-t">Mail <b class="badge">5</b></div>
+              <div class="ml"><i class="av" style="--h:28"></i><div><b>Lena Fischer</b><span>Re: the offer</span></div></div>
+              <div class="ml"><i class="av" style="--h:200"></i><div><b>Ops team</b><span>Backup finished</span></div></div>
+              <div class="ml"><i class="av" style="--h:150"></i><div><b>Sam</b><span>Lunch?</span></div></div>
+            </div>
+            <div class="card">
+              <div class="card-t">Chat <b class="live">LIVE</b></div>
+              <div class="huddle"><i class="av" style="--h:28"></i><i class="av" style="--h:200"></i><i class="av" style="--h:280"></i><span>Huddle in #design</span></div>
+              <div class="ml"><i class="av" style="--h:280"></i><div><b>#launch</b><span>@alex looks great!</span></div></div>
+            </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <dl class="stats reveal">
+      <div><dt>1</dt><dd>file to install</dd></div>
+      <div><dt>0</dt><dd>dependencies &mdash; no PHP, no database server, no Docker</dd></div>
+      <div><dt data-count="18">18</dt><dd>apps, each one can be switched off</dd></div>
+      <div><dt data-count="14">14</dt><dd>platforms, from Raspberry Pi to Windows</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ========================================================== principles -->
+<section class="sect" id="why">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Why Talanor</p>
+      <h2>Small enough to understand.<br>Complete enough to replace the big clouds.</h2>
+    </div>
+    <div class="grid4">
+      <article class="feat hud reveal">
+        <svg class="i feat-i"><use href="#i-box"/></svg>
+        <h3>One program</h3>
+        <p>A single static binary with SQLite built in. Copy it to a machine, start it, done. Updates are: replace the file, restart.</p>
+      </article>
+      <article class="feat hud reveal">
+        <svg class="i feat-i"><use href="#i-disk"/></svg>
+        <h3>Your files stay files</h3>
+        <p>Uploads live as ordinary files in a folder on your disk. Office documents stay real <code>.docx</code>, <code>.xlsx</code> and <code>.pptx</code>.</p>
+      </article>
+      <article class="feat hud reveal">
+        <svg class="i feat-i"><use href="#i-browser"/></svg>
+        <h3>Set up in the browser</h3>
+        <p>Open it and create your account &mdash; you're the administrator. Every setting lives in the web interface. No config files.</p>
+      </article>
+      <article class="feat hud reveal">
+        <svg class="i feat-i"><use href="#i-chip"/></svg>
+        <h3>Runs almost anywhere</h3>
+        <p>Linux, macOS, Windows and FreeBSD on x86, ARM, RISC-V and more. A Raspberry Pi in a cupboard is plenty.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ apps -->
+<section class="sect" id="apps">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Everything included</p>
+      <h2>A whole workspace, ready the moment it starts.</h2>
+      <p class="sect-sub">Every app works right after installation. Don't need one? Switch it off in <b>Administration &rarr; Apps</b>.</p>
+    </div>
+
+    <div class="tabs reveal" role="tablist" aria-label="App groups">
+      <button role="tab" aria-selected="true" data-filter="all">All</button>
+      <button role="tab" aria-selected="false" data-filter="files">Files &amp; photos</button>
+      <button role="tab" aria-selected="false" data-filter="office">Office</button>
+      <button role="tab" aria-selected="false" data-filter="org">Organise</button>
+      <button role="tab" aria-selected="false" data-filter="talk">Communicate</button>
+      <button role="tab" aria-selected="false" data-filter="secure">Secure</button>
+    </div>
+
+    <div class="apps">
+      <article class="app reveal" data-group="files" style="--hue:var(--accent)"><svg class="i"><use href="#i-files"/></svg><h3>Files</h3><p>Upload, preview, search inside documents and PDFs, share with people or a public link (password, expiry, upload-only). Trash bin and automatic versions.</p></article>
+      <article class="app reveal" data-group="files" style="--hue:var(--violet)"><svg class="i"><use href="#i-photos"/></svg><h3>Photos</h3><p>A timeline of pictures and videos, Live Photos, shared albums others can add to, public album links and a map of where photos were taken.</p></article>
+      <article class="app reveal" data-group="files secure" style="--hue:var(--teal)"><svg class="i"><use href="#i-vault"/></svg><h3>Vault</h3><p>An end-to-end encrypted folder inside Files. Encrypted in your browser &mdash; the server only ever sees scrambled bytes.</p></article>
+      <article class="app reveal" data-group="office" style="--hue:var(--blue)"><svg class="i"><use href="#i-doc"/></svg><h3>Documents</h3><p>Write Word documents together in real time, with live cursors. Markdown works too.</p></article>
+      <article class="app reveal" data-group="office" style="--hue:var(--ok)"><svg class="i"><use href="#i-sheet"/></svg><h3>Sheets</h3><p>Spreadsheets with formulas, edited together live. Saved as real <code>.xlsx</code> or <code>.csv</code>.</p></article>
+      <article class="app reveal" data-group="office" style="--hue:var(--accent)"><svg class="i"><use href="#i-slides"/></svg><h3>Slides</h3><p>PowerPoint presentations with themes, pictures and a presenter view with notes.</p></article>
+      <article class="app reveal" data-group="office" style="--hue:var(--violet)"><svg class="i"><use href="#i-board"/></svg><h3>Whiteboards</h3><p>Draw together on an infinite board: pen, shapes, arrows, sticky notes and everyone's pointers.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--teal)"><svg class="i"><use href="#i-calendar"/></svg><h3>Calendar</h3><p>Synced with your phone, shared calendars, reminders, invitations &mdash; and booking pages where others pick a time with you.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--blue)"><svg class="i"><use href="#i-contacts"/></svg><h3>Contacts</h3><p>Address books that sync with every phone through CardDAV.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--ok)"><svg class="i"><use href="#i-tasks"/></svg><h3>Tasks</h3><p>Kanban boards with comments and attachments that also show up as to-do lists on your phone. Works offline.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--accent)"><svg class="i"><use href="#i-notes"/></svg><h3>Notes</h3><p>Markdown notes, stored as files and compatible with the Nextcloud Notes apps.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--violet)"><svg class="i"><use href="#i-forms"/></svg><h3>Forms</h3><p>Surveys and sign-ups with sections, branching and conditional questions. Answers land in a spreadsheet in your Files.</p></article>
+      <article class="app reveal" data-group="talk" style="--hue:var(--accent)"><svg class="i"><use href="#i-chat"/></svg><h3>Chat</h3><p>Rooms, direct messages, files and push notifications &mdash; plus voice and video huddles with screen sharing. Invite guests with a link.</p></article>
+      <article class="app reveal" data-group="talk" style="--hue:var(--blue)"><svg class="i"><use href="#i-mail"/></svg><h3>Mail</h3><p>Email for your own domain: webmail, a learning junk filter and IMAP/SMTP for Thunderbird or your phone's mail app.</p></article>
+      <article class="app reveal" data-group="talk" style="--hue:var(--danger)"><svg class="i"><use href="#i-bell"/></svg><h3>Notifications</h3><p>One bell for shares, mentions and calendar reminders, also on your phone and optionally by email.</p></article>
+      <article class="app reveal" data-group="secure" style="--hue:var(--teal)"><svg class="i"><use href="#i-passwords"/></svg><h3>Passwords</h3><p>A password manager that works with the Bitwarden apps and browser extensions. Imports from 1Password, LastPass, Chrome and more.</p></article>
+      <article class="app reveal" data-group="org files" style="--hue:var(--blue)"><svg class="i"><use href="#i-search"/></svg><h3>Search</h3><p>One box for everything: file names and contents, contacts, events, tasks and mail.</p></article>
+      <article class="app reveal" data-group="org" style="--hue:var(--accent)"><svg class="i"><use href="#i-home"/></svg><h3>Dashboard</h3><p>Your day at a glance: today's events, tasks due, unread mail, live huddles, recent files.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- =========================================================== spotlight -->
+<section class="sect" id="spotlight">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Highlights</p>
+      <h2>The details that make it feel finished.</h2>
+    </div>
+
+    <!-- Office -->
+    <div class="spot reveal">
+      <div class="spot-copy">
+        <p class="tag" style="--hue:var(--blue)"><svg class="i"><use href="#i-doc"/></svg>Office</p>
+        <h3>Real office files, edited together.</h3>
+        <p>Open a <code>.docx</code>, <code>.xlsx</code> or <code>.pptx</code> from Files and start typing &mdash; with everyone else, live. When you're done it's still the same file, ready for Word, Excel, PowerPoint or LibreOffice.</p>
+        <ul class="ticks">
+          <li>Live cursors and instant sync, even on flaky connections</li>
+          <li>Formulas in Sheets, presenter view in Slides</li>
+          <li>A file with things the editor can't keep &mdash; charts, macros, tracked changes &mdash; opens read-only with a button for an editable copy. <b>Nothing is ever silently lost.</b></li>
+        </ul>
+      </div>
+      <div class="spot-vis" aria-hidden="true">
+        <div class="mock doc">
+          <div class="mock-bar"><svg class="i" style="color:var(--blue)"><use href="#i-doc"/></svg>Proposal.docx<span class="people"><i class="av" style="--h:28">L</i><i class="av" style="--h:200">S</i><i class="av" style="--h:150">A</i></span></div>
+          <div class="doc-page">
+            <div class="h">Project Northwind</div>
+            <div class="ln w90"></div><div class="ln w75"></div>
+            <div class="ln w85"><span class="cur" style="--h:28"><b>Lena</b></span></div>
+            <div class="ln w60"></div>
+            <div class="h2">Budget</div>
+            <div class="tbl"><i></i><i></i><i></i><i></i><i></i><i class="sel"></i></div>
+            <div class="ln w80"><span class="cur r" style="--h:200"><b>Sam</b></span></div>
+            <div class="ln w45"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chat -->
+    <div class="spot flip reveal">
+      <div class="spot-copy">
+        <p class="tag" style="--hue:var(--accent)"><svg class="i"><use href="#i-chat"/></svg>Chat</p>
+        <h3>Team chat with huddles, built right in.</h3>
+        <p>Rooms, direct messages, mentions, files and Markdown. Jump into a voice huddle, turn on your camera or share your screen &mdash; all through your own server, on one UDP port.</p>
+        <ul class="ticks">
+          <li>Invite guests with a link or QR code &mdash; they get a chat-only account</li>
+          <li>Install it to your home screen for push notifications</li>
+          <li>Missed a mention? You get an email after a few minutes</li>
+        </ul>
+      </div>
+      <div class="spot-vis" aria-hidden="true">
+        <div class="mock huddle-m">
+          <div class="mock-bar"><svg class="i" style="color:var(--accent)"><use href="#i-chat"/></svg># design<span class="live">HUDDLE</span></div>
+          <div class="hd-screen"><div class="hd-slide"><div class="ln w60"></div><div class="ln w40"></div><div class="bars"><i style="--v:.45"></i><i style="--v:.7"></i><i style="--v:.55"></i><i style="--v:.9"></i><i style="--v:.65"></i></div></div><span class="hd-lbl"><svg class="i"><use href="#i-screen"/></svg>Lena is sharing</span></div>
+          <div class="hd-strip">
+            <div class="tile speaking" style="--h:28"><i class="av">L</i></div>
+            <div class="tile" style="--h:200"><i class="av">S</i></div>
+            <div class="tile" style="--h:150"><i class="av">A</i></div>
+            <div class="tile" style="--h:280"><i class="av">M</i></div>
+          </div>
+          <div class="hd-ctl"><span><svg class="i"><use href="#i-mic"/></svg></span><span><svg class="i"><use href="#i-screen"/></svg></span><span class="leave">Leave</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mail -->
+    <div class="spot reveal">
+      <div class="spot-copy">
+        <p class="tag" style="--hue:var(--blue)"><svg class="i"><use href="#i-mail"/></svg>Mail</p>
+        <h3>Email on your own domain. Even from home.</h3>
+        <p>Every account gets <code>name@yourdomain</code>, aliases and <code>+tags</code>. A small VPS relays incoming mail through a tunnel, so Talanor can live behind a normal home connection.</p>
+        <ul class="ticks">
+          <li>SPF, DKIM and DMARC checks, greylisting and block lists</li>
+          <li>A junk filter that learns from you &mdash; and explains why something landed in Junk</li>
+          <li>IMAP and SMTP for Thunderbird, Apple Mail and phones</li>
+          <li>Meeting invitations straight into your calendar</li>
+        </ul>
+      </div>
+      <div class="spot-vis" aria-hidden="true">
+        <div class="mock mail-m">
+          <div class="mock-bar"><svg class="i" style="color:var(--blue)"><use href="#i-mail"/></svg>Inbox</div>
+          <div class="mail-row unread"><i class="av" style="--h:28"></i><div><b>Lena Fischer</b><span>Re: the offer &mdash; looks good, let's sign</span></div><em>09:12</em></div>
+          <div class="mail-row invite"><i class="av" style="--h:150"></i><div><b>Sam</b><span>Invitation: Design review</span><div class="rsvp"><u class="yes">Accept</u><u>Maybe</u><u>Decline</u></div></div><em>08:40</em></div>
+          <div class="mail-row"><i class="av" style="--h:200"></i><div><b>Ops</b><span>Nightly backup finished</span></div><em>03:00</em></div>
+          <div class="auth"><span class="pass">SPF pass</span><span class="pass">DKIM pass</span><span class="pass">DMARC pass</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Calendar / booking -->
+    <div class="spot flip reveal">
+      <div class="spot-copy">
+        <p class="tag" style="--hue:var(--teal)"><svg class="i"><use href="#i-calendar"/></svg>Calendar</p>
+        <h3>Booking pages, without another subscription.</h3>
+        <p>Share a link and let people book a slot that fits your calendars. Set your hours, buffers, notice and meeting lengths; visitors see times in their own time zone.</p>
+        <ul class="ticks">
+          <li>Busy events block slots automatically</li>
+          <li>Invitations and cancel links by email</li>
+          <li>Reminders on your phone, in the browser and by email</li>
+        </ul>
+      </div>
+      <div class="spot-vis" aria-hidden="true">
+        <div class="mock book-m">
+          <div class="mock-bar"><svg class="i" style="color:var(--teal)"><use href="#i-calendar"/></svg>Book a call with Alex<span class="pill">30 min</span></div>
+          <div class="book">
+            <div class="day"><b>Mon</b><i>9:00</i><i>9:30</i><i class="off"></i><i>14:00</i></div>
+            <div class="day"><b>Tue</b><i class="off"></i><i>10:30</i><i class="pick">11:00</i><i>15:30</i></div>
+            <div class="day"><b>Wed</b><i>9:00</i><i class="off"></i><i class="off"></i><i>16:00</i></div>
+            <div class="day"><b>Thu</b><i>10:00</i><i>10:30</i><i>13:00</i><i class="off"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= devices -->
+<section class="sect" id="devices">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Works with your apps</p>
+      <h2>Keep the apps you already know.</h2>
+      <p class="sect-sub">Talanor speaks the protocols your phone and computer already use &mdash; WebDAV, CalDAV, CardDAV, IMAP, SMTP and the Nextcloud and Bitwarden APIs.</p>
+    </div>
+    <div class="dev-grid">
+      <div class="dev hud reveal"><svg class="i"><use href="#i-files"/></svg><h3>Nextcloud apps</h3><p>Desktop sync and the Android/iOS apps, with photo auto-upload. Log in through the browser.</p><span class="os">Android &middot; iOS &middot; Windows &middot; macOS &middot; Linux</span></div>
+      <div class="dev hud reveal"><svg class="i"><use href="#i-calendar"/></svg><h3>DAVx⁵</h3><p>Calendars, contacts and tasks on Android, synced both ways.</p><span class="os">Android</span></div>
+      <div class="dev hud reveal"><svg class="i"><use href="#i-phone"/></svg><h3>iPhone &amp; Mac</h3><p>Built-in Calendar and Contacts &mdash; just add a CalDAV and CardDAV account.</p><span class="os">iOS &middot; macOS</span></div>
+      <div class="dev hud reveal"><svg class="i"><use href="#i-passwords"/></svg><h3>Bitwarden</h3><p>Official apps and browser extensions. Choose "self-hosted" and enter your address.</p><span class="os">All platforms &middot; Browsers</span></div>
+      <div class="dev hud reveal"><svg class="i"><use href="#i-mail"/></svg><h3>Mail programs</h3><p>Thunderbird, Apple Mail, phone mail apps &mdash; over IMAP and SMTP submission.</p><span class="os">Any IMAP client</span></div>
+      <div class="dev hud reveal"><svg class="i"><use href="#i-notes"/></svg><h3>Nextcloud Notes</h3><p>Your Markdown notes on the go, stored as plain files on your server.</p><span class="os">Android &middot; iOS</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ security -->
+<section class="sect" id="security">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Security built in</p>
+      <h2>Private by design. Careful by default.</h2>
+    </div>
+    <div class="sec-grid reveal">
+      <div class="sec"><svg class="i"><use href="#i-shield"/></svg><div><h3>Two-factor login</h3><p>Authenticator apps and backup codes.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-finger"/></svg><div><h3>Passkeys</h3><p>Log in with your fingerprint or face.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-key"/></svg><div><h3>App passwords</h3><p>One per device; only a hash is stored.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-gauge"/></svg><div><h3>Brute-force protection</h3><p>Throttled per client and per account.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-vault"/></svg><div><h3>End-to-end encryption</h3><p>Vault and Passwords are encrypted in the browser.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-lock"/></svg><div><h3>Automatic HTTPS</h3><p>Let's Encrypt certificates, renewed for you.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-backup"/></svg><div><h3>Scheduled backups</h3><p>Unchanged files are hard-linked, so frequent backups stay small.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-trash"/></svg><div><h3>Trash &amp; versions</h3><p>Undo deletes and go back to earlier versions.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-sandbox"/></svg><div><h3>Sandboxed mail</h3><p>HTML mail without scripts or trackers.</p></div></div>
+      <div class="sec"><svg class="i"><use href="#i-disk"/></svg><div><h3>Quotas</h3><p>Per-user storage limits and a disk reserve.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= get started -->
+<section class="sect" id="start">
+  <div class="wrap">
+    <div class="sect-head reveal">
+      <p class="kicker">Get started</p>
+      <h2>From zero to your own cloud in five minutes.</h2>
+      <p class="sect-sub">A Linux server or a spare machine at home is all you need. One command installs Talanor, sets up the service and gets HTTPS working.</p>
+    </div>
+
+    <ol class="steps">
+      <li class="step reveal">
+        <div class="step-n">01</div>
+        <div class="step-b">
+          <h3>Run the installer</h3>
+          <p>On the machine that will be your server, run this one line. A short wizard asks for your domain name and how to do HTTPS, then sets everything up.</p>
+          <div class="codebox" data-tabs>
+            <div class="code-tabs" role="tablist">
+              <button role="tab" aria-selected="true">Install</button>
+              <button role="tab" aria-selected="false">Without questions</button>
+              <button role="tab" aria-selected="false">Read it first</button>
+            </div>
+            <pre role="tabpanel"><code>curl -fsSL <span class="u" data-install-url>https://…/install.sh</span> | bash</code></pre>
+            <pre role="tabpanel" hidden><code><span class="cmt"># for scripts and provisioning: answer with options</span>
+curl -fsSL <span class="u" data-install-url>https://…/install.sh</span> | bash -s -- \
+     --domain cloud.example.com --https acme --yes
+<span class="cmt"># --https acme   Talanor gets a Let's Encrypt certificate (ports 80 + 443)</span>
+<span class="cmt"># --https proxy  behind your Caddy / nginx, Talanor on 127.0.0.1:8080</span>
+<span class="cmt"># --https none   plain HTTP on :8080 (local network)</span></code></pre>
+            <pre role="tabpanel" hidden><code>curl -fsSL <span class="u" data-install-url>https://…/install.sh</span> -o install.sh
+less install.sh       <span class="cmt"># it's a plain, commented shell script</span>
+bash install.sh</code></pre>
+          </div>
+          <ul class="does">
+            <li><svg class="i"><use href="#i-chip"/></svg><span>Downloads the right build for your machine and <b>checks its checksum</b></span></li>
+            <li><svg class="i"><use href="#i-box"/></svg><span>Installs it to <code>/usr/local/bin/talanor</code></span></li>
+            <li><svg class="i"><use href="#i-globe"/></svg><span>Asks for your domain and HTTPS: <b>Let's Encrypt</b>, your <b>reverse proxy</b>, or none for now</span></li>
+            <li><svg class="i"><use href="#i-shield"/></svg><span>Creates a <b>systemd service</b> running as its own user, data in <code>/var/lib/talanor</code></span></li>
+            <li><svg class="i"><use href="#i-lock"/></svg><span>Offers to open the firewall (ufw, firewalld) and install <code>ffmpeg</code> for video thumbnails</span></li>
+            <li><svg class="i"><use href="#i-backup"/></svg><span><b>Updating later?</b> Run the same line again &mdash; it replaces the program and keeps your data</span></li>
+          </ul>
+        </div>
+      </li>
+
+      <li class="step reveal">
+        <div class="step-n">02</div>
+        <div class="step-b">
+          <h3>Open it and create your account</h3>
+          <p>The installer prints your address. Open it in a browser and create the first account &mdash; <b>it becomes the administrator</b>, so do this right away. With Let's Encrypt, the certificate is fetched on the first visit.</p>
+          <p class="small" style="margin-top:10px">From then on everything is set up in <b>Administration</b>: outgoing email, backups, users, mail for your domain, apps.</p>
+        </div>
+      </li>
+
+      <li class="step reveal">
+        <div class="step-n">03</div>
+        <div class="step-b">
+          <h3>Connect your phone and computer</h3>
+          <p>Sign in with the Nextcloud apps, DAVx⁵, the iPhone's built-in accounts, Bitwarden or your mail program &mdash; details just below.</p>
+        </div>
+      </li>
+    </ol>
+
+    <details class="manual reveal">
+      <summary>
+        <span><b>Prefer doing it by hand?</b> Windows, building from source, your own service setup</span>
+      </summary>
+      <div class="manual-b">
+        <div class="mstep">
+          <h4>1 &middot; Get the program</h4>
+          <p>Download the file for your system from the <a data-repo-link data-repo-path="/releases/latest" href="#start">latest release</a> (e.g. <code>talanor-x86_64</code> for 64-bit Linux, <code>talanor-arm64</code> for a Raspberry Pi 4/5, <code>talanor-windows-x86_64.exe</code>), or build it &mdash; all you need is <a href="https://go.dev/dl/">Go</a> 1.27 or newer.</p>
+          <div class="codebox" data-tabs>
+            <div class="code-tabs" role="tablist">
+              <button role="tab" aria-selected="true">Build</button>
+              <button role="tab" aria-selected="false">Other machines</button>
+            </div>
+            <pre role="tabpanel"><code><span class="cmt"># ./talanor is the whole server</span>
+git clone <span class="repo-url">&lt;repository-url&gt;</span> talanor
+cd talanor
+go build -o talanor .</code></pre>
+            <pre role="tabpanel" hidden><code><span class="cmt"># cross-compile for a Raspberry Pi, a Mac, Windows, …</span>
+./build.sh              <span class="cmt"># common platforms into dist/</span>
+./build.sh arm64        <span class="cmt"># e.g. Raspberry Pi 4/5, 64-bit OS</span>
+./build.sh --list       <span class="cmt"># all 14 platforms</span></code></pre>
+          </div>
+        </div>
+
+        <div class="mstep">
+          <h4>2 &middot; Start it</h4>
+          <p>Everything Talanor stores goes into the data folder. Then open <code>http://localhost:8080</code> and create the first account.</p>
+          <div class="codebox"><pre><code>./talanor serve -listen :8080 -data ./data</code></pre></div>
+        </div>
+
+        <div class="mstep">
+          <h4>3 &middot; Put it on the internet</h4>
+          <p>The phone apps need HTTPS. Pick whichever fits your setup:</p>
+          <div class="codebox" data-tabs>
+            <div class="code-tabs" role="tablist">
+              <button role="tab" aria-selected="true">Let's Encrypt</button>
+              <button role="tab" aria-selected="false">Caddy</button>
+              <button role="tab" aria-selected="false">nginx</button>
+              <button role="tab" aria-selected="false">Own certificate</button>
+            </div>
+            <pre role="tabpanel"><code><span class="cmt"># ports 80 + 443 reachable, your domain points here</span>
+./talanor serve -listen :443 -http :80 -acme -data ./data
+
+<span class="cmt"># bind low ports without root</span>
+sudo setcap cap_net_bind_service=+ep ./talanor</code></pre>
+            <pre role="tabpanel" hidden><code><span class="cmt"># Caddyfile &mdash; Talanor stays on :8080</span>
+cloud.example.com {
+    request_body {
+        max_size 10GB
+    }
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+            <pre role="tabpanel" hidden><code>location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 10G;
+}
+<span class="cmt"># a proxy on another machine: add it under Administration → General → trusted proxies</span></code></pre>
+            <pre role="tabpanel" hidden><code>./talanor serve -listen :443 -tls-cert cert.pem -tls-key key.pem -data ./data</code></pre>
+          </div>
+        </div>
+
+        <div class="mstep">
+          <h4>4 &middot; Run it as a service</h4>
+          <p>So Talanor comes back after a reboot (Linux with systemd):</p>
+          <div class="codebox" data-tabs>
+            <div class="code-tabs" role="tablist">
+              <button role="tab" aria-selected="true">Install</button>
+              <button role="tab" aria-selected="false">talanor.service</button>
+            </div>
+            <pre role="tabpanel"><code>sudo useradd --system --home /var/lib/talanor --create-home talanor
+sudo cp talanor /usr/local/bin/
+<span class="cmt"># create /etc/systemd/system/talanor.service (next tab), then:</span>
+sudo systemctl enable --now talanor
+journalctl -u talanor -f</code></pre>
+            <pre role="tabpanel" hidden><code>[Unit]
+Description=Talanor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=talanor
+ExecStart=/usr/local/bin/talanor serve -listen :8080 -data /var/lib/talanor
+Restart=on-failure
+<span class="cmt"># only for -listen :443 / -http :80:</span>
+<span class="cmt"># AmbientCapabilities=CAP_NET_BIND_SERVICE</span>
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Connect devices -->
+    <div class="connect reveal">
+      <h3>Which app for what</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>What</th><th>App</th><th>How</th></tr></thead>
+          <tbody>
+            <tr><td>Files, photo upload</td><td><b>Nextcloud</b> (Android, iOS, desktop)</td><td>Enter your server address, then log in in the browser window that opens.</td></tr>
+            <tr><td>Notes</td><td><b>Nextcloud Notes</b></td><td>Log in with your server address.</td></tr>
+            <tr><td>Calendars, contacts, tasks</td><td><b>DAVx⁵</b> (Android)</td><td>"Login with URL and user name" &rarr; <code>https://cloud.example.com/remote.php/dav</code></td></tr>
+            <tr><td>Calendars, contacts</td><td><b>iPhone, Mac</b> (built in)</td><td>Settings &rarr; Calendar / Contacts &rarr; Accounts &rarr; add <b>CalDAV</b> / <b>CardDAV</b>, server <code>cloud.example.com</code></td></tr>
+            <tr><td>Passwords</td><td><b>Bitwarden</b> apps &amp; extensions</td><td>Choose "self-hosted", URL <code>https://cloud.example.com/bitwarden</code> (turn it on under Passwords first)</td></tr>
+            <tr><td>Mail</td><td>Thunderbird, Apple Mail, phone apps</td><td>Mail &rarr; "Use in other mail apps" shows every setting.</td></tr>
+            <tr><td>Chat</td><td>Any browser</td><td>Open Chat and install it to your home screen for push notifications.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note"><svg class="i"><use href="#i-key"/></svg><span><b>Using two-factor login?</b> Apps that ask for a user name and password (DAVx⁵, iPhone accounts, mail programs) need an <b>app password</b> &mdash; create one on your account page.</span></p>
+    </div>
+
+    <!-- Admin + CLI -->
+    <div class="duo">
+      <div class="panel hud reveal">
+        <h3><svg class="i"><use href="#i-admin"/></svg>Configured in the browser</h3>
+        <p>Administration has everything: a checklist of what's missing, a live system monitor, users and groups, outgoing email, backups, certificates, mail, chat and apps. Settings that need a restart show a <b>Restart now</b> button.</p>
+        <ul class="kv">
+          <li><span>Users</span>passwords or invite links, quotas, 2FA reset</li>
+          <li><span>Outgoing email</span>any SMTP relay, with a test button</li>
+          <li><span>Backup</span>folder, schedule, how many to keep</li>
+          <li><span>Files</span>trash 30 days, versions 365 days</li>
+        </ul>
+      </div>
+      <div class="panel hud reveal">
+        <h3><svg class="i"><use href="#i-bolt"/></svg>&hellip;and scriptable</h3>
+        <p>The command line is handy for scripts and emergencies.</p>
+        <pre class="mini"><code>./talanor user add -email alice@example.com alice
+./talanor user quota alice 10737418240   <span class="cmt"># 10 GB</span>
+./talanor user 2fa-off alice             <span class="cmt"># lost phone</span>
+./talanor module disable notes
+./talanor backup -to /mnt/usb/talanor
+./talanor restore -from … -data ./data-restored</code></pre>
+      </div>
+    </div>
+
+    <!-- Migration + data -->
+    <div class="duo">
+      <div class="panel hud reveal">
+        <h3><svg class="i"><use href="#i-arrow"/></svg>Moving from Nextcloud</h3>
+        <p>Bring calendars and contacts over so phones keep syncing without losing anything. Turn off phone sync until the import is done.</p>
+        <pre class="mini"><code><span class="cmt"># on the Nextcloud server</span>
+sudo -u www-data php scripts/nextcloud-dav-export.php \
+     /var/www/nextcloud &gt; nextcloud-dav.json
+<span class="cmt"># on the Talanor server (create the users first)</span>
+./talanor import-nextcloud -dry-run nextcloud-dav.json
+./talanor import-nextcloud nextcloud-dav.json</code></pre>
+        <p class="small">Files? Copy them into <code>data/users/&lt;name&gt;/files/</code> &mdash; Talanor picks them up on its own.</p>
+      </div>
+      <div class="panel hud reveal">
+        <h3><svg class="i"><use href="#i-disk"/></svg>Where your data lives</h3>
+        <p>One folder. Readable without Talanor. Easy to back up.</p>
+        <div class="tree">
+<span class="d">data/</span>
+├── <span class="f">talanor.db</span>          <span class="cmt">users, settings, calendars, chat…</span>
+└── <span class="d">users/alex/</span>
+    ├── <span class="d">files/</span>          <span class="cmt">your files, as normal files</span>
+    ├── <span class="d">Notes/</span>          <span class="cmt">Markdown notes</span>
+    ├── <span class="d">trash/</span> <span class="d">versions/</span>
+    └── <span class="d">mail/</span>           <span class="cmt">email messages</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= faq -->
+<section class="sect" id="faq">
+  <div class="wrap narrow">
+    <div class="sect-head reveal">
+      <p class="kicker">Questions</p>
+      <h2>Good to know.</h2>
+    </div>
+    <div class="faq reveal">
+      <details><summary>Is Talanor a fork of Nextcloud?</summary><p>No. It's a separate, much smaller server written in Go. It implements enough of the Nextcloud API that the official Nextcloud apps work with it, and adds its own web interface for everything else.</p></details>
+      <details><summary>What hardware do I need?</summary><p>Very little. Talanor is one native program with an embedded database, so a Raspberry Pi, an old laptop or the smallest VPS is plenty for a family or a small team. Video and HEIC thumbnails use <code>ffmpeg</code> if it's installed.</p></details>
+      <details><summary>Is it safe to pipe a script into bash?</summary><p>The installer is a short, commented shell script served from this site &mdash; read it first if you like (the "Read it first" tab). It verifies the SHA-256 checksum of the program it downloads from the GitHub release, and asks before changing anything.</p></details>
+      <details><summary>Do I need Docker, PHP or a database server?</summary><p>No. The binary is statically linked and includes a pure-Go SQLite. Copy it, run it.</p></details>
+      <details><summary>Can I open my files without Talanor?</summary><p>Yes. Files are ordinary files in <code>data/users/&lt;name&gt;/files/</code>, office documents stay real Office files, and notes are Markdown. Files you add or change directly on disk are noticed automatically.</p></details>
+      <details><summary>Does Mail work if my server is at home?</summary><p>Yes. Most home connections block port 25, so a small VPS takes incoming mail and forwards it through an SSH tunnel; outgoing mail goes through a relay like smtp2go. The reference guide walks through it step by step, and <code>talanor mail check -probe</code> verifies DNS and ports.</p></details>
+      <details><summary>How do updates work?</summary><p>Run the install command again: it downloads the new version, replaces the program and restarts the service. Your data and settings stay, and the database is upgraded automatically on start. Without the installer: replace the binary and restart. A backup first is always a good idea &mdash; <code>talanor backup</code> takes seconds.</p></details>
+      <details><summary>Can I switch apps off?</summary><p>Every app except Files can be switched off in <b>Administration &rarr; Apps</b> or with <code>talanor module disable &lt;id&gt;</code>.</p></details>
+      <details><summary>What if I lose my phone with the authenticator?</summary><p>Use a backup code, or ask an administrator to run <code>talanor user 2fa-off &lt;name&gt;</code> (also available in Administration &rarr; Users).</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- =========================================================== final cta -->
+<section class="sect final">
+  <div class="wrap">
+    <div class="final-card reveal">
+      <svg class="mark big"><use href="#mark"/></svg>
+      <h2>Take your data home.</h2>
+      <p>One file. Your server. Every app your team needs.</p>
+      <div class="hero-cta center">
+        <a class="btn btn-primary" href="#start">Install Talanor <svg class="i"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-ghost" data-repo-link href="#start"><svg class="i"><use href="#i-github"/></svg>Source on GitHub</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="#top"><svg class="mark"><use href="#mark"/></svg><span>Talanor</span></a>
+    <nav aria-label="Footer">
+      <a href="#apps">Apps</a>
+      <a href="#start">Get started</a>
+      <a data-repo-link data-repo-path="/blob/main/README.md" href="#start">README</a>
+      <a data-repo-link data-repo-path="/blob/main/docs/reference.md" href="#start">Reference</a>
+      <a data-repo-link data-repo-path="/releases" href="#start">Releases</a>
+    </nav>
+    <p class="small">Your own private cloud in one file.</p>
+  </div>
+</footer>
+
+</body>
+</html>
