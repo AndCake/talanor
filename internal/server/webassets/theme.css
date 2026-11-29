@@ -358,16 +358,16 @@ body::before {
   border-radius: var(--t-radius);
   box-shadow: var(--t-shadow);
 }
-/* HUD corner ticks (top left, bottom right) */
-:where(.t-page) .card::before {
-  content: ""; position: absolute; inset: -1px; pointer-events: none;
-  background:
-    linear-gradient(var(--t-tick), var(--t-tick)) 0 0 / 14px 1px,
-    linear-gradient(var(--t-tick), var(--t-tick)) 0 0 / 1px 14px,
-    linear-gradient(var(--t-tick), var(--t-tick)) 100% 100% / 14px 1px,
-    linear-gradient(var(--t-tick), var(--t-tick)) 100% 100% / 1px 14px;
-  background-repeat: no-repeat;
+/* HUD corner ticks (top left, bottom right) that follow the rounded
+   corner and light up on hover, like the website's cards */
+:where(.t-page) .card::before, :where(.t-page) .card::after {
+  content: ""; position: absolute; width: 12px; height: 12px; pointer-events: none;
+  border: 0 solid var(--t-tick); opacity: .55;
+  transition: opacity .3s, width .3s var(--t-ease), height .3s var(--t-ease);
 }
+:where(.t-page) .card::before { top: -1px; left: -1px; border-top-width: 1.5px; border-left-width: 1.5px; border-top-left-radius: inherit; }
+:where(.t-page) .card::after { bottom: -1px; right: -1px; border-bottom-width: 1.5px; border-right-width: 1.5px; border-bottom-right-radius: inherit; }
+:where(.t-page) .card:hover::before, :where(.t-page) .card:hover::after { opacity: 1; width: 22px; height: 22px; }
 
 :where(.t-page) .btn {
   position: relative; overflow: hidden; isolation: isolate;
