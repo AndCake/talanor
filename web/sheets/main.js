@@ -6,6 +6,7 @@ import { display, shiftFormula, moveFormula, renameSheetRefs, colName, addr, par
 import { parseTSV, toTSV } from './csv.js';
 import { formatValue, adjustDecimals, dateToSerial, FORMATS } from './numfmt.js';
 import { Book, key, unkey, sheetMaps, sheetList, format, addSheet, seedFor, serializeFor, yDocToModel } from './book.js';
+import { sortOrder, currentRegion, looksLikeHeader } from './sort.js';
 
 export { csvToYDoc, yDocToCSV, modelToYDoc, yDocToModel } from './book.js';
 
@@ -39,6 +40,9 @@ const ICON = {
   decMinus: '<path d="M3 17h2M9 7a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0v-4a3 3 0 0 1 3-3zM15 12h6M18 9l-3 3 3 3"/>',
   decPlus: '<path d="M3 17h2M9 7a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0v-4a3 3 0 0 1 3-3zM15 12h6M18 9l3 3-3 3"/>',
   clear: '<path d="M5 19h14M8 15l9-9 3 3-9 9H8z"/><path d="M4 4l16 16"/>',
+  sortAsc: '<path d="M4 6h4M4 12h6M4 18h8M17 4v16M13 16l4 4 4-4"/>',
+  sortDesc: '<path d="M4 6h8M4 12h6M4 18h4M17 4v16M13 16l4 4 4-4"/>',
+  sortMulti: '<path d="M4 6h9M4 12h6M4 18h3M18 4v16M15 7l3-3 3 3M15 17l3 3 3-3"/>',
 };
 const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>';
 
@@ -714,6 +718,127 @@ class Grid {
     });
   }
 
+  // Inserts as many rows / columns as are selected, before or after the selection.
+  insertLines(axis, after) {
+    const g = this.range();
+    const [a, b] = axis === 'r' ? [g.r1, g.r2] : [g.c1, g.c2];
+    this.shift(axis, after ? b + 1 : a, b - a + 1);
+    if (after) {
+      // Select the new lines.
+      const n = b - a + 1;
+      if (axis === 'r') {
+        this.anchor = { r: b + 1, c: g.c1 };
+        this.active = { r: b + n, c: g.c2 };
+      } else {
+        this.anchor = { r: g.r1, c: b + 1 };
+        this.active = { r: g.r2, c: b + n };
+      }
+    }
+    this.scheduleRefresh();
+  }
+
+  deleteLines(axis) {
+    const g = this.range();
+    const [a, b] = axis === 'r' ? [g.r1, g.r2] : [g.c1, g.c2];
+    this.shift(axis, a, -(b - a + 1));
+    this.anchor = { r: g.r1, c: g.c1 };
+    this.active = { ...this.anchor };
+    this.scheduleRefresh();
+  }
+
+  usedSize() {
+    let maxR = -1, maxC = -1;
+    this.cells.forEach((v, k) => {
+      if (v === '') return;
+      const [r, c] = unkey(k);
+      if (r > maxR) maxR = r;
+      if (c > maxC) maxC = c;
+    });
+    return { maxR, maxC };
+  }
+
+  /**
+   * The range a sort applies to: the selection when it is wider than one
+   * column (cut to the used rows), else the table around the active cell.
+   */
+  sortRange() {
+    const { maxR, maxC } = this.usedSize();
+    if (maxR < 0) return null;
+    const g = this.range();
+    if (g.c2 > g.c1) {
+      const r2 = Math.min(g.r2, maxR), c2 = Math.min(g.c2, maxC);
+      return r2 >= g.r1 && c2 >= g.c1 ? { r1: g.r1, r2, c1: g.c1, c2 } : null;
+    }
+    const filled = (r, c) => {
+      const v = this.cells.get(key(r, c));
+      return v != null && v !== '';
+    };
+    // Start at the active cell, or the first filled cell of a selected column.
+    let { r, c } = this.active;
+    if (!filled(r, c)) {
+      r = -1;
+      for (let y = g.r1; y <= Math.min(g.r2, maxR); y++) if (filled(y, c)) {
+        r = y;
+        break;
+      }
+      if (r < 0) return null;
+    }
+    return currentRegion(filled, r, c, maxR, maxC);
+  }
+
+  hasHeader(g) {
+    return looksLikeHeader((r, c) => this.book.value(this.id, r, c), g, this.layout.get('fr') || 0);
+  }
+
+  /**
+   * Sorts the rows of range g by keys [{col, desc}], leaving a header row in
+   * place. Cell contents and formatting move with their rows; relative
+   * references of moved formulas follow them like a copy. Returns an error
+   * message or ''.
+   */
+  sort(g, keys, header) {
+    if (!this.canWrite) return '';
+    for (const m of this.mergeList()) {
+      if (m.r2 >= g.r1 && m.r1 <= g.r2 && m.c2 >= g.c1 && m.c1 <= g.c2) return 'Ranges with merged cells cannot be sorted. Unmerge them first.';
+    }
+    const top = header ? g.r1 + 1 : g.r1;
+    const n = g.r2 - top + 1;
+    if (n < 2) return '';
+    this.book.invalidate();
+    const order = sortOrder(n, keys.map((k) => ({ desc: k.desc, get: (i) => this.book.value(this.id, top + i, k.col) })));
+    if (order.every((src, i) => src === i)) return '';
+    const old = [];
+    for (let i = 0; i < n; i++) {
+      const row = [];
+      for (let c = g.c1; c <= g.c2; c++) {
+        const k = key(top + i, c);
+        row.push([this.cells.get(k), this.styles.get(k), this.cache.get(k)]);
+      }
+      old.push(row);
+    }
+    const put = (map, k, v) => {
+      if (v === undefined || v === '') {
+        if (map.has(k)) map.delete(k);
+      } else if (JSON.stringify(map.get(k)) !== JSON.stringify(v)) map.set(k, v);
+    };
+    this.transact(() => {
+      order.forEach((src, i) => {
+        if (src === i) return;
+        old[src].forEach(([raw, st, cached], j) => {
+          const k = key(top + i, g.c1 + j);
+          if (raw && raw[0] === '=') raw = '=' + moveFormula(raw.slice(1), i - src, 0);
+          put(this.cells, k, raw);
+          put(this.styles, k, st);
+          put(this.cache, k, cached);
+        });
+      });
+    });
+    this.anchor = { r: g.r1, c: g.c1 };
+    this.active = { r: g.r2, c: g.c2 };
+    this.scheduleRefresh();
+    return '';
+  }
+
   lastRow(c) {
     let m = 0;
     this.cells.forEach((v, k) => {
@@ -856,6 +981,15 @@ export class App {
       btn('undo', 'Undo (Ctrl+Z)', () => this.undo.undo());
       btn('redo', 'Redo (Ctrl+Y)', () => this.undo.redo());
       sep();
+      this.linesSel = select('Rows and columns', [['', 'Rows & columns'], ...this.lineActions().map(([label, , v]) => [v, label])],
+        (v) => {
+          const a = this.lineActions().find((x) => x[2] === v);
+          if (a) a[1]();
+        });
+      btn('sortAsc', 'Sort A → Z by the selected column', () => this.quickSort(false));
+      btn('sortDesc', 'Sort Z → A by the selected column', () => this.quickSort(true));
+      btn('sortMulti', 'Sort by several columns…', () => this.openSort());
+      sep();
     }
     if (this.format !== 'xlsx') {
       if (this.canWrite) {
@@ -916,6 +1050,11 @@ export class App {
 
   updateToolbar() {
     const g = this.grid;
+    if (this.linesSel) {
+      this.linesSel.value = '';
+      const labels = new Map(this.lineActions().map(([label, , v]) => [v, label]));
+      for (const o of this.linesSel.options) if (labels.has(o.value)) o.textContent = labels.get(o.value);
+    }
     if (!g || this.format !== 'xlsx' || !this.canWrite || !this.fmtSel) return;
     const st = g.activeStyle();
     for (const p of ['b', 'i', 'u', 's', 'wrap']) this.buttons[p].classList.toggle('on', !!st[p]);
@@ -928,6 +1067,127 @@ export class App {
     this.fcSw.style.color = st.fc || '';
     this.fcSw.style.borderBottomColor = st.fc || 'var(--fg)';
     this.bgSw.style.background = st.bg || 'transparent';
+  }
+
+  // --- rows, columns, sorting ---
+
+  /** [label, action, id] for inserting and deleting rows and columns around the selection. */
+  lineActions() {
+    const g = this.grid;
+    const sel = g ? g.range() : { r1: 0, r2: 0, c1: 0, c2: 0 };
+    const nr = sel.r2 - sel.r1 + 1, nc = sel.c2 - sel.c1 + 1;
+    const rows = (n) => (n > 1 ? n + ' rows' : 'row'), cols = (n) => (n > 1 ? n + ' columns' : 'column');
+    return [
+      ['Insert ' + rows(nr) + ' above', () => this.grid.insertLines('r', false), 'row-above'],
+      ['Insert ' + rows(nr) + ' below', () => this.grid.insertLines('r', true), 'row-below'],
+      ['Insert ' + cols(nc) + ' left', () => this.grid.insertLines('c', false), 'col-left'],
+      ['Insert ' + cols(nc) + ' right', () => this.grid.insertLines('c', true), 'col-right'],
+      ['Delete ' + rows(nr), () => this.grid.deleteLines('r'), 'row-delete'],
+      ['Delete ' + cols(nc), () => this.grid.deleteLines('c'), 'col-delete'],
+    ];
+  }
+
+  /** Sorts the table around the selection by the active cell's column. */
+  quickSort(desc) {
+    const g = this.grid;
+    const range = g.sortRange();
+    if (!range) return;
+    const col = Math.min(Math.max(g.active.c, range.c1), range.c2);
+    const err = g.sort(range, [{ col, desc }], g.hasHeader(range));
+    if (err) alert(err);
+  }
+
+  /** Sorts all used rows of the sheet by column c (from the column header's menu). */
+  sortSheet(c, desc) {
+    const g = this.grid;
+    const { maxR, maxC } = g.usedSize();
+    if (maxR < 1) return;
+    const fr = Math.min(g.layout.get('fr') || 0, maxR);
+    const range = { r1: fr, r2: maxR, c1: 0, c2: Math.max(maxC, c) };
+    const header = !fr && g.hasHeader(range);
+    const err = g.sort(range, [{ col: c, desc }], header);
+    if (err) alert(err);
+  }
+
+  openSort() {
+    const g = this.grid;
+    const range = g.sortRange();
+    if (!range) return alert('There is nothing to sort here. Select a cell inside a table first.');
+    const dlg = el('dialog', { class: 'sh-dialog', 'aria-label': 'Sort range' });
+    const headerBox = el('input', { type: 'checkbox' });
+    headerBox.checked = g.hasHeader(range);
+    const levels = el('div', { class: 'sh-levels' });
+    const label = (c) => {
+      const h = headerBox.checked ? display(this.book.value(g.id, range.r1, c)) : '';
+      return 'Column ' + colName(c) + (h ? ' – ' + h : '');
+    };
+    const relabel = () => {
+      for (const s of levels.querySelectorAll('select.sh-col')) {
+        for (const o of s.options) o.textContent = label(+o.value);
+      }
+    };
+    const addLevel = (col, desc) => {
+      const colSel = el('select', { class: 'sh-select sh-col', 'aria-label': 'Column' });
+      for (let c = range.c1; c <= range.c2; c++) colSel.append(el('option', { value: c }, label(c)));
+      colSel.value = String(col);
+      const dirSel = el('select', { class: 'sh-select', 'aria-label': 'Order' },
+        el('option', { value: 'asc' }, 'A → Z, 1 → 9'), el('option', { value: 'desc' }, 'Z → A, 9 → 1'));
+      dirSel.value = desc ? 'desc' : 'asc';
+      const row = el('div', { class: 'sh-level' }, el('span', { class: 'sh-then' }), colSel, dirSel);
+      row.append(el('button', { type: 'button', class: 'sh-x', title: 'Remove', 'aria-label': 'Remove this level', onclick: () => {
+        row.remove();
+        numberLevels();
+      } }, '×'));
+      levels.append(row);
+      numberLevels();
+    };
+    const numberLevels = () => {
+      [...levels.children].forEach((row, i) => {
+        row.querySelector('.sh-then').textContent = i ? 'then by' : 'Sort by';
+        row.querySelector('.sh-x').hidden = levels.children.length < 2;
+      });
+    };
+    headerBox.addEventListener('change', relabel);
+    const active = Math.min(Math.max(g.active.c, range.c1), range.c2);
+    addLevel(active, false);
+    const close = () => {
+      dlg.close();
+      dlg.remove();
+      this.scroll.focus({ preventScroll: true });
+    };
+    const form = el('form', { method: 'dialog' },
+      el('h2', {}, 'Sort ' + addr(range.r1, range.c1) + ':' + addr(range.r2, range.c2)),
+      el('label', { class: 'sh-check' }, headerBox, ' The first row is a header'),
+      levels,
+      el('button', { type: 'button', class: 'btn light small sh-addlevel', onclick: () => {
+        const used = new Set([...levels.querySelectorAll('select.sh-col')].map((s) => +s.value));
+        let next = range.c1;
+        while (used.has(next) && next < range.c2) next++;
+        addLevel(next, false);
+      } }, '+ Add another column'),
+      el('div', { class: 'sh-dlgbtns' },
+        el('button', { type: 'button', class: 'btn light', onclick: close }, 'Cancel'),
+        el('button', { type: 'submit', class: 'btn' }, 'Sort')));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const seen = new Set(), keys = [];
+      for (const row of levels.children) {
+        const col = +row.querySelector('select.sh-col').value;
+        if (seen.has(col)) continue;
+        seen.add(col);
+        keys.push({ col, desc: row.querySelectorAll('select')[1].value === 'desc' });
+      }
+      close();
+      const err = g.sort(range, keys, headerBox.checked);
+      if (err) alert(err);
+    });
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      close();
+    });
+    dlg.append(form);
+    this.root.append(dlg);
+    dlg.showModal();
   }
 
   // --- sheet tabs ---
@@ -1029,7 +1289,12 @@ export class App {
 
   showMenu(x, y, items) {
     this.menu.textContent = '';
-    for (const [label, fn] of items) {
+    for (const item of items) {
+      if (!item) {
+        this.menu.append(el('hr'));
+        continue;
+      }
+      const [label, fn] = item;
       const b = el('button', { type: 'button', disabled: !fn }, label);
       if (fn) b.addEventListener('click', () => {
         this.menu.hidden = true;
@@ -1040,7 +1305,7 @@ export class App {
     }
     this.menu.hidden = false;
     this.menu.style.left = Math.min(x, innerWidth - 220) + 'px';
-    this.menu.style.top = Math.min(y, innerHeight - 40 * items.length) + 'px';
+    this.menu.style.top = Math.max(0, Math.min(y, innerHeight - 37 * items.length)) + 'px';
     const first = this.menu.querySelector('button:not([disabled])');
     if (first) first.focus();
   }
@@ -1104,8 +1369,24 @@ export class App {
       if (this.cellAt(e.target)) g().startEdit();
     });
     s.addEventListener('contextmenu', (e) => {
+      if (!this.canWrite) return;
+      const cell = this.cellAt(e.target);
+      if (cell) {
+        e.preventDefault();
+        if (g().editing) g().commit();
+        const r = g().range();
+        if (cell.r < r.r1 || cell.r > r.r2 || cell.c < r.c1 || cell.c > r.c2) g().select(cell.r, cell.c);
+        const acts = this.lineActions();
+        return this.showMenu(e.clientX, e.clientY, [
+          ...acts.slice(0, 4).map(([l, f]) => [l, f]), null,
+          ...acts.slice(4).map(([l, f]) => [l, f]), null,
+          ['Sort A → Z by this column', () => this.quickSort(false)],
+          ['Sort Z → A by this column', () => this.quickSort(true)],
+          ['Sort by several columns…', () => this.openSort()],
+        ]);
+      }
       const th = e.target.closest('th');
-      if (!this.canWrite || !th || !(th.classList.contains('sh-ch') || th.classList.contains('sh-rh'))) return;
+      if (!th || !(th.classList.contains('sh-ch') || th.classList.contains('sh-rh'))) return;
       e.preventDefault();
       const axis = th.classList.contains('sh-rh') ? 'r' : 'c';
       const idx = axis === 'r' ? +th.dataset.r : +th.dataset.c;
@@ -1118,7 +1399,9 @@ export class App {
         ? [['Insert row above', () => g().shift('r', idx, 1)], ['Insert row below', () => g().shift('r', idx + 1, 1)],
            [n > 1 ? `Delete ${n} rows` : 'Delete row', () => g().shift('r', first, -n)]]
         : [['Insert column left', () => g().shift('c', idx, 1)], ['Insert column right', () => g().shift('c', idx + 1, 1)],
-           [n > 1 ? `Delete ${n} columns` : 'Delete column', () => g().shift('c', first, -n)]]);
+           [n > 1 ? `Delete ${n} columns` : 'Delete column', () => g().shift('c', first, -n)], null,
+           ['Sort sheet A → Z by this column', () => this.sortSheet(idx, false)],
+           ['Sort sheet Z → A by this column', () => this.sortSheet(idx, true)]]);
     });
     document.addEventListener('mousedown', (e) => {
       if (!this.menu.hidden && !this.menu.contains(e.target)) this.menu.hidden = true;

@@ -14,7 +14,7 @@ globalThis.innerHeight = 800;
 
 const Y = await import('yjs');
 const { Awareness } = await import('y-protocols/awareness');
-const { modelToYDoc, yDocToModel } = await import('./book.js');
+const { modelToYDoc, yDocToModel, csvToYDoc, yDocToCSV } = await import('./book.js');
 const main = await import('./main.js');
 
 const BODY = `<div id="ed-app"><span id="ed-status"></span><div id="ed-banner"></div><div id="ed-peers"></div>
@@ -23,12 +23,12 @@ const BODY = `<div id="ed-app"><span id="ed-status"></span><div id="ed-banner"><
 <div class="sh-scroll" tabindex="0"><div class="sh-wrap"><table class="sh-grid"></table><div class="sh-sel"></div><div class="sh-active"></div><div class="sh-peers"></div><textarea class="sh-input" hidden></textarea></div></div>
 <div id="sh-tabs"></div><div class="sh-menu" hidden></div></div>`;
 
-function mount(model, canWrite = true, notice) {
+function mount(model, canWrite = true, notice, name = 'Book.xlsx') {
   document.body.innerHTML = BODY;
-  const doc = modelToYDoc(model);
+  const doc = typeof model === 'string' ? csvToYDoc(model) : modelToYDoc(model);
   const posts = [];
   const collab = { doc, awareness: new Awareness(doc), post: async (n, b) => (posts.push([n, b]), { ok: true, data: { url: '/x' } }) };
-  const app = new main.App(document.getElementById('ed-app'), collab, { canWrite, name: 'Book.xlsx', notice });
+  const app = new main.App(document.getElementById('ed-app'), collab, { canWrite, name, notice });
   return { app, doc, posts, grid: () => app.grid };
 }
 
@@ -118,4 +118,78 @@ Deno.test('read only file with a notice offers an editable copy', async () => {
   assertEquals(posts[0][0], 'saveas');
   assertEquals(posts[0][1].name, 'Book (editable).xlsx');
   assertEquals(document.querySelectorAll('button[title^="Bold"]').length, 0);
+});
+
+Deno.test('CSV: sort by several columns and insert/delete from the toolbar', async () => {
+  const { app, doc, grid } = mount('Name,Team,Score\nBob,b,7\nAnn,a,3\nCid,b,12\nDee,a,3\n', true, undefined, 'List.csv');
+  await tick();
+  // A → Z by the active cell's column; the header row is recognised and stays.
+  grid().select(2, 2);
+  document.querySelector('button[title^="Sort A"]').click();
+  assertEquals(yDocToCSV(doc), 'Name,Team,Score\nAnn,a,3\nDee,a,3\nBob,b,7\nCid,b,12\n');
+  // Dialog: Team A → Z, then Name Z → A.
+  grid().select(1, 0);
+  document.querySelector('button[title^="Sort by several"]').click();
+  const dlg = document.querySelector('dialog.sh-dialog');
+  assertEquals(dlg.querySelector('input[type=checkbox]').checked, true);
+  assertEquals(dlg.querySelector('select.sh-col').options[1].textContent, 'Column B – Team');
+  dlg.querySelector('select.sh-col').value = '1';
+  dlg.querySelector('.sh-addlevel').click();
+  const levels = dlg.querySelectorAll('.sh-level');
+  assertEquals(levels.length, 2);
+  levels[1].querySelector('select.sh-col').value = '0';
+  levels[1].querySelectorAll('select')[1].value = 'desc';
+  dlg.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+  assertEquals(yDocToCSV(doc), 'Name,Team,Score\nDee,a,3\nAnn,a,3\nCid,b,12\nBob,b,7\n');
+  assertEquals(document.querySelector('dialog.sh-dialog'), null);
+  // Rows & columns menu: insert a column left of B, then delete rows 2-3.
+  const sel = document.querySelector('select[title="Rows and columns"]');
+  grid().select(0, 1);
+  app.updateToolbar();
+  sel.value = 'col-left';
+  sel.dispatchEvent(new Event('change'));
+  assertEquals(yDocToCSV(doc).split('\n')[0], 'Name,,Team,Score');
+  grid().select(1, 0);
+  grid().select(2, 0, true);
+  app.updateToolbar();
+  assertEquals([...sel.options].find((o) => o.value === 'row-delete').textContent, 'Delete 2 rows');
+  sel.value = 'row-delete';
+  sel.dispatchEvent(new Event('change'));
+  assertEquals(yDocToCSV(doc), 'Name,,Team,Score\nCid,,b,12\nBob,,b,7\n');
+  app.undo.undo();
+  assertEquals(yDocToCSV(doc).split('\n').length, 6);
+});
+
+Deno.test('XLSX: sorting moves formatting and formulas with their rows', async () => {
+  const { app, doc, grid } = mount({
+    sheets: [{
+      name: 'S',
+      cells: { '0:0': 'Item', '0:1': 'Qty', '0:2': 'Double', '1:0': 'pear', '1:1': '5', '1:2': '=B2*2', '2:0': 'apple', '2:1': '9', '2:2': '=B3*2', '3:0': 'fig', '3:1': '1', '3:2': '=B4*2', '6:0': 'Merged' },
+      styles: { '2:0': { b: true } },
+      merges: ['6:0:6:1'],
+    }],
+  });
+  await tick();
+  const cells = doc.getMap('cells/s1'), styles = doc.getMap('styles/s1');
+  grid().select(1, 2);
+  app.quickSort(true); // by Double, largest first
+  assertEquals([1, 2, 3].map((r) => cells.get(r + ':0')), ['apple', 'pear', 'fig']);
+  assertEquals(cells.get('1:2'), '=B2*2');
+  assertEquals(styles.get('1:0'), { b: true });
+  assertEquals(styles.has('2:0'), false);
+  await tick();
+  assertEquals([1, 2, 3].map((r) => cellText(grid, r, 2)), ['18', '10', '2']);
+  // Column header menu: sort the whole sheet; merged cells refuse.
+  const alerts = [];
+  globalThis.alert = (m) => alerts.push(m);
+  app.sortSheet(0, false);
+  assertEquals(alerts.length, 1);
+  // Right-click on a cell offers rows, columns and sorting.
+  grid().tds[2][1].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const items = [...document.querySelectorAll('.sh-menu button')].map((b) => b.textContent);
+  assertEquals(items.slice(0, 2), ['Insert 4 rows above', 'Insert 4 rows below']);
+  assertEquals(items.includes('Delete 3 columns') && items.includes('Sort A → Z by this column'), true);
+  // Outside the selection, right-click selects the cell first.
+  grid().tds[8][4].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  assertEquals(document.querySelector('.sh-menu button').textContent, 'Insert row above');
 });

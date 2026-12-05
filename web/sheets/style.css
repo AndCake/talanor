@@ -54,3 +54,14 @@
 .cb-app:not(.ready) .sh-scroll{opacity:.5}
 .cb-app.readonly .sh-grid td{cursor:default}
 @media (max-width:640px){.sh-scroll{height:calc(100vh - 52px - 47px - 41px - 38px)}.sh-select{max-width:110px}}
+.sh-menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.sh-dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:18px 20px;min-width:min(440px,92vw);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.sh-dialog::backdrop{background:rgba(0,0,0,.4)}
+.sh-dialog h2{margin:0 0 12px;font-size:17px}
+.sh-check{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:12px}
+.sh-levels{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.sh-level{display:flex;align-items:center;gap:6px}
+.sh-level .sh-col{flex:1;max-width:none}
+.sh-then{width:56px;font-size:13px;color:var(--muted);flex:none}
+.sh-level .sh-x{margin-left:0;font-size:18px;padding:0 4px}
+.sh-dlgbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
